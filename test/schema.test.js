@@ -303,8 +303,8 @@ test('every juice command the /juice skill runs matches its allowed-tools line, 
   assert.ok(ok('Bash', 'node --version') && ok('PowerShell', 'node --version'));
 });
 
-test('battery setting: default glossy, all seventeen ids accepted, junk falls back with a warning', () => {
-  assert.deepEqual(BATTERY_IDS, ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', 'pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks']);
+test('battery setting: default glossy, all twenty-two ids accepted, junk falls back with a warning', () => {
+  assert.deepEqual(BATTERY_IDS, ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', 'pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire']);
   assert.equal(sanitize({}, {}).settings.battery, 'glossy');
   for (const id of BATTERY_IDS) assert.equal(sanitize({ battery: id }, {}).settings.battery, id);
   const bad = sanitize({ battery: 'shiny' }, {});

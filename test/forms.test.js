@@ -7,6 +7,7 @@ import { NEUTRAL, makeCtx } from '../plugin/src/render/palette.js';
 import { form } from '../plugin/src/render/forms.js';
 import { CLIMB_MS } from '../plugin/src/render/pieces.js';
 import { SAMPLES } from '../plugin/src/samples.js';
+import { assess } from '../plugin/src/render/limits.js';
 
 const sk = (style, theme = 'dark', extra = {}) => makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: style }, { theme, ends: 'plain', ...extra });
 // Visible characters with the foreground/background in effect at each one.
@@ -23,7 +24,7 @@ function cells(s) {
 const rgb = (hex, k) => `${k};2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(';')}`;
 
 // The forms: shapes instead of a battery, the number after them.
-const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7], clock: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, led: [10, 6], blocks: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] } };
+const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7], clock: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, led: [10, 6], blocks: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, twin: [10, 6], tiers: [10, 6], forecast: [12, 8], redline: [14, 9], fire: [10, 6] };
 const widthAt = (id, windowSec, small) => { const w = FORM_W[id]; return (Array.isArray(w) ? w : w[windowSec ?? 'none'])[+small]; };
 const fm = (style, pct, small = false, elapsed, extra) => strip(form(sk(style, 'dark', extra), { used: pct, paint: 'ok', elapsed }, small));
 
@@ -138,8 +139,8 @@ test('forms: the unused part stands out from the background in every theme', () 
 });
 
 // The dot family. The sketch state: Session 47% with 57% of 5 hours gone, Weekly 88% with 54% gone, Memory 74% (no window), Fable 41% with no reset time.
-const S = { used: 47, paint: 'ok', elapsed: 170 / 300, windowSec: 18000 };
-const W = { used: 88, paint: 'crit', elapsed: 91 / 168, windowSec: 604800 };
+const S = { used: 47, paint: 'ok', elapsed: 170 / 300, projected: 47 / (170 / 300), windowSec: 18000 };
+const W = { used: 88, paint: 'crit', elapsed: 91 / 168, projected: 88 / (91 / 168), windowSec: 604800 };
 const M = { used: 74, paint: 'warn' };
 const F = { used: 41, paint: 'fable', windowSec: 604800 };
 const draw = (id, meter, small = false, extra) => cells(form(sk(id, 'dark', extra), meter, small));
@@ -190,4 +191,80 @@ test('Clock dots: while the picture climbs, no dot is ahead', () => {
   const ctx = sk('clock'), at = (frame) => cells(form({ ...ctx, animate: true, now: new Date(frame * CLIMB_MS + CLIMB_MS / 2) }, meter, false)).map((x) => Object.keys(ctx.P).find((k) => rgb(ctx.P[k], 38) === x.fg));
   assert.ok(!at(0).some((k) => k === 'watch' || k === 'bad'), 'frame 0');
   assert.ok(at(3).includes('watch'), 'frame 3');
+});
+
+test('Twin track: used and gone is full, used ahead keeps the top, gone unused keeps the bottom', () => {
+  assert.equal(text(draw('twin', S)), '█████▄····');
+  assert.equal(text(draw('twin', W)), '█████▀▀▀▀·');
+  assert.equal(text(draw('twin', M)), '███████···');
+  assert.deepEqual(inks('twin', S), [...Array(6).fill('good'), ...Array(4).fill('mute')]);
+  for (let used = 0; used <= 100; used++) assert.doesNotMatch(text(draw('twin', { used, paint: 'ok', windowSec: 18000 })), /[▀▄]/, `no clock: ${used}%`);
+});
+
+test('Pace tiers: + on pace, # ahead, ! ahead near the end, and no clock means + only', () => {
+  assert.equal(text(draw('tiers', S)), '+++++·····');
+  assert.equal(text(draw('tiers', W)), '+++++###!·');
+  assert.equal(text(draw('tiers', M)), '+++++++···');
+  assert.equal(text(draw('tiers', W, true)), '+++##·');
+  assert.equal(text(draw('tiers', { used: 100, paint: 'crit', elapsed: 0.5, windowSec: 18000 }, true)), '+++##!', 'squeezed: the last cell starts past 80%');
+  assert.deepEqual(inks('tiers', W), [...Array(5).fill('bad'), 'watch', 'watch', 'watch', 'bad', 'mute']);
+  for (let used = 0; used <= 100; used++) assert.match(text(draw('tiers', { used, paint: 'ok' })), /^\+*·*$/, `no clock: ${used}%`);
+});
+
+test('Pace tiers: a ! in the bar only when the battery is red', () => {
+  const now = new Date(1e12), ctx = sk('tiers');
+  for (const small of [false, true]) for (let used = 0; used <= 100; used++) for (let e = 1; e <= 99; e++) {
+    const assessed = assess({ used, resetsAt: new Date(now.getTime() + 18000 * 1000 * (1 - e / 100)), windowSec: 18000 }, now);
+    const bar = strip(form(ctx, { used: assessed.used, paint: assessed.level, elapsed: assessed.elapsed, projected: assessed.projected, windowSec: assessed.windowSec }, small));
+    if (bar.includes('!')) assert.equal(assessed.level, 'crit', `${used}% with ${e}% gone small=${small}: ${bar}`);
+  }
+});
+
+test('Forecast: = for what is used, x for where the pace ends up, - for the rest', () => {
+  assert.equal(text(draw('forecast', S)), '======xxxx--');
+  assert.deepEqual(inks('forecast', S), [...Array(6).fill('good'), ...Array(4).fill('sub'), 'mute', 'mute']);
+  assert.equal(text(draw('forecast', W)), '===========x');
+  assert.deepEqual(inks('forecast', W), [...Array(11).fill('bad'), 'bad']);
+  assert.equal(text(draw('forecast', M)), '=========---');
+  assert.equal(text(draw('forecast', S, true)), '====xxx-');
+  assert.equal(text(draw('forecast', { ...S, paint: 'warn', projected: 100 })).slice(6), 'xxxxxx');
+  assert.deepEqual(inks('forecast', { ...S, paint: 'warn', projected: 100 }).slice(6, 8), ['watch', 'watch']);
+  for (const used of [0, 1, 47, 100]) assert.doesNotMatch(text(draw('forecast', { ...S, used, projected: undefined })), /x/, `no projected: ${used}%`);
+  assert.doesNotMatch(text(draw('forecast', { used: 0, paint: 'ok', elapsed: 0.5, projected: 0, windowSec: 18000 })), /x/, '0%: no use, no forecast');
+});
+
+test('Forecast: while the picture climbs, the forecast is hidden too', () => {
+  const meter = { used: 60, paint: 'warn', elapsed: 0.3, projected: 150, windowSec: 18000 };
+  const ctx = sk('forecast'), at = (frame) => text(cells(form({ ...ctx, animate: true, now: new Date(frame * CLIMB_MS + CLIMB_MS / 2) }, meter, false)));
+  assert.doesNotMatch(at(0), /x/, 'frame 0');
+  assert.match(at(3), /x/, 'frame 3');
+});
+
+test('Redline: a bracketed track with an amber and a red zone, and a bold needle where you are', () => {
+  assert.equal(text(draw('redline', S)), '[-----v--==##]');
+  assert.equal(text(draw('redline', W)), '[--------==v#]');
+  assert.equal(text(draw('redline', M)), '[--------v=##]');
+  assert.equal(text(draw('redline', S, true)), '[---v-=#]');
+  assert.equal(text(draw('redline', { used: 0, paint: 'ok' }, true)), '[v----=#]', 'empty: the needle sits on the first cell');
+  assert.equal(text(draw('redline', { used: 100, paint: 'crit' })), '[--------==#v]');
+  assert.deepEqual(inks('redline', S), ['sub', ...Array(5).fill('mute'), 'good', 'mute', 'mute', 'watch', 'watch', 'bad', 'bad', 'sub']);
+  assert.equal(form(sk('redline'), S, false).match(/\x1b\[1m/g).length, 1, 'the needle is bold');
+  assert.match(form(sk('redline'), S, false), /\x1b\[1m[^v]*v/);
+});
+
+test('Fire edge: a solid fill, and when amber or red its last cells burn down to the edge', () => {
+  assert.equal(text(draw('fire', S)), '█████·····');
+  assert.equal(text(draw('fire', W)), '██████▓▒░·');
+  assert.equal(text(draw('fire', M)), '████▓▒░···');
+  assert.equal(text(draw('fire', W, true)), '███▒░·');
+  const warn = (used) => text(draw('fire', { used, paint: 'warn' }));
+  assert.deepEqual([5, 20, 30].map(warn), ['░·········', '▒░········', '▓▒░·······']);
+  assert.deepEqual(inks('fire', W), [...Array(9).fill('bad'), 'mute']);
+  for (let used = 0; used <= 100; used++) {
+    for (const paint of ['ok', 'fable']) assert.doesNotMatch(text(draw('fire', { used, paint })), /[▓▒░]/, `fine: ${used}%`);
+    for (const paint of ['warn', 'crit']) for (const small of [false, true]) {
+      const bar = text(draw('fire', { used, paint }, small)), fill = [...bar].filter((ch) => ch !== '·').length, edge = [...bar].filter((ch) => '▓▒░'.includes(ch)).length;
+      assert.ok(edge <= fill && edge <= (small ? 2 : 3), `${paint} ${used}% small=${small}: ${bar}`);
+    }
+  }
 });

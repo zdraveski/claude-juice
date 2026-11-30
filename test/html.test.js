@@ -22,6 +22,12 @@ test('html: every look draws with no escape code left and every battery glyph as
   }
 });
 
+test('html: the top half block is drawn as a top-half cell', () => {
+  const html = ansiToHtml('\x1b[38;2;255;0;0m\u2580', '#cccccc');
+  assert.match(html, /<span class="cell" style="background:linear-gradient\(180deg,rgb\(255,0,0\) 50%,transparent 50%\)"><\/span>/);
+  assert.doesNotMatch(text(html), /\u2580/);
+});
+
 test('html: words are escaped, and the 16 colours, bold and a reset carry over', () => {
   const html = ansiToHtml('\x1b[1;31m<a&b>\x1b[0m"x"', '#eeeeee');
   assert.equal(html, '<div class="ln"><span style="color:#cd3131;font-weight:700">&lt;a&amp;b&gt;</span><span style="color:#eeeeee">&quot;x&quot;</span></div>');

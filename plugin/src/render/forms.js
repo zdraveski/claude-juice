@@ -1,4 +1,4 @@
-import { fg } from './ansi.js';
+import { bold, fg } from './ansi.js';
 import { tone } from './palette.js';
 import { climb, paced } from './pieces.js';
 
@@ -18,10 +18,15 @@ const BLOCK = [G(0x25ae), G(0x25af)];
 // The one rule for time slots: a dot or block per hour of a 5-hour window, per day of a 7-day one, else 10 (5 squeezed).
 // A window's slots never shrink: each is a real hour or day.
 const slots = (windowSec, small) => (windowSec === 18000 ? 5 : windowSec === 604800 ? 7 : small ? 5 : 10);
+const TWIN = { used: '█', ahead: '▀', saved: G(0x2584) };
+const EDGE = G(0x2593) + G(0x2592) + '░';
 const CLOCK = ['●', G(0x25d0), '○'];
-// Sorts each of w cells given k used cells and the "now" cell g: used (before now), ahead (used, but at or past now) or free.
-// With no clock, g is k: nothing is ahead.
-const cellKinds = (k, g, w) => [...Array(w).keys()].map((i) => (i >= k ? 'free' : i < g ? 'used' : 'ahead'));
+// Sorts each of w cells given k used cells, the "now" cell g and the forecast end f: used (before now), ahead (used, but at or
+// past now), saved (unused, but before now: time gone that you did not use), forecast (unused, up to f) or free.
+// With no clock, g is k: nothing is ahead or saved. With no forecast, f is 0.
+const cellKinds = (k, g, w, f = 0) => [...Array(w).keys()].map((i) => (i < k ? (i < g ? 'used' : 'ahead') : i < g ? 'saved' : i < f ? 'forecast' : 'free'));
+// k used cells, and the time gone as cells (the used cells themselves when there is no clock).
+const paceKinds = (u, w, e, f) => { const k = at(u, w); return cellKinds(k, e === undefined || e === null ? k : at(e, w), w, f); };
 // The even-pace mark goes on the same scale as the fill (at), so on pace it lands right where the fill ends.
 // gap: used minus even use, in whole points. Within a point you are on pace: the mark goes where yours is (k).
 // Further apart but in the same cell: step the mark one cell so ahead or behind shows.
@@ -61,16 +66,40 @@ const FORMS = {
   clock: [slots, (ctx, c, u, w, e, m) => {
     const h = at(u, 2 * w), k = Math.ceil(h / 2), P = ctx.P, clock = e !== undefined && e !== null;
     return cellKinds(k, clock ? at(e, w) : k, w).map((kind, i) => {
-      if (kind === 'free') return fg(P.mute, CLOCK[2]);
+      if (kind !== 'used' && kind !== 'ahead') return fg(P.mute, CLOCK[2]);
       const ink = kind === 'ahead' ? (u >= 1 || i >= w - 2 ? P.bad : P.watch) : clock || m.paint !== 'crit' ? P.text : P.bad;
       return fg(ink, i === h >> 1 ? CLOCK[1] : CLOCK[0]);
     }).join('');
   }],
   blocks: [slots, (ctx, c, u, w) => run(ctx, c, at(u, w), w, BLOCK[0], BLOCK[1])],
+  // Used and gone is full, used ahead of the clock keeps the top half, time gone you did not use keeps the bottom half.
+  // + on pace, # ahead of it, ! once the cell starts at 80% or more: a ! in the bar means red.
+  tiers: [[10, 6], (ctx, c, u, w, e) => paceKinds(u, w, e).map((kind, i) => {
+    if (kind === 'used') return fg(c, '+');
+    if (kind === 'ahead') return i / w >= 0.8 ? fg(ctx.P.bad, '!') : fg(ctx.P.watch, '#');
+    return fg(ctx.P.mute, '·');
+  }).join('')],
+  // = used, x where the pace ends up at reset (grey while fine), - the rest. No forecast, no x.
+  forecast: [[12, 8], (ctx, c, u, w, e, m) => {
+    const f = typeof m.projected === 'number' ? at(Math.min(1, m.projected / 100), w) : 0, x = { crit: ctx.P.bad, warn: ctx.P.watch }[m.paint] || ctx.P.sub;
+    return cellKinds(at(u, w), at(u, w), w, f).map((kind) => (kind === 'used' ? fg(c, '=') : kind === 'forecast' ? fg(x, 'x') : fg(ctx.P.mute, '-'))).join('');
+  }],
+  // The zones are Memory's own lines (amber from 70%, red from 85%), by each cell's middle. The needle covers its zone glyph.
+  redline: [[12, 7], (ctx, c, u, w) => {
+    const k = at(u, w - 1), P = ctx.P;
+    const cell = (i) => { const z = (i + 0.5) / w; return z < 0.7 ? fg(P.mute, '-') : z < 0.85 ? fg(P.watch, '=') : fg(P.bad, '#'); };
+    return fg(P.sub, '[') + [...Array(w).keys()].map((i) => (i === k ? bold(fg(c, 'v')) : cell(i))).join('') + fg(P.sub, ']');
+  }],
+  // A solid fill; amber or red burns its last cells down to an edge, never more cells than are filled.
+  fire: [[10, 6], (ctx, c, u, w, e, m) => {
+    const k = at(u, w), n = m.paint === 'warn' || m.paint === 'crit' ? Math.min(k, w > 6 ? 3 : 2) : 0;
+    return fg(c, '█'.repeat(k - n) + EDGE.slice(3 - n)) + fg(ctx.P.mute, '·'.repeat(w - k));
+  }],
+  twin: [[10, 6], (ctx, c, u, w, e) => paceKinds(u, w, e).map((kind) => (kind === 'free' ? fg(ctx.P.mute, '·') : fg(c, TWIN[kind]))).join('')],
 };
 export const isForm = (ctx) => Object.hasOwn(FORMS, ctx.style);
 // meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1 }; the pace mark stays hidden until the climbing picture shows its whole fill.
-export function form(ctx, { used, paint, elapsed, windowSec }, small) {
+export function form(ctx, { used, paint, elapsed, projected, windowSec }, small) {
   const [widths, draw] = FORMS[ctx.style];
-  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed), { paint, windowSec });
+  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed), { paint, windowSec, projected: paced(ctx, paint, projected) });
 }
