@@ -1,12 +1,21 @@
 // The new customizer page. Steps 2-3: the shell, the Install dialog, the hero and the look list. All drawing of the status line is
 // done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { RESERVE } from '../plugin/src/render/fit.js';
-import { reset, previewOf, pickRow, termOf } from './state.js';
+import { encodeLink } from '../plugin/src/schema.js';
+import { arrive, tabRecord, previewOf, pickRow, termOf } from './state.js';
 import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf } from './view.js';
 
 const $ = (id) => document.getElementById(id);
-let st = reset();
-let start = st, base = 'juice', yours = false, filter = 'all'; // step 4 brings the arrival (Yours row, address)
+
+// ---------- where the page starts, and what it remembers ----------
+// Every storage access sits in try/catch: with storage blocked the page still works, and a link counts as one that came in.
+const SAVED = 'juice-settings', TAB = 'juice-tab';
+const read = (store, key) => { try { return window[store].getItem(key); } catch { return null; } };
+const put = (store, key, text) => { try { window[store].setItem(key, text); } catch { /* blocked: the page works without it */ } };
+const here = () => arrive({ hash: location.hash, savedText: read('localStorage', SAVED), tabText: read('sessionStorage', TAB) });
+
+let { st, start, base, yours, damaged } = here();
+let filter = 'all';
 const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
 
 // Under reduced motion the Orbits stand still (the CSS stops the stars and the nebula).
@@ -17,6 +26,26 @@ reduce.addEventListener('change', still);
 
 let sayTimer;
 const say = (t) => { $('live').textContent = ''; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $('live').textContent = t; }, 60); }; // cleared first so a repeat is read again
+
+const showNote = () => { $('linknote').textContent = damaged ? 'This settings link is damaged, so the page opened with your last settings instead.' : ''; $('linknote').hidden = !damaged; };
+showNote();
+
+// The address, the saved settings and the tab record follow the settings at most 5 times a second: a colour picker sends
+// dozens of changes a second, and Safari throws after 100 address changes in 10 seconds.
+let lastWrote = '', saved = 0, pending = 0;
+function write() {
+  pending = 0; saved = performance.now();
+  try { history.replaceState(null, '', `#c=${encodeLink(st.s)}`); } catch { /* the address stays as it was */ }
+  lastWrote = location.hash;
+  put('localStorage', SAVED, JSON.stringify(st.s));
+  put('sessionStorage', TAB, tabRecord({ prev: read('sessionStorage', TAB), wrote: location.hash, start, st, yours, base }));
+}
+function save() {
+  if (pending) return; // the write already waiting takes the newest settings
+  const wait = saved + 200 - performance.now();
+  if (wait <= 0) write(); else pending = setTimeout(write, wait);
+}
+addEventListener('pagehide', () => { if (pending) { clearTimeout(pending); write(); } });
 
 const a = () => ({ st, start, base, yours, filter, view });
 
@@ -80,7 +109,7 @@ function pick(id, { focus = false } = {}) {
     for (const r of new Set([old, id])) document.querySelector(`.look[data-look="${r}"]`)?.replaceWith(Object.assign(document.createElement('template'), { innerHTML: lookRow(a(), r) }).content.firstElementChild);
   });
   if (focus) document.querySelector(`.look[data-look="${id}"]`)?.focus();
-  draw(); drawStrip(); watch();
+  draw(); drawStrip(); watch(); save();
 }
 
 document.addEventListener('click', (e) => {
@@ -103,4 +132,13 @@ $('looks').addEventListener('keydown', (e) => {
   pick(all[(n + all.length) % all.length].dataset.look, { focus: true });
 });
 
-drawBar(); drawRows(); draw(); drawStrip(); watch();
+function drawAll() { drawBar(); drawRows(); draw(); drawStrip(); watch(); }
+drawAll(); write();
+
+// A new address the page did not write (a link pasted in, or Back to an older one) is read again from the top.
+addEventListener('hashchange', () => {
+  if (location.hash === lastWrote) return;
+  clearTimeout(pending); pending = 0;
+  ({ st, start, base, yours, damaged } = here());
+  showNote(); drawAll(); write();
+});

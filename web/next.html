@@ -92,6 +92,8 @@ h1,h2,.brand,.copy{font-family:var(--fd)}
 .main{min-width:0;padding:28px 36px 60px}
 h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-width:16ch;margin:18px 0 10px;text-wrap:balance}
 .lede{color:var(--sub);font-size:16px;max-width:56ch;margin:0 0 4px}
+.linknote{margin:10px 0 0;padding:8px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-bg);color:var(--ink);font-size:14px;max-width:62ch}
+.linknote[hidden]{display:none}
 .fitnote{margin:6px 0 0;font-size:13px;color:var(--sub);min-height:1.5em}
 .fitnote b{color:var(--ink)}
 
@@ -212,6 +214,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  <main class="main">
   <h1>Pick how your status line looks</h1>
   <p class="lede">Each row below is a real juice status line. Click one, adjust it on the right if you like, then copy one command into Claude Code.</p>
+  <p class="linknote" id="linknote" role="status" hidden></p>
   <section class="hero" id="hero" aria-label="Your status line"><div class="hh"><span class="live" aria-hidden="true"></span><span>Your status line</span><b id="hname"></b><em id="hchg"></em><span class="hint">What Claude Code will show</span></div><div class="term" id="hterm" tabindex="0" role="group"></div></section>
   <p class="fitnote" id="fitnote"></p>
   <div class="bar" id="bar">

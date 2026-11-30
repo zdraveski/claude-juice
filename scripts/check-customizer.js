@@ -8,6 +8,7 @@ import { execSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sanitize, applySet, encodeLink, parseLink } from '../plugin/src/schema.js';
 
 const root = normalize(fileURLToPath(new URL('..', import.meta.url)));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
@@ -806,4 +807,109 @@ test('next: no sideways page scroll at 320, 360 and 390', async () => {
     const { page } = await openNext(w);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, String(w));
   }
+});
+
+// ---- the rebuilt page, step 4: where it starts (the Yours row, the address, saved settings, a damaged link) ----
+const DEFAULTS = sanitize({}, { allowBadges: false }).settings;
+const settingsOf = (pairs) => applySet(DEFAULTS, pairs).settings;
+const hashOf = (s) => `#c=${encodeLink(s)}`;
+const nextUrl = (hash = '') => url.replace(/\/web\/$/, '/web/next.html') + hash;
+const YOURS_LINK = hashOf(settingsOf(['look=sand', 'cost=off']));
+const firstRow = (page) => page.evaluate(() => document.querySelector('.look')?.dataset.look);
+const rowCount = (page, id) => page.locator(`.look[data-look="${id}"]`).count();
+const hashChanged = (page, from) => page.waitForFunction((h) => location.hash !== h, from);
+
+test('next: a link that came in is the first row, chosen, named "Your status line now"', async () => {
+  const { page, errors } = await openNext(1280, nextUrl(YOURS_LINK));
+  assert.equal(await firstRow(page), 'yours');
+  assert.equal(await checked(page), 'yours');
+  assert.equal(await page.textContent('#n-yours'), 'Your status line now');
+  assert.match(await page.textContent('#hero'), /Your status line.*Your status line now/);
+  assert.equal(await page.textContent('#hchg'), '', 'a link that came in is not changed');
+  assert.deepEqual(errors, []);
+});
+
+test('next: a reload keeps one Yours row, still chosen; after choosing Spotlight both stay', async () => {
+  const { page } = await openNext(1280, nextUrl(YOURS_LINK));
+  await page.reload();
+  assert.equal(await rowCount(page, 'yours'), 1);
+  assert.equal(await checked(page), 'yours');
+  const before = await page.evaluate(() => location.hash);
+  await page.click('.look[data-look=spotlight]');
+  await hashChanged(page, before);
+  await page.reload();
+  assert.equal(await rowCount(page, 'yours'), 1, 'the Yours row is still there');
+  assert.equal(await checked(page), 'spotlight');
+  assert.match(await page.textContent('#hchg'), /^$/, 'Spotlight on top of the link is its own row, not changed');
+});
+
+test('next: with no link and nothing saved there is no Yours row; Juice is chosen and not changed', async () => {
+  const { page } = await openNext();
+  assert.equal(await rowCount(page, 'yours'), 0);
+  assert.equal(await checked(page), 'juice');
+  assert.equal(await page.textContent('#hchg'), '');
+  assert.equal(await page.locator('#linknote').isVisible(), false);
+});
+
+const saveBeforeLoad = (page, s) => page.addInitScript((t) => { if (!localStorage.getItem('juice-settings')) localStorage.setItem('juice-settings', t); }, JSON.stringify(s));
+async function openSaved(s, at = nextUrl(), width = 1280) {
+  const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await saveBeforeLoad(page, s);
+  await page.goto(at);
+  return { page, errors };
+}
+
+test('next: saved settings come back with no Yours row, and the look they match is chosen', async () => {
+  const { page, errors } = await openSaved(settingsOf(['look=sand']));
+  assert.equal(await rowCount(page, 'yours'), 0);
+  assert.equal(await checked(page), 'sand');
+  assert.equal(await page.textContent('#hchg'), '');
+  assert.deepEqual(errors, []);
+});
+
+test('next: a damaged link says so, loads the saved settings and has no Yours row', async () => {
+  const { page } = await openSaved(settingsOf(['look=sand']), nextUrl('#c=garbage'));
+  assert.equal(await page.locator('#linknote').isVisible(), true);
+  assert.match(await page.textContent('#linknote'), /damaged/);
+  assert.equal(await rowCount(page, 'yours'), 0);
+  assert.equal(await checked(page), 'sand');
+  const plain = await openNext(1280, nextUrl());
+  assert.equal(await plain.page.locator('#linknote').isVisible(), false, 'no notice without a damaged link');
+});
+
+test('next: a new link pasted into the address becomes a Yours row', async () => {
+  const { page } = await openNext();
+  assert.equal(await rowCount(page, 'yours'), 0);
+  await page.evaluate((h) => { location.hash = h; }, YOURS_LINK);
+  await page.waitForSelector('.look[data-look=yours]');
+  assert.equal(await firstRow(page), 'yours');
+  assert.equal(await checked(page), 'yours');
+});
+
+test('next: with storage blocked the page loads with no errors and a link shows as the Yours row', async () => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.addInitScript(() => { for (const k of ['getItem', 'setItem']) Storage.prototype[k] = () => { throw new Error('blocked'); }; });
+  await page.goto(nextUrl(YOURS_LINK));
+  assert.equal(await firstRow(page), 'yours');
+  await page.reload();
+  assert.equal(await checked(page), 'yours', 'a reload counts as a link that came in');
+  assert.deepEqual(errors, []);
+});
+
+test('next: the address holds the settings after a link comes in (old #10, first half), and an old link still opens', async () => {
+  const link = settingsOf(['look=sand', 'cost=off']);
+  const { page } = await openNext(1280, nextUrl(hashOf(link)));
+  assert.equal(await page.evaluate(() => location.hash), hashOf(parseLink(hashOf(link))));
+  const old = '#c=' + Buffer.from(JSON.stringify({ layout: 'fuse', cost: 'off' })).toString('base64url'); // 1.6.0 made links with layout fuse
+  const o = await openNext(1280, nextUrl(old));
+  assert.equal(await firstRow(o.page), 'yours');
+  assert.deepEqual(o.errors, []);
 });
