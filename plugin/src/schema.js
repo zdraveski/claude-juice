@@ -181,7 +181,7 @@ export function applySet(settings, pairs) {
       else warnings.push(`look: ${show(typed)} isn't a look. Use one of: ${LOOKS.map((x) => x.id).join(', ')}.`);
       continue;
     }
-    if (!Object.hasOwn(CHECK, key)) { warnings.push(`${pair}: not a setting`); continue; }
+    if (!Object.hasOwn(CHECK, key)) { warnings.push(`${pair}: not a setting.${NEWER}`); continue; }
     const parsed = (Object.hasOwn(PARSE, key) ? PARSE[key] : (t) => t)(text);
     const v = CHECK[key](parsed);
     if (v === undefined) {

@@ -144,6 +144,12 @@ test('applySet bad values and keys keep current value', () => {
   assert.equal(applySet(DEFAULTS, ['colors=dark:#12,#1,#1,#1/light:#1']).settings.colors, 'claude');
 });
 
+test('applySet: an unknown key says to update juice, like a bad value does', () => {
+  const [w] = applySet(DEFAULTS, ['marks2=on']).warnings;
+  assert.match(w, /^marks2=on: not a setting\./);
+  assert.match(w, /update juice: type \/plugin, update juice, restart Claude Code\.$/);
+});
+
 test('applySet colours', () => {
   assert.equal(applySet(DEFAULTS, ['colors=calm']).settings.colors, 'calm');
   const w = 'colors=dark:#11aa22,#223344,#abcdef,#000000/light:#11aa22,#223344,#abcdef,#ffffff';

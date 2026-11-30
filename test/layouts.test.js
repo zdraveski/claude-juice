@@ -383,6 +383,14 @@ test('capsules: a face or shape sits inside the capsule, the spine outside it', 
   assert.match(text(SAMPLES.trouble, { layout: 'pills', marks: 'spine' }), /▊.{0,2}Weekly 95% !!.{0,2}▎/);
 });
 
+test('capsules with spine: the told item ends with its time, then the closing edge', () => {
+  const wide = text(SAMPLES.trouble, { layout: 'pills', marks: 'spine' });
+  assert.match(wide, /▊.{0,2}Session 88% !!.{0,4}runs out ~2:44 PM · resets in 2h 5m▎/, wide);
+  const words = text(SAMPLES.trouble, { layout: 'pills', marks: 'spine' }, { columns: 60 });
+  assert.match(words, /▊Session 88%!! out ~2:44 PM▎/, words);
+  for (const s of [wide, words]) assert.doesNotMatch(s, /▎ +(runs out|resets|out ~)/, 'the close never comes before the time');
+});
+
 test('Panel with spine closes a row with no note right after its number', () => {
   const rows = text(SAMPLES.busy, { layout: 'panel', marks: 'spine' }).split('\n');
   const fine = rows.find((l) => l.includes('Fable weekly'));
@@ -393,10 +401,12 @@ test('Panel with spine closes a row with no note right after its number', () => 
 
 test('Panel columns line up with any marks', () => {
   const ROOM = { classic: 3, faces: 7, shapes: 1, spine: 3 };
-  for (const marks of Object.keys(ROOM)) for (const sample of ['trouble', 'busy']) {
-    const rows = text(SAMPLES[sample], { layout: 'panel', marks }).split('\n').slice(1).map((l) => l.replace(/▎$/, '')); // the close sits after the columns
+  // 200 columns, and 45 where the battery pictures are gone (bare); the first line there is the row of badges, so skip by the first row's own marks.
+  for (const columns of [200, 45]) for (const marks of Object.keys(ROOM)) for (const sample of ['trouble', 'busy']) {
+    const rows = text(SAMPLES[sample], { layout: 'panel', marks }, { columns }).split('\n').filter((l) => l.includes('% used')).map((l) => l.replace(/▎$/, '')); // the close sits after the columns
+    assert.ok(rows.length >= 3, `${columns}/${marks}/${sample}: rows`);
     const used = rows.map((l) => l.indexOf('% used'));
-    assert.equal(new Set(used).size, 1, `${marks}/${sample}: numbers line up\n${rows.join('\n')}`);
+    assert.equal(new Set(used).size, 1, `${columns}/${marks}/${sample}: numbers line up\n${rows.join('\n')}`);
     for (const l of rows) {
       const after = l.slice(used[0] + '% used '.length), tail = after.slice(0, ROOM[marks]), rest = after.slice(ROOM[marks]);
       assert.match(tail, /^(\(\S+\)|!!?)? *$/, `${marks}: tail column\n${l}`);

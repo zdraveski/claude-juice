@@ -157,21 +157,22 @@ export const LAYOUTS = {
   pills: (data, ctx) => {
     const it = items(data, ctx), P = ctx.P;
     // The capsule holds a shape and a face in its own ink; the spine's edges sit outside it.
-    const capsule = (i) => {
-      const pad = ctx.fit.tight ? '' : ' ', m = marksFor(ctx, i, { plain: true, where: pad ? 'afterWord' : 'glued' });
+    const capsule = (i, m, pad) => {
       const c = tone(ctx, paint(i)), fill = i.level === 'ok' ? P.casing : c;
       const body = bg(fill, fg(readable(i.level === 'ok' ? c : inkOn(c), fill), bold(`${pad}${m.lead}${i.short} ${i.used}%${m.tail ? pad + m.tail : ''}${pad}`)));
       return ctx.round ? fg(fill, '') + body + fg(fill, '') : body;
     };
-    const pill = (i) => {
-      if (ctx.fit.bare) return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail);
-      const edge = marksFor(ctx, i, { outside: true });
-      return edge.lead + capsule(i) + edge.close;
+    // The spine's edges wrap the item and its time, so the close comes after the last visible part.
+    const pill = (i, time) => {
+      if (ctx.fit.bare) return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail + time);
+      // Each set of marks once: the capsule's own (plain ink) and the edge outside it.
+      const pad = ctx.fit.tight ? '' : ' ', inside = marksFor(ctx, i, { plain: true, where: pad ? 'afterWord' : 'glued' }), edge = marksFor(ctx, i, { outside: true });
+      return edge.lead + capsule(i, inside, pad) + time + edge.close;
     };
     // The time sits right after its own capsule, so it needs no name.
     const told = it.slice().sort(byNeed).find((i) => wants(ctx, { ...i, sameReset: false }) && say(ctx, { ...i, sameReset: false }));
     return join([badges(data, ctx), head(data, ctx),
-      ...it.map((i) => pill(i) + (i === told ? ' ' + say(ctx, { ...i, sameReset: false }) : '')), cost(data, ctx)], '  ');
+      ...it.map((i) => pill(i, i === told ? ' ' + say(ctx, { ...i, sameReset: false }) : '')), cost(data, ctx)], '  ');
   },
 
   // A fuel gauge: what is left, not what is used, so the bar empties as you work. ▰ and ▱ differ by shape too.

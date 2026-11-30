@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { strip } from './helpers.js';
+import { strip, cells, rgb, sk } from './helpers.js';
 import { vis, contrast, to256 } from '../plugin/src/render/ansi.js';
 import { DEFAULTS, FORM_IDS } from '../plugin/src/schema.js';
 import { NEUTRAL, makeCtx } from '../plugin/src/render/palette.js';
@@ -9,19 +9,6 @@ import { CLIMB_MS } from '../plugin/src/render/pieces.js';
 import { SAMPLES } from '../plugin/src/samples.js';
 import { assess } from '../plugin/src/render/limits.js';
 
-const sk = (style, theme = 'dark', extra = {}) => makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: style }, { theme, ends: 'plain', ...extra });
-// Visible characters with the foreground/background in effect at each one.
-function cells(s) {
-  const out = []; let fgc = null, bgc = null;
-  for (const m of s.matchAll(/\[([\d;]*)m|([^])/gu)) {
-    if (m[2] !== undefined) { out.push({ ch: m[2], fg: fgc, bg: bgc }); continue; }
-    const c = m[1];
-    if (c === '39') fgc = null; else if (c === '49') bgc = null;
-    else if (c.startsWith('38;2;')) fgc = c; else if (c.startsWith('48;2;')) bgc = c;
-  }
-  return out;
-}
-const rgb = (hex, k) => `${k};2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(';')}`;
 
 // The forms: shapes instead of a battery, the number after them.
 const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7], clock: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, led: [10, 6], blocks: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, twin: [10, 6], tiers: [10, 6], forecast: [12, 8], redline: [14, 9], fire: [10, 6] };

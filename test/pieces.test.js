@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { strip } from './helpers.js';
+import { strip, cells, rgb, sk } from './helpers.js';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fg, vis, inkOn, contrast, mix, to256, to16 } from '../plugin/src/render/ansi.js';
@@ -25,18 +25,6 @@ test('battery: 8 cells then nub; caps only when round', () => {
   assert.ok(strip(battery(mk(true), 36, 'ok')).includes(''));
 });
 
-// Visible characters with the foreground/background in effect at each one.
-function cells(s) {
-  const out = []; let fgc = null, bgc = null;
-  for (const m of s.matchAll(/\[([\d;]*)m|([^])/gu)) {
-    if (m[2] !== undefined) { out.push({ ch: m[2], fg: fgc, bg: bgc }); continue; }
-    const c = m[1];
-    if (c === '39') fgc = null; else if (c === '49') bgc = null;
-    else if (c.startsWith('38;2;')) fgc = c; else if (c.startsWith('48;2;')) bgc = c;
-  }
-  return out;
-}
-const rgb = (hex, k) => `${k};2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(';')}`;
 
 test('batteryPct: text shown', () => {
   assert.ok(strip(batteryPct(mk(), 36, 'ok')).includes('36%'));
@@ -251,7 +239,6 @@ test('makeCtx: style follows the setting, even without colour (the skins draw cl
 });
 
 // Battery styles. sk: a plain-ends context drawing one style.
-const sk = (style, theme = 'dark', extra = {}) => makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: style }, { theme, ends: 'plain', ...extra });
 // The styles that draw a battery; the forms (pie, sand, ...) draw their own shapes.
 const SKINS = BATTERY_IDS.filter((id) => !FORM_IDS.includes(id));
 

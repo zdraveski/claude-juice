@@ -258,9 +258,14 @@ test('every mark in every layout fits 30-160, never splits a number, and never l
     assert.ok(widest(r.text) <= w, where);
     for (const ln of strip(r.text).split('\n')) {
       assert.doesNotMatch(ln, /\d…$| \d+$/, `${where}: splits a number: ${ln}`);
-      const reds = [...ln.matchAll(/(\d+)%/g)].filter((m) => RED.has(m[1]));
-      if (marks === 'shapes') assert.ok((ln.match(/▲/g) || []).length >= reds.length, `${where}: a red shape is missing: ${ln}`);
-      if (marks === 'spine') assert.ok((ln.match(/▊/g) || []).length >= reds.length, `${where}: a spine edge is missing: ${ln}`);
+      const nums = [...ln.matchAll(/(\d+)%/g)], reds = nums.filter((m) => RED.has(m[1]));
+      // Per number, so a red item that lost its mark can't hide behind another's: the text since the number before it
+      // holds this item's lead, and its last shape must be the red one.
+      for (const m of reds) {
+        const k = nums.indexOf(m), since = ln.slice(k ? nums[k - 1].index + nums[k - 1][0].length : 0, m.index);
+        if (marks === 'shapes') assert.equal([...since.matchAll(/[○◆▲]/g)].pop()?.[0], '▲', `${where}: no red shape before ${m[0]}: ${ln}`);
+        if (marks === 'spine') assert.ok(since.includes('▊'), `${where}: no spine edge before ${m[0]}: ${ln}`);
+      }
       if (MARK[marks]) for (const m of reds) assert.ok(ln.slice(m.index + m[0].length, m.index + m[0].length + 16).includes(MARK[marks]), `${where}: no ${MARK[marks]} after ${m[0]}: ${ln}`);
     }
   }
