@@ -4,6 +4,24 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code.
 
+## 1.8.0 (2026-11-30)
+
+[Changes since 1.7.0](https://github.com/zdraveski/claude-juice/compare/v1.7.0...v1.8.0)
+
+The status line itself is unchanged.
+
+### Changed
+
+- The customizer is rebuilt. The looks are real status lines you click, with the big preview, Fine-tune and Copy command. Install sits behind "First time? Install juice". There is a light page theme and a new brand (tangerine on graphite, Syne and Instrument Sans). The README pictures and the social card follow.
+
+### Added
+
+- A link from `/juice customize` opens as "Your status line now".
+
+### Removed
+
+- Hover previews.
+
 ## 1.7.0 (2026-11-30)
 
 [Changes since 1.6.0](https://github.com/zdraveski/claude-juice/compare/v1.6.0...v1.7.0)

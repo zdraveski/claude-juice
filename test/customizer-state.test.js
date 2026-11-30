@@ -2,22 +2,13 @@
 // The page's wiring of each one is checked by scripts/check-customizer.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reset, chooseLook, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf } from '../web/state.js';
+import { reset, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { toCommand, hidesStyle, readability, applySet, encodeLink, DEFAULTS, LOOKS } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 
 const cmd = (st) => toCommand(st.s, st);
-
-test('a look sets what it sets; another look afterwards undoes Sand, and only Sand', () => {
-  let st = chooseLook(reset(), 'sand');
-  assert.equal(st.s.battery, 'sand');
-  st = chooseLook(st, 'juice');
-  assert.equal(st.s.battery, 'glossy');
-  st = chooseLook(choose(st, 'battery', 'pie'), 'juice');
-  assert.equal(st.s.battery, 'pie', 'a style the person picked stays');
-});
 
 test('the battery-style hint shows only when a picked style is hidden, and agrees with /juice set', () => {
   let st = choose(reset(), 'layout', 'segments');
@@ -60,7 +51,7 @@ test('terminal= and motion= join the command only once chosen, and Reset forgets
   assert.match(cmd(st), / motion=off$/);
   st = choose(st, 'terminal', 'auto');
   assert.match(cmd(st), /terminal=auto/);
-  assert.match(cmd(chooseLook(st, 'juice')), /motion=off/, 'a look keeps what was chosen');
+  assert.match(cmd(pickRow(st, st, 'juice')), /motion=off/, 'a look keeps what was chosen');
   assert.doesNotMatch(cmd(reset()), /motion=|terminal=/);
 });
 
@@ -92,11 +83,10 @@ test('the page starts from a valid link, else the saved settings, else the defau
   assert.deepEqual(start('', null), [DEFAULTS.layout, false], 'nothing saved: the defaults');
   assert.deepEqual(startFrom('', JSON.stringify({ ...saved, badges: [{ command: 'echo hi' }] })).st.s.badges, [], 'saved settings never bring badges');
   // What was chosen stays chosen across an address change.
-  assert.equal(startFrom(hash, null, choose(reset(), 'motion', 'on')).st.motionChosen, true);
 });
 
 // ---------- the preview ----------
-const VIEW = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5', hover: null };
+const VIEW = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
 
 test('the preview draws with a chosen terminal colour; Automatic follows the Dark/Light switch again', () => {
   const light = choose(reset(), 'terminal', 'light');
@@ -106,19 +96,6 @@ test('the preview draws with a chosen terminal colour; Automatic follows the Dar
   assert.equal(previewOf(choose(light, 'terminal', 'auto').s, VIEW).term, 'dark', 'back on Automatic, the switch decides');
   assert.equal(previewOf(reset().s, { ...VIEW, term: 'light' }).term, 'light');
   assert.equal(previewOf(startFrom(encodeLink(light.s), null).st.s, VIEW).term, 'light', 'a link made for a light terminal previews as light');
-});
-
-test('a hovered look or layout is tried on top of the chosen settings and named', () => {
-  const s = reset().s, plain = previewOf(s, VIEW);
-  assert.equal(plain.previewing, null);
-  const look = previewOf(s, { ...VIEW, hover: 'look:sand' });
-  assert.equal(look.previewing, LOOKS.find((l) => l.id === 'sand').name);
-  assert.notEqual(look.text, plain.text);
-  assert.equal(previewOf(s, { ...VIEW, hover: 'layout:panel' }).previewing, 'Panel');
-  assert.equal(previewOf(s, { ...VIEW, hover: 'look:nope' }).text, plain.text, 'an unknown card tries nothing on');
-  // Works everywhere sets plain ends: the hovered look's ends are drawn, not the chosen ones.
-  const anywhere = applySet(s, ['look=anywhere']).settings;
-  assert.equal(previewOf(s, { ...VIEW, hover: 'look:anywhere' }).text, render(sampleOf(VIEW), anywhere, terminalOf(anywhere, VIEW, 400 - RESERVE)).text);
 });
 
 test('the preview says when the line is blank or too narrow', () => {
@@ -144,4 +121,184 @@ test('marks is a single choice: the preview and the command follow it', () => {
   const plain = (s) => previewOf(s, VIEW).text.replace(/\x1b\[[0-9;]*m/g, '');
   assert.match(plain(st.s), /\(\S+\)/, 'a battery that needs you, or a fine one, wears a face');
   assert.doesNotMatch(plain(reset().s), /\(\S+\)/, 'Classic draws no face');
+});
+
+// ---------- where the page starts ----------
+const defaults = () => reset();
+const withLook = (id) => fromSettings(applySet(reset().s, [`look=${id}`]).settings);
+const linkOf = (s) => '#c=' + encodeLink(s);
+const PINNED_SAND = '#c=eyJsYXlvdXQiOiJiYXIiLCJzaG93IjpbIm1vZGVsIiwiZWZmb3J0IiwibWVtb3J5Iiwic2Vzc2lvbiIsImZhYmxlIiwid2VlayIsImJ1ZGdldCJdLCJvcmRlciI6InlvdXJzIiwiY29zdCI6ImF1dG8iLCJjb2xvcnMiOiJib2xkIiwiZW5kcyI6ImF1dG8iLCJiYXR0ZXJ5Ijoic2FuZCIsIm1hcmtzIjoiY2xhc3NpYyIsInRlcm1pbmFsIjoiYXV0byIsInRydWVjb2xvciI6ImF1dG8iLCJyZWZpbGxzIjoiYWx3YXlzIiwibW90aW9uIjoib2ZmIn0';
+const odd = () => ({ ...reset().s, layout: 'tank', battery: 'pie', cost: 'on' });
+
+test('the filter chips are the spec table: every look is in one, every chip has a look', () => {
+  assert.deepEqual(CHIPS.map((c) => [c.id, c.name]), [['simple', 'Simple'], ['colourful', 'Colourful'], ['easy', 'Easy to read'], ['detail', 'More detail']]);
+  assert.deepEqual(CHIPS.map((c) => c.looks), [
+    ['juice', 'basics', 'quiet', 'anywhere'],
+    ['retro', 'nightowl', 'capsule', 'roadtrip', 'sand', 'fablefirst'],
+    ['easy', 'colorblind', 'spotlight', 'everything'],
+    ['everything', 'costwatch'],
+  ]);
+  for (const l of LOOKS) assert.ok(CHIPS.some((c) => c.looks.includes(l.id)), `${l.id} is in no chip`);
+  for (const c of CHIPS) assert.ok(c.looks.length > 0 && c.looks.every((id) => LOOKS.some((l) => l.id === id)), c.id);
+});
+
+test('changed means the copied command differs', () => {
+  const a = reset().s;
+  assert.equal(differs(a, { ...a }), false);
+  assert.equal(differs(a, { ...a, battery: 'pie' }), true);
+  assert.equal(differs(a, { ...a, truecolor: 'off' }), false, 'a field the command never carries');
+  assert.equal(differs(a, { ...a, terminal: 'light' }), true);
+});
+
+test('every row draws what clicking it gives, and the chosen flags stay', () => {
+  const starts = [
+    reset(),
+    fromSettings({ ...reset().s, battery: 'pie' }),
+    fromSettings({ ...reset().s, terminal: 'light' }, { motionChosen: true }),
+  ];
+  for (const start of starts) for (const l of LOOKS) {
+    assert.deepEqual(pickRow(reset(), start, l.id).s, rowOf(start, l.id), l.id);
+    const kept = pickRow({ ...reset(), terminalChosen: true, motionChosen: true }, start, l.id);
+    assert.equal(kept.terminalChosen && kept.motionChosen, true);
+    assert.equal(pickRow(reset(), start, l.id).terminalChosen, false);
+  }
+  assert.deepEqual(rowOf(starts[1], 'yours'), starts[1].s, 'the Yours row is the start itself');
+});
+
+test('Sand is undone by another look, in a row too', () => {
+  assert.equal(rowOf(withLook('sand'), 'juice').battery, 'glossy');
+});
+
+test('the base is the first look the start matches; Juice for the defaults and for a stranger', () => {
+  assert.equal(baseFor(defaults()), 'juice');
+  assert.equal(baseFor(withLook('spotlight')), 'spotlight');
+  assert.equal(baseFor(withLook('sand')), 'sand');
+  assert.equal(baseFor(fromSettings(odd())), 'juice');
+});
+
+test('a link that came in becomes the Yours row', () => {
+  const L = odd();
+  const a = arrive({ hash: linkOf(L), savedText: null, tabText: null });
+  assert.equal(a.yours, true);
+  assert.equal(a.base, 'yours');
+  assert.equal(a.damaged, false);
+  assert.deepEqual(a.start.s, L);
+  assert.deepEqual(a.st.s, L);
+  const sneaky = arrive({ hash: linkOf({ ...L, badges: [{ text: 'x', command: 'echo hi' }] }), savedText: null, tabText: null });
+  assert.deepEqual(sneaky.st.s, L, 'a link never brings badges');
+});
+
+test('a reload of the page\'s own address adds no Yours row and keeps the chosen look', () => {
+  const L = odd(), hash = linkOf(L), start = fromSettings(L);
+  const tabText = tabRecord({ wrote: hash, start, yours: true, base: 'yours' });
+  const a = arrive({ hash, savedText: null, tabText });
+  assert.equal(a.yours, true);
+  assert.equal(a.base, 'yours');
+  assert.deepEqual(a.start.s, L);
+  assert.deepEqual(a.st.s, L);
+});
+
+test('a reload after a change keeps the start and the base, so the row reads as changed', () => {
+  const start = defaults(), changed = { ...start.s, battery: 'pie' }, hash = linkOf(changed);
+  const tabText = tabRecord({ wrote: hash, start, yours: false, base: 'juice' });
+  const a = arrive({ hash, savedText: null, tabText });
+  assert.deepEqual(a.st.s, changed);
+  assert.deepEqual(a.start.s, start.s);
+  assert.equal(a.base, 'juice');
+  assert.equal(a.yours, false);
+  assert.equal(differs(rowOf(a.start, 'juice'), a.st.s), true);
+});
+
+test('a reload whose record names an unknown base falls back to the first matching look', () => {
+  const start = withLook('spotlight'), hash = linkOf(start.s);
+  const tabText = tabRecord({ wrote: hash, start, yours: false, base: 'nope' });
+  assert.equal(arrive({ hash, savedText: null, tabText }).base, 'spotlight');
+});
+
+test('a record that does not parse counts as none; an address the record did not write is a link that came in', () => {
+  const L = odd(), hash = linkOf(L);
+  assert.equal(arrive({ hash, savedText: null, tabText: '{not json' }).yours, true);
+  const other = tabRecord({ wrote: linkOf(reset().s), start: defaults(), yours: false, base: 'juice' });
+  const a = arrive({ hash, savedText: null, tabText: other });
+  assert.equal(a.yours, true);
+  assert.equal(a.base, 'yours');
+});
+
+test('no link and saved settings: restored quietly on the look they match', () => {
+  const sp = withLook('spotlight');
+  const a = arrive({ hash: '', savedText: JSON.stringify(sp.s), tabText: null });
+  assert.equal(a.yours, false);
+  assert.equal(a.base, 'spotlight');
+  assert.equal(differs(rowOf(a.start, a.base), a.st.s), false);
+  assert.equal(a.damaged, false);
+});
+
+test('nothing at all: Juice, unchanged, no Yours row', () => {
+  const a = arrive({ hash: '', savedText: null, tabText: null });
+  assert.equal(a.base, 'juice');
+  assert.equal(a.yours, false);
+  assert.equal(differs(rowOf(a.start, a.base), a.st.s), false);
+});
+
+test('a damaged link says so and starts from the saved settings', () => {
+  const tank = withLook('roadtrip');
+  const a = arrive({ hash: linkOf(odd()).slice(0, 8), savedText: JSON.stringify(tank.s), tabText: null });
+  assert.equal(a.damaged, true);
+  assert.equal(a.yours, false);
+  assert.equal(a.st.s.layout, 'tank');
+});
+
+test('a link a 1.6.0 page made opens as the Status bar', () => {
+  const a = arrive({ hash: '#c=' + encodeLink({ ...DEFAULTS, layout: 'fuse' }), savedText: null, tabText: null });
+  assert.equal(a.st.s.layout, 'bar');
+  assert.equal(a.yours, true);
+});
+
+test('a pinned link, pasted as text, opens as Sand', () => {
+  const a = arrive({ hash: PINNED_SAND, savedText: null, tabText: null });
+  assert.deepEqual(a.st.s, withLook('sand').s);
+  assert.equal(a.st.s.battery, 'sand');
+});
+
+test('Back to an address the page wrote earlier restores that address\'s start, not a Yours row', () => {
+  const juice = defaults(), A = linkOf({ ...juice.s, battery: 'pie' }), B = linkOf(odd());
+  let rec = tabRecord({ wrote: A, start: juice, yours: false, base: 'juice' });
+  rec = tabRecord({ prev: rec, wrote: B, start: fromSettings(odd()), yours: true, base: 'yours' });
+  const back = arrive({ hash: A, savedText: null, tabText: rec });
+  assert.equal(back.yours, false);
+  assert.equal(back.base, 'juice');
+  assert.deepEqual(back.start.s, juice.s);
+  const fwd = arrive({ hash: B, savedText: null, tabText: rec });
+  assert.equal(fwd.yours, true);
+  assert.equal(fwd.base, 'yours');
+});
+
+test('the tab record keeps only the last 5 addresses the page wrote', () => {
+  let rec = null;
+  const hashes = [0, 1, 2, 3, 4, 5].map((n) => linkOf({ ...reset().s, battery: ['pie', 'sand', 'slider', 'race', 'lives', 'dots'][n] }));
+  for (const h of hashes) rec = tabRecord({ prev: rec, wrote: h, start: defaults(), yours: false, base: 'juice' });
+  assert.equal(Object.keys(JSON.parse(rec)).length, 5);
+  assert.equal(arrive({ hash: hashes[0], savedText: null, tabText: rec }).yours, true, 'the oldest is forgotten: a link that came in');
+  assert.equal(arrive({ hash: hashes[5], savedText: null, tabText: rec }).yours, false);
+});
+
+test('a reload after Reset still holds what came in, for the Yours row', () => {
+  const L = odd(), hash = linkOf(reset().s);
+  const tabText = tabRecord({ wrote: hash, start: defaults(), yours: true, base: 'juice', mine: fromSettings(L) });
+  const a = arrive({ hash, savedText: null, tabText });
+  assert.deepEqual(a.start.s, defaults().s);
+  assert.deepEqual(a.mine.s, L);
+  assert.equal(a.yours, true);
+  const old = tabRecord({ wrote: hash, start: defaults(), yours: true, base: 'juice' });
+  assert.deepEqual(arrive({ hash, savedText: null, tabText: old }).mine.s, defaults().s, 'a record without it falls back to the start');
+  assert.equal(arrive({ hash: '', savedText: null, tabText: null }).mine, null, 'no link, no Yours');
+});
+
+test('a reload keeps terminal and motion chosen, so the copied command still names them', () => {
+  const st = choose(choose(reset(), 'terminal', 'auto'), 'motion', 'off'), hash = linkOf(st.s);
+  const tabText = tabRecord({ wrote: hash, start: defaults(), st, yours: false, base: 'juice' });
+  const a = arrive({ hash, savedText: null, tabText });
+  assert.equal(a.st.terminalChosen && a.st.motionChosen, true);
+  assert.match(toCommand(a.st.s, a.st), / terminal=auto/);
+  assert.match(toCommand(a.st.s, a.st), / motion=off/);
 });

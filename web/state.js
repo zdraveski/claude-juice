@@ -2,7 +2,7 @@
 // back on returns to its place), the colour-picker values per terminal, and whether the command must name terminal=
 // and motion= even at their defaults. Each change returns a new state; every setting goes through schema's applySet,
 // so the page follows the same rules as /juice set. app.js draws it. The preview's own rules are at the end.
-import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, NAMES, sanitize, applySet, toPair, parseLink } from '../plugin/src/schema.js';
+import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, sanitize, applySet, toPair, parseLink, toCommand, encodeLink } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
@@ -29,17 +29,74 @@ export const reset = () => fromSettings(sanitize({}, { allowBadges: false }).set
 // Where the page starts, on load and whenever the address changes: a valid shared link wins, then the settings saved
 // last time (savedText, as stored), then the defaults. A link never brings badges. damaged: the address held a
 // settings link that was cut short or mangled, so the page should say why it shows something else.
-export function startFrom(hash, savedText, current) {
+export function startFrom(hash, savedText) {
   let settings, damaged = false;
   try { settings = parseLink(hash); } catch {
     damaged = hash.startsWith('#c=');
     try { settings = sanitize(JSON.parse(savedText), { allowBadges: false }).settings; } catch { settings = sanitize({}, { allowBadges: false }).settings; }
   }
-  return { st: fromSettings(settings, current), damaged };
+  return { st: fromSettings(settings), damaged };
 }
 
-// A look sets several things at once, and the order and colour pickers follow it; what was chosen stays chosen.
-export const chooseLook = (st, id) => fromSettings(applySet(st.s, [`look=${id}`]).settings, st);
+// ---------- the look rows and where the page starts ----------
+// The filter chips ("All" is not one). Each look is in at least one.
+export const CHIPS = [
+  { id: 'simple', name: 'Simple', looks: ['juice', 'basics', 'quiet', 'anywhere'] },
+  { id: 'colourful', name: 'Colourful', looks: ['retro', 'nightowl', 'capsule', 'roadtrip', 'sand', 'fablefirst'] },
+  { id: 'easy', name: 'Easy to read', looks: ['easy', 'colorblind', 'spotlight', 'everything'] },
+  { id: 'detail', name: 'More detail', looks: ['everything', 'costwatch'] },
+];
+
+const ALL_CHOSEN = { terminalChosen: true, motionChosen: true };
+// What a row draws and what clicking it gives: the look on top of the settings the page started from ('yours' is
+// the start itself). start is a state.
+export const rowOf = (start, id) => (id === 'yours' ? start.s : applySet(start.s, [`look=${id}`]).settings);
+export const pickRow = (st, start, id) => fromSettings(rowOf(start, id), st);
+// "Changed" means the copied command differs.
+export const differs = (a, b) => toCommand(a, ALL_CHOSEN) !== toCommand(b, ALL_CHOSEN);
+// The look the start already is, else Juice.
+export const baseFor = (start) => (LOOKS.find((l) => !differs(rowOf(start, l.id), start.s)) || { id: 'juice' }).id;
+
+// The text for sessionStorage 'juice-tab': a map from each address the page wrote (the last 5) to what it started
+// from there (and what came in, for the Yours row), so a reload or Back can tell the page's own addresses from a link
+// that came in. prev is the earlier text (or null), start and mine (or null) are states, st (optional) is the state
+// written, for its terminalChosen and motionChosen.
+const KEEP = 5;
+export function tabRecord({ prev = null, wrote, start, mine = null, st = {}, yours, base }) {
+  let map = {};
+  try { const p = JSON.parse(prev); if (p && typeof p === 'object' && !Array.isArray(p)) map = p; } catch { /* none */ }
+  delete map[wrote];
+  map[wrote] = { start: encodeLink(start.s), mine: mine ? encodeLink(mine.s) : undefined, yours: !!yours, base, terminalChosen: !!st.terminalChosen, motionChosen: !!st.motionChosen };
+  for (const k of Object.keys(map).slice(0, -KEEP)) delete map[k];
+  return JSON.stringify(map);
+}
+
+// What the page starts as, on load and whenever the address changes. tabText is the raw 'juice-tab' text, or null
+// when it is missing or storage is blocked (then a valid link counts as one that came in, the safe side).
+export function arrive({ hash, savedText, tabText }) {
+  let map = null;
+  try { map = JSON.parse(tabText); } catch { /* none */ }
+  const { st, damaged } = startFrom(hash, savedText, undefined);
+  let linked = false;
+  try { parseLink(hash); linked = true; } catch { /* not a link */ }
+  if (!linked) {
+    const base = baseFor(st);
+    return { st, start: st, mine: null, base, yours: false, damaged };
+  }
+  const rec = map && typeof map === 'object' && Object.hasOwn(map, hash) ? map[hash] : null;
+  if (rec && typeof rec === 'object') {
+    try {
+      const start = fromSettings(parseLink(rec.start));
+      const yours = rec.yours === true;
+      let mine = yours ? start : null; // a record from before it was kept falls back to the start
+      if (yours && typeof rec.mine === 'string') { try { mine = fromSettings(parseLink(rec.mine)); } catch { /* the start it is */ } }
+      const base = yours && rec.base === 'yours' ? 'yours' : LOOKS.some((l) => l.id === rec.base) ? rec.base : baseFor(start);
+      return { st: fromSettings(st.s, { terminalChosen: rec.terminalChosen === true, motionChosen: rec.motionChosen === true }), start, mine, base, yours, damaged: false };
+    } catch { /* a bad record is no record */ }
+  }
+  const start = fromSettings(st.s);
+  return { st, start, mine: start, base: 'yours', yours: true, damaged: false };
+}
 
 // One of the page's single choices (layout, cost, ends, battery, marks, terminal, motion, order, refills).
 export function choose(st, key, value) {
@@ -83,7 +140,7 @@ export function setCustom(st, term, i, hex) {
 
 // ---------- the preview ----------
 // The view is what the preview shows besides the settings: the sample (state), the Dark/Light switch (term), the
-// width, the plan, the model, and a hovered card (hover: 'look:<id>' or 'layout:<id>'). app.js keeps it and its
+// width, the plan, the model. app.js keeps it and its
 // events; these work out what it draws.
 export const WIDTHS = { small: 80, medium: 120, wide: 400 };
 
@@ -94,20 +151,10 @@ export const sampleOf = (view) => withAccount({ ...SAMPLES[view.state], model: {
 // A battery the preview's plan has no limit for can't be switched on; memory is every plan's.
 export const offered = (view, id) => id === 'memory' || id in sampleOf(view).limits;
 
-const LOOK = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
-// What a hovered card tries on top of the chosen settings, and its name for the note.
-function tryOn(s, hover) {
-  const [kind, id] = (hover || '').split(':');
-  if (kind === 'look' && LOOK[id]) return { name: LOOK[id].name, settings: applySet(s, [`look=${id}`]).settings };
-  if (kind === 'layout' && NAMES.layout[id]) return { name: NAMES.layout[id], settings: { ...s, layout: id } };
-  return { name: null, settings: s };
-}
-
-// The preview line and the facts its note tells: which card is being tried (previewing), what didn't fit (dropped),
-// and whether nothing is switched on (blank). A real status line keeps a few columns free for Claude Code's indent,
-// so the preview of an 80-column window does too.
+// The preview line and the facts its note tells: what didn't fit (dropped) and whether nothing is switched on (blank).
+// A real status line keeps a few columns free for Claude Code's indent, so the preview of an 80-column window does too.
 export function previewOf(s, view) {
-  const tried = tryOn(s, view.hover), columns = WIDTHS[view.width];
-  const { text, dropped } = render(sampleOf(view), tried.settings, terminalOf(tried.settings, view, columns - RESERVE));
-  return { text, dropped, columns, term: termOf(tried.settings, view), previewing: tried.name, blank: !strip(text).trim() };
+  const columns = WIDTHS[view.width];
+  const { text, dropped } = render(sampleOf(view), s, terminalOf(s, view, columns - RESERVE));
+  return { text, dropped, columns, term: termOf(s, view), blank: !strip(text).trim() };
 }

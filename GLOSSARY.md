@@ -31,3 +31,6 @@ A battery drawn as a form instead of a casing, such as `pie` or `clock`. The `ba
 
 **Marks**:
 How a battery says it needs you, beside its number: `!` and `!!`, a face, a shape, or a coloured edge. Set with `marks=`; every layout draws them.
+
+**Yours row**:
+The customizer's row for settings that came in through a link (`#c=`), shown first and chosen, named "Your status line now".

@@ -8,7 +8,7 @@ Thanks for helping.
 - `main` is what everyone installs: the plugin store serves it straight away. Work on a branch and open a pull request. Changes reach `main` only through a pull request whose checks pass.
 - Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 - Tests: `node --test`, then `node scripts/e2e.mjs` (end to end, in a throwaway home). GitHub runs both on Windows, macOS and Linux with Node 24 and 26 for every branch, and a pull request needs them green.
-- Before a release, also run `node scripts/bench.js` (speed: juice may add at most 75 ms) and `node scripts/check-customizer.js` (the web customizer, needs Playwright). The full list is in [docs/release/checklist.md](../docs/release/checklist.md).
+- Before a release, also run `node scripts/bench.js` (speed: juice may add at most 75 ms) and `node scripts/check-customizer.js` (the web customizer's browser checks, needs Playwright). The full list is in [docs/release/checklist.md](../docs/release/checklist.md).
 
 ## Never touch your real Claude folder while testing
 
@@ -46,8 +46,8 @@ The README and guide pictures in `docs/images/` are drawn by scripts with juice'
 |---|---|
 | `node scripts/pictures/hero-features.mjs` | `hero.png`, `hero-*`, `looks-grid-*` and `social.png` |
 | `node scripts/pictures/before-after.mjs` | `before-after-*` |
-| `node scripts/pictures/readme.mjs` | `anatomy-*`, `colours-*`, `looks-*` and `colour-sets-*` |
-| `node scripts/pictures/customizer.mjs` | `customizer.gif` |
+| `node scripts/pictures/readme.mjs` | `anatomy-*`, `colours-*`, `looks-*`, `colour-sets-*` and `shapes-*` |
+| `node scripts/pictures/customizer.mjs` | `customizer.gif` (the page, 1000 x 800, dark, reduced motion) |
 
 Run them again after you change `plugin/src/schema.js` or anything in `plugin/src/render/`, so the pictures match the code.
 

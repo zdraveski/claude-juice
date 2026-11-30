@@ -6,6 +6,7 @@
 - Sent: that token goes to `api.anthropic.com` and nowhere else.
 - Stored: your usage numbers. Never the token.
 - Analytics: none. juice sends nothing to its maker.
+- The customizer page keeps only your settings, in your own browser: `localStorage` (`juice-settings`) and `sessionStorage` (`juice-tab`, the last 5 addresses of this tab, cleared when the tab closes). Nothing is sent anywhere.
 
 ## The Fable battery and your login
 

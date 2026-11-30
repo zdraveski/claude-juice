@@ -3,6 +3,8 @@
 // 1280x640. Every status line in them comes from juice's own renderer, which draws VS Code's round ends: the README says
 // that other terminals show plain ends until /juice use round ends turns them on.
 // Run: node scripts/pictures/hero-features.mjs (needs Playwright installed globally, npm i -g playwright, ffmpeg and the network, for Google Fonts).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { browser, shoot } from './shot.mjs';
 import { demo, LOOKS, THEMES, line, brand, page, WINDOW_CSS, winBar, prompt } from './common.mjs';
 
@@ -30,11 +32,18 @@ const grid = (theme) => page(theme, W, 4000, `.g{display:grid;grid-template-colu
 .card .term{padding:14px 0 22px 16px;font-size:19.3px}`,
 `<div class="g">${GRID.map((id) => { const l = look(id); return `<div class="card"><div class="top"><b>${l.name}</b><p>${l.note}</p></div>${term(line(demo, { ...l.set, show: ['session', 'week'], cost: 'off', refills: 'warnings' }, 53, theme).html)}</div>`; }).join('')}</div>`);
 
-// ---------- Social: the link card. Logo, a big tagline, one big juice line; 40px safe margins ----------
-const social = page('dark', W, 640, `.in{position:absolute;inset:40px;display:flex;flex-direction:column;justify-content:space-between}
-h1{font-size:80px;line-height:1.08;font-weight:800;letter-spacing:-.025em;font-stretch:108%;margin-top:26px}
-.box{padding:0}.box .term{font-size:28px;padding:34px 30px}`,
-`<div class="in"><div>${brand(56)}<h1>See your Claude Code limits as batteries.</h1></div>
+// ---------- Social: the link card, in the page's dark brand. Syne (inlined, from web/fonts), the gradient mark, a faint planet; 40px safe margins ----------
+const SYNE = readFileSync(join(import.meta.dirname, '../../web/fonts/syne-latin.woff2')).toString('base64');
+const MARK_G = `<svg viewBox="0 0 24 24" width="64" height="64" style="overflow:visible" aria-hidden="true"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ff4f9e"/></linearGradient></defs><circle cx="12" cy="12" r="6" fill="url(#g)"/><ellipse cx="12" cy="12" rx="11" ry="3.6" transform="rotate(-18 12 12)" fill="none" stroke="url(#g)" stroke-width="1.5"/></svg>`;
+const PLANET = `<svg viewBox="0 0 24 24" style="position:absolute;right:10px;top:-20px;width:520px;height:520px;opacity:.16" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="url(#g)"/><ellipse cx="12" cy="12" rx="11" ry="3.6" transform="rotate(-18 12 12)" fill="none" stroke="url(#g)" stroke-width=".5"/></svg>`;
+const social = page('dark', W, 640, `@font-face{font-family:Syne;font-weight:400 800;src:url(data:font/woff2;base64,${SYNE}) format('woff2')}
+:root{--bg:#0b0b10;--box:#12121a;--term:#0e0e15;--line:#262633;--ink:#f4f4f8;--sub:#a0a0b4}
+.in{position:absolute;inset:40px;display:flex;flex-direction:column;justify-content:space-between}
+.mk{display:flex;align-items:center;gap:16px;font-family:Syne,sans-serif;font-weight:800;font-size:56px;letter-spacing:-.02em}
+h1{font-family:Syne,sans-serif;font-size:76px;line-height:1.08;font-weight:800;letter-spacing:-.025em;margin-top:26px}
+.by{margin-top:14px;font-size:26px;font-weight:500;color:var(--sub)}
+.box{padding:0;position:relative}.box .term{font-size:28px;padding:34px 30px}`,
+`${PLANET}<div class="in"><div><div class="mk">${MARK_G}<span>juice</span></div><h1>See your Claude Code limits as batteries.</h1><p class="by">github.com/zdraveski/claude-juice</p></div>
 <div class="box">${term(line(demo, { show: ['memory', 'session', 'week'], cost: 'off' }, 70, 'dark').html)}</div></div>`);
 
 const br = await browser();

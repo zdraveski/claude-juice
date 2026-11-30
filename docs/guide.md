@@ -54,14 +54,14 @@ A limit that is used up always shows, even in a look that leaves it out (Fable w
 
 A thin line on a battery marks where you would be if you used the limit evenly. If the colour reaches past the line, you are going faster than that. Before the line, you have time to spare.
 
-The Status bar, Tightest first and Panel layouts draw it. Of the battery shapes, only Pace race and Ruler do. The Pace style shows the same thing as a softer fill up to that point.
+The Status bar, Tightest first and Panel layouts draw it. Of the battery shapes, only Pace race and Ruler draw the line; Clock dots, Twin track, Pace tiers and Forecast show pace another way. The Pace style shows the same thing as a softer fill up to that point.
 
 ## Ready-made looks
 
 A look sets the layout, colours, what shows and in what order, the cost, the reset times and the battery ends, all in one go. Pick one, then change anything you like.
 
 - A look changes: layout, colours, what shows, order, cost, reset times, battery ends.
-- A look keeps: your battery style (except Sand, see below), terminal colour, full-colour setting, motion, Fable setting and [badges](badges.md).
+- A look keeps: your battery style (except Sand, see below), warning marks, terminal colour, full-colour setting, motion, Fable setting and [badges](badges.md).
 
 Sand also sets the sand battery. Picking any other look after that puts sand back to glossy, even if you chose sand yourself. Other battery styles stay.
 
@@ -116,7 +116,7 @@ The batteries keep the order you chose. To let them move instead, type `/juice p
 
 There are 14 colour sets. 13 have fixed colours: Claude, Frost, Calm, Colour-blind safe, High contrast, Ocean, Midnight, Vampire, Candy, Forest, Sunset, Solar and Rose. The 14th, Terminal (`/juice set colors=terminal`), uses your terminal's own 16 colours, so it follows any colour scheme you set there. juice cannot promise those read well. That depends on your scheme.
 
-Every colour in the 13 fixed sets reads at a contrast of 4.5:1 or more on its terminal, the usual bar for small text (WCAG AA). You can make your own in the customizer, which tells you when one is hard to read.
+Every colour in the 13 fixed sets reads at a contrast of 4.5:1 or more on its terminal, the usual bar for small text (WCAG AA). You can make your own in the customizer (Fine-tune, Colours, "Make your own colours"), which tells you when one is hard to read.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/colour-sets-dark.png">
@@ -183,9 +183,9 @@ Shapes and Spine need a font with ○ ◆ ▲ ▊ ▎.
 
 ## Change how it looks
 
-[Open the live customizer](https://zdraveski.github.io/claude-juice/web/) to try every look, layout and colour with a live preview, then copy one line into Claude Code. It runs in your browser, so there is nothing to install.
+[Open the live customizer](https://zdraveski.github.io/claude-juice/web/) and click a look: each one is drawn as a real status line, and the big preview at the top shows your pick. Change anything in Fine-tune, then press Copy command and paste the line into Claude Code. The install commands sit behind "First time? Install juice". It runs in your browser, so there is nothing to install.
 
-[![The juice customizer in a desktop browser: clicking through looks while the live preview changes.](images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
+[![The juice customizer in a desktop browser: clicking Spotlight and Just the basics, then the Ocean colours and Copy command.](images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
 
 Or type `/juice` and say what you want in your own words. Claude reads what follows, turns it into the matching command, runs it and tells you what changed. A few examples:
 
