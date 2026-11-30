@@ -144,8 +144,10 @@ export const LAYOUTS = {
       if (ctx.fit.noNotes) return marked(ctx, i, 'glued', (tail) => name(ctx, i, true) + ' ' + num(ctx, `${i.used}%`, i.level) + tail);
       // Every row pads its tail to the same room, so the columns line up for any marks.
       const m = marksFor(ctx, i, { where: 'afterWord' });
-      return m.lead + name(ctx, i, true) + ' '.repeat(Math.max(1, 13 - i.long.length)) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + lbl(ctx, ' used ') + m.tail + ' '.repeat(m.room - vis(m.tail))
-        + (wants(ctx, i) ? say(ctx, i) : i.id === 'memory' && !ctx.fit.noNotes ? lbl(ctx, 'in this chat') : '') + m.close;
+      const note = wants(ctx, i) ? say(ctx, i) : i.id === 'memory' && !ctx.fit.noNotes ? lbl(ctx, 'in this chat') : '';
+      // A closing edge sits right after the last visible part, so with no note it skips the padding.
+      const used = !note && m.close ? lbl(ctx, ' used') + (m.tail ? ' ' + m.tail : '') : lbl(ctx, ' used ') + m.tail + ' '.repeat(m.room - vis(m.tail));
+      return m.lead + name(ctx, i, true) + ' '.repeat(Math.max(1, 13 - i.long.length)) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + used + note + m.close;
     };
     return [join([badges(data, ctx), head(data, ctx), cost(data, ctx)], lbl(ctx, '     ·     ')), ...items(data, ctx).map(row)].filter(Boolean).join('\n');
   },
