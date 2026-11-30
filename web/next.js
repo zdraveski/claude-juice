@@ -1,9 +1,9 @@
-// The new customizer page. Steps 2-3: the shell, the Install dialog, the hero and the look list. All drawing of the status line is
+// The new customizer page. Steps 2-8: the shell, the Install dialog, the hero, the look list, Fine-tune and the phone sheet. All drawing of the status line is
 // done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
-import { arrive, tabRecord, reset, previewOf, pickRow, termOf } from './state.js';
-import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu } from './view.js';
+import { arrive, tabRecord, reset, previewOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom } from './state.js';
+import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -56,6 +56,8 @@ function draw() {
   const { dropped, columns, term: shown, blank } = previewOf(s, view);
   $('hterm').innerHTML = lineHtml(s, view, columns - RESERVE);
   $('hterm').setAttribute('aria-label', spoken(s, view));
+  $('sterm').innerHTML = lineHtml(s, view, columns - RESERVE);
+  $('sterm').classList.toggle('light', shown === 'light');
   $('hero').classList.toggle('light', shown === 'light');
   $('hname').textContent = nameOf(base);
   $('hchg').textContent = changedOf(a()) ? 'changed' : '';
@@ -101,6 +103,7 @@ async function copyFoot(b) {
   const ok = await copyText(isCmd ? $('cmd').textContent : location.href);
   clearTimeout(b.timer);
   if (!ok) {
+    if (phone.matches && !isOpen()) sheet(true); // the note and the command are in the sheet
     if (isCmd) { document.querySelector('.showcmd').open = true; getSelection().selectAllChildren($('cmd')); }
     cnote(isCmd ? `Copy was blocked. The command is selected. Press ${mac ? '⌘C' : 'Ctrl+C'} to copy it.` : 'Copy was blocked. Copy the link from the address bar.');
     return;
@@ -126,10 +129,13 @@ document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefa
 // ---------- focus, kept ----------
 // A redraw replaces the buttons, so the control you used is found again by its data key and gets focus back. If it is
 // gone (Back to X disappears once clicked), focus goes to Copy, the next thing to do, never to the page.
-const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'reset', 'copy'];
+const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'pstate', 'pplan', 'pwidth', 'pmodel'];
+const PAIR = { k: 'v', move: 'dir' }; // the second attribute that tells two controls with the same first one apart
 function focusKey() {
   const el = document.activeElement, k = el?.dataset && KEYS.find((x) => x in el.dataset);
-  return k ? `[data-${k}="${CSS.escape(el.dataset[k])}"]` : null;
+  if (!k) return null;
+  const at = (n) => `[data-${n}="${CSS.escape(el.dataset[n])}"]`;
+  return at(k) + (PAIR[k] ? at(PAIR[k]) : '');
 }
 function restoreFocus(key) { if (key) (document.querySelector(key) || $('copy')).focus({ preventScroll: true }); }
 const keeping = (fn) => { const k = focusKey(); fn(); restoreFocus(k); };
@@ -139,6 +145,13 @@ let curSec = 'show', jumping = 0;
 const more = document.querySelector('.more'), tune = $('tune');
 const drawHead = () => { $('from').innerHTML = tuneHead(a()); };
 const drawMenu = () => keeping(() => { $('tnav').innerHTML = tuneMenu(curSec, more.open); });
+// The five sections' controls. Only what is inside them is replaced, so More stays open and the panel keeps its scroll.
+function drawTune() {
+  const keep = tune.scrollTop, A = { ...a(), allOpen: !!document.querySelector('.all')?.open };
+  $('b-show').innerHTML = showSection(A); $('b-colours').innerHTML = colourSection(A); $('b-shape').innerHTML = styleSection(A);
+  $('b-layout').innerHTML = layoutSection(A); $('b-more').innerHTML = moreSection(A);
+  tune.scrollTop = keep;
+}
 // The section in view lights up while the panel scrolls (not while a jump is still moving it).
 function spy() {
   if (Date.now() < jumping || tune.scrollHeight <= tune.clientHeight) return;
@@ -176,9 +189,11 @@ const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => 
 addEventListener('scroll', later, { passive: true });
 addEventListener('resize', later);
 
-// A change of the settings redraws the given rows, the Fine-tune header, the hero and the strip; focus stays where it was.
-function changed(rows) {
+// A change of the settings redraws the given rows, the Fine-tune header and controls, the hero and the strip; focus stays where it was.
+// controls: false while a colour picker is open, which must not be replaced under the finger.
+function changed(rows, controls = true) {
   keeping(() => {
+    if (controls) drawTune();
     for (const r of new Set(rows)) document.querySelector(`.look[data-look="${r}"]`)?.replaceWith(Object.assign(document.createElement('template'), { innerHTML: lookRow(a(), r) }).content.firstElementChild);
     drawHead();
   });
@@ -208,16 +223,91 @@ function backToStart() { st = pickRow(st, start, base); changed([base]); }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (b.id === 'tunebtn') { sheet(!isOpen()); return; }
+  if (b.id === 'sheet-close') { sheet(false); return; }
   if ('reset' in d) { resetAll(); return; }
   if ('back' in d) { backToStart(); return; }
   if (d.sec) { jump(d.sec); return; }
   if ('jump' in d) { document.querySelector('.look[aria-checked=true]')?.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
-  if (d.look) { if (d.look !== base) pick(d.look); return; }
-  if (!(d.chip || d.term || d.state)) return;
-  if (d.chip) filter = d.chip; else if (d.term) view.term = d.term; else view.state = d.state;
-  keeping(() => { drawBar(); drawRows(); });
-  draw(); drawStrip(); watch();
+  if (d.look) { if (d.look !== base) pick(d.look); if (phone.matches) sheet(true); return; } // a tap or click opens the sheet; the arrow keys (below) do not
+  if (d.show) { if (!b.disabled) { st = toggleBattery(st, d.show); changed([base]); } return; }
+  if (d.move) { move(d.move, Number(d.dir)); return; }
+  if (d.preset) { st = choosePreset(st, d.preset); changed([base]); return; }
+  if (d.k) { st = choose(st, d.k, d.v); changed([base]); return; }
+  if (!(d.chip || d.term || d.state || d.pstate || d.pplan || d.pwidth)) return;
+  if (d.chip) filter = d.chip; else if (d.term) view.term = d.term; else if (d.state) view.state = d.state;
+  else if (d.pstate) view.state = d.pstate; else if (d.pplan) view.plan = d.pplan; else view.width = d.pwidth;
+  viewChanged();
 });
+// A change of what the preview shows (not of the settings): the bar, the rows, the controls and the hero follow.
+function viewChanged() {
+  keeping(() => { drawBar(); drawRows(); drawTune(); });
+  draw(); drawStrip(); watch();
+}
+tune.addEventListener('change', (e) => {
+  if (e.target.dataset.pmodel !== undefined) { view.model = e.target.value; viewChanged(); }
+  else if (e.target.dataset.custom !== undefined) keeping(drawTune); // the picker closed: draw everything again
+});
+
+// ---------- the controls of What to show and Colours ----------
+function move(k, dir) {
+  const next = moveBattery(st, k, dir);
+  if (next === st) return;
+  st = next; changed([base]);
+  say(`${showName(k)} moved ${dir < 0 ? 'up' : 'down'}`); said = '';
+  const btn = document.querySelector(`[data-move="${k}"][data-dir="${dir}"]`);
+  (btn && !btn.disabled ? btn : document.querySelector(`[data-move="${k}"]:not([disabled])`))?.focus();
+}
+// Drag the battery rows to reorder them (the ▲▼ buttons do the same from the keyboard).
+let dragged = null;
+const rowsBox = $('b-show');
+rowsBox.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-bat]'); if (!r) return; dragged = r.dataset.bat; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+rowsBox.addEventListener('dragover', (e) => {
+  const r = e.target.closest('[data-bat]'); if (!r || !dragged) return; e.preventDefault();
+  rowsBox.querySelectorAll('.over').forEach((x) => x.classList.remove('over', 'below'));
+  r.classList.add('over'); r.classList.toggle('below', st.order.indexOf(r.dataset.bat) > st.order.indexOf(dragged)); // the line shows where it will land
+});
+rowsBox.addEventListener('drop', (e) => {
+  const r = e.target.closest('[data-bat]'); if (!r || !dragged) return; e.preventDefault();
+  const from = dragged; dragged = null;
+  if (r.dataset.bat === from) return; // dropped where it was: nothing moves
+  st = dropBattery(st, from, r.dataset.bat); changed([base]);
+  say(`${showName(from)} moved`); said = '';
+});
+rowsBox.addEventListener('dragend', () => { dragged = null; rowsBox.querySelectorAll('.dragging,.over').forEach((x) => x.classList.remove('dragging', 'over', 'below')); });
+
+// A colour picker sends dozens of changes a second: only the rows, the hero, the marks and the swatches follow (never the picker itself).
+document.addEventListener('input', (e) => {
+  const i = e.target.dataset?.custom;
+  if (i === undefined) return;
+  st = setCustom(st, termOf(st.s, view), Number(i), e.target.value);
+  const t = termOf(st.s, view);
+  document.querySelectorAll('[data-ratio]').forEach((el) => { const m = ratioMark(st.customs[t][el.dataset.ratio], t); el.className = `ratio${m.cls}`; el.textContent = m.text; });
+  document.querySelector('[data-ownsw]').innerHTML = ownSwatch(st, t);
+  changed([base], false);
+});
+
+// ---------- the phone sheet ----------
+// Fine-tune opens as a bottom sheet that is a real dialog: the page behind is inert, focus goes to the close button and
+// comes back to the Fine-tune button. A tap on a look opens it too; the arrow keys, which choose, do not.
+const phone = matchMedia('(max-width:900px)');
+const side = $('side'), tunebtn = $('tunebtn');
+const isOpen = () => side.classList.contains('open');
+function sheet(open, back) {
+  const was = isOpen(), modal = open && phone.matches;
+  side.classList.toggle('open', modal);
+  document.body.classList.toggle('sheet', modal);
+  tunebtn.setAttribute('aria-expanded', modal);
+  tunebtn.textContent = modal ? 'Close' : 'Fine-tune';
+  if (modal) { side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true'); side.setAttribute('aria-labelledby', 'tune-title'); side.removeAttribute('aria-label'); }
+  else { side.removeAttribute('role'); side.removeAttribute('aria-modal'); side.removeAttribute('aria-labelledby'); side.setAttribute('aria-label', 'Fine-tune'); }
+  for (const el of [document.querySelector('.main'), document.querySelector('.top'), document.querySelector('.skip')]) el.inert = modal;
+  if (modal) { $('sheet-close').focus(); requestAnimationFrame(spy); }
+  else if (was && phone.matches) (back || tunebtn).focus();
+}
+phone.addEventListener('change', () => sheet(false)); // across 900 px the sheet closes, so nothing stays inert
+$('scrim').addEventListener('click', () => sheet(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !document.querySelector('dialog[open]')) sheet(false); });
 
 // The look list is one radio group: arrows move and choose, Home and End jump.
 $('looks').addEventListener('keydown', (e) => {
@@ -228,7 +318,7 @@ $('looks').addEventListener('keydown', (e) => {
   pick(all[(n + all.length) % all.length].dataset.look, { focus: true });
 });
 
-function drawAll() { drawBar(); drawRows(); draw(); drawStrip(); drawHead(); drawMenu(); watch(); sayLook(true); }
+function drawAll() { drawBar(); drawRows(); drawTune(); draw(); drawStrip(); drawHead(); drawMenu(); watch(); sayLook(true); }
 $('cnote').textContent = IDLE;
 drawAll(); write();
 

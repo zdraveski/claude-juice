@@ -1,6 +1,6 @@
 // Browser checks for the web customizer: `node scripts/check-customizer.js`.
 // Needs Playwright (npm i -g playwright), which juice itself never uses, so this is not part of `npm test`.
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -45,11 +45,14 @@ before(async () => {
   assert.ok(browser, 'no browser found: run npx playwright install chromium');
 });
 after(async () => { await browser?.close(); server.close(); });
+const contexts = []; // every page's context is closed after its test, so earlier pages stop animating and slowing the later ones
+afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => {}))); });
 
 // A fresh page with nothing remembered from earlier visits; collects page errors. at: a share link, opened as a
 // new visit would open it (going there from an open page only changes the hash, and races the page's update).
 async function open(width = 1280, at = url) {
-  const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+  const context = await browser.newContext({ viewport: { width, height: 900 } }); contexts.push(context);
+  const page = await context.newPage();
   page.setDefaultTimeout(5000); // a missing element fails in seconds, not Playwright's 30
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -59,7 +62,8 @@ async function open(width = 1280, at = url) {
 }
 // The rebuilt page (web/next.html). ctx: browser context options (colorScheme, reducedMotion); requests: every URL it asked for.
 async function openNext(width = 1280, at = url.replace(/\/web\/$/, '/web/next.html'), ctx = {}) {
-  const page = await (await browser.newContext({ viewport: { width, height: 900 }, ...ctx })).newPage();
+  const context = await browser.newContext({ viewport: { width, height: 900 }, ...ctx }); contexts.push(context);
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [], requests = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -853,7 +857,7 @@ test('next: with no link and nothing saved there is no Yours row; Juice is chose
 
 const saveBeforeLoad = (page, s) => page.addInitScript((t) => { if (!localStorage.getItem('juice-settings')) localStorage.setItem('juice-settings', t); }, JSON.stringify(s));
 async function openSaved(s, at = nextUrl(), width = 1280) {
-  const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+  const page = await (async (c) => (contexts.push(c), c))(await browser.newContext({ viewport: { width, height: 900 } })).then((c) => c.newPage());
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -891,7 +895,7 @@ test('next: a new link pasted into the address becomes a Yours row', async () =>
 });
 
 test('next: with storage blocked the page loads with no errors and a link shows as the Yours row', async () => {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  const page = await (async (c) => (contexts.push(c), c))(await browser.newContext({ viewport: { width: 1280, height: 900 } })).then((c) => c.newPage());
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -1079,4 +1083,372 @@ test('next: the header says Fine-tune optional and Starting from the chosen look
   assert.equal(await page.locator('[data-back]').count(), 0, 'nothing changed yet');
   const y = await openNext(1280, nextUrl(YOURS_LINK));
   assert.equal(await y.page.textContent('#from'), 'Starting from Your status line now');
+});
+
+// ---- the rebuilt page, step 6: What to show and Colours ----
+import { PRESETS } from '../plugin/src/render/palette.js';
+const openMore = (page) => page.click('.more summary');
+const rgbOf = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',')})`;
+
+test('next: dragging a battery row reorders it, and so do the arrow buttons; the command follows (old #12)', async () => {
+  const { page } = await openNext();
+  const order = () => page.$$eval('[data-bat]', (rows) => rows.map((r) => r.dataset.bat));
+  assert.deepEqual(await order(), ['memory', 'session', 'fable', 'week']);
+  await page.dragAndDrop('[data-bat=week]', '[data-bat=memory]');
+  assert.deepEqual(await order(), ['week', 'memory', 'session', 'fable']);
+  assert.match(await cmd(page), /show=model,effort,week,memory,session,fable,budget /);
+  await page.click('[data-move=session][data-dir="-1"]');
+  assert.deepEqual(await order(), ['week', 'session', 'memory', 'fable']);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.move), 'session', 'focus stays on the arrow');
+});
+
+// Safari throws after 100 address changes in 10 s, and dragging a colour picker sends dozens a second.
+test('next: dragging a colour picker changes the address at most 5 times a second, and the link still ends up right (old #27)', async () => {
+  const { page } = await openNext();
+  await page.click('[data-preset=custom]');
+  const n = await page.evaluate(async () => {
+    let calls = 0; const real = history.replaceState.bind(history);
+    history.replaceState = (...a) => { calls++; return real(...a); };
+    const inp = document.querySelector('[data-custom="0"]'), t0 = performance.now();
+    for (let i = 0; i < 60; i++) {
+      inp.value = `#${(16 + i * 3).toString(16)}8040`;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    return { calls, ms: performance.now() - t0, still: document.querySelector('[data-custom="0"]') === inp };
+  });
+  assert.ok(n.calls <= Math.ceil(n.ms / 200) + 1, JSON.stringify(n));
+  assert.equal(n.still, true, 'the picker is never replaced while it is dragged');
+  const want = await cmd(page), other = await openNext(1280, page.url());
+  assert.equal(await cmd(other.page), want);
+});
+
+// Final review (1.4.1): "A little faint" was styled like "Hard to read".
+test('next: a faint colour is marked softly, a hard-to-read one strongly, an easy one not at all (old #31)', async () => {
+  const { page } = await openNext();
+  await page.click('[data-preset=custom]');
+  const mark = async (hex) => {
+    await page.fill('[data-custom="0"]', hex);
+    return page.evaluate(() => { const el = document.querySelector('[data-ratio="0"]'); return `${el.className} ${el.textContent.split(' (')[0]}`; });
+  };
+  assert.equal(await mark('#707070'), 'ratio faint A little faint');
+  assert.equal(await mark('#404040'), 'ratio bad Hard to read here');
+  assert.equal(await mark('#ffffff'), 'ratio Easy to read');
+});
+
+test('next: the Fable row reads as sentences, says it needs /juice set fable=on, and names no plan as the only one (old #32)', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  const row = () => page.textContent('#d-fable');
+  const tail = ' Shows only after you run /juice set fable=on in Claude Code.';
+  assert.equal(await row(), `The separate weekly limit for Fable.${tail}`);
+  await page.click('[data-pplan=pro]');
+  assert.equal(await row(), `The separate weekly limit for Fable · The preview hides it on Pro.${tail}`);
+  assert.doesNotMatch(await row(), /Only Max|Preview only/);
+  await page.click('[data-pplan=payg]');
+  assert.equal(await row(), 'The separate weekly limit for Fable · API keys have no Fable limit');
+});
+
+test('next: with nothing switched on the hero note says the status line would be empty (old #37)', async () => {
+  const { page } = await openNext();
+  for (const k of ['model', 'effort', 'budget', 'memory', 'session', 'week', 'fable']) {
+    if ((await page.getAttribute(`[data-show=${k}]`, 'aria-pressed')) === 'true') await page.click(`[data-show=${k}]`);
+  }
+  assert.match(await page.textContent('#fitnote'), /Nothing is switched on, so the status line would be empty/);
+});
+
+test('next: choosing Sand lights its colour chip (old #38, colour half)', async () => {
+  const { page } = await openNext();
+  await page.click('.look[data-look=sand]');
+  assert.equal(await page.getAttribute('[data-preset=bold]', 'aria-pressed'), 'true');
+  assert.equal(await page.locator('.cols [aria-pressed=true]').count(), 1);
+});
+
+test('next: a click chooses a row; switching Session off marks it changed; Back to restores its command (old #4); the hero words follow (old #14)', async () => {
+  const { page } = await openNext();
+  await page.click('.look[data-look=sand]');
+  assert.equal(await page.getAttribute('.look[data-look=sand]', 'aria-checked'), 'true');
+  const before = await cmd(page);
+  assert.match(await page.getAttribute('#hterm', 'aria-label'), /Session/);
+  await page.click('[data-show=session]');
+  assert.match(await page.textContent('.look[data-look=sand] em'), /changed/);
+  assert.notEqual(await cmd(page), before);
+  assert.doesNotMatch(await page.getAttribute('#hterm', 'aria-label'), /Session/);
+  await page.click('[data-back]');
+  assert.equal(await cmd(page), before);
+  assert.match(await page.getAttribute('#hterm', 'aria-label'), /Session/);
+});
+
+test('next: the live region says "<name>, changed" once', async () => {
+  const { page } = await openNext();
+  await page.click('.look[data-look=sand]');
+  await page.waitForFunction(() => document.getElementById('live').textContent === 'Sand');
+  await page.click('[data-show=session]');
+  await page.waitForFunction(() => document.getElementById('live').textContent === 'Sand, changed');
+  await page.evaluate(() => { document.getElementById('live').textContent = ''; });
+  await page.click('[data-show=week]');
+  await page.waitForTimeout(300);
+  assert.equal(await page.textContent('#live'), '', 'said once, not again for the next change');
+});
+
+test('next: on Pro the Fable pill is disabled and its description is the words that say why', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  await page.click('[data-pplan=pro]');
+  assert.equal(await page.isDisabled('[data-show=fable]'), true);
+  const id = await page.getAttribute('[data-show=fable]', 'aria-describedby');
+  assert.equal(await page.textContent(`#${id}`), 'The preview hides it on Pro');
+  assert.equal(await page.isDisabled('[data-show=session]'), false);
+});
+
+test('next: focus stays on the chip, the pill and the tile you used', async () => {
+  const { page } = await openNext();
+  const on = () => page.evaluate(() => { const a = document.activeElement.dataset; return [a.preset, a.show, a.k && `${a.k}=${a.v}`].filter(Boolean).join(); });
+  await page.click('[data-preset=bold]');
+  assert.equal(await on(), 'bold');
+  await page.click('[data-show=week]');
+  assert.equal(await on(), 'week');
+  await page.click('[data-k=layout][data-v=panel]');
+  assert.equal(await on(), 'layout=panel');
+});
+
+// ---- the rebuilt page, step 7: Battery style, Layout and More settings ----
+test('next: loads with no errors: 15 rows, 22 style tiles (6 + 16), 6 layout tiles, 14 colour sets plus your own (old #2)', async () => {
+  const { page, errors } = await openNext();
+  assert.equal(await page.locator('.look').count(), 15);
+  assert.equal(await page.locator('[data-k=battery]').count(), 22);
+  assert.equal(await page.locator('[data-k=layout]').count(), 6);
+  assert.equal(await page.locator('[data-preset]').count(), 15);
+  assert.equal(await page.locator('[data-bat]').count(), 4);
+  assert.deepEqual(errors, []);
+});
+
+test('next: in Panel the battery note names Panel, and Switch to Status bar switches the layout and enables the tiles (old #5)', async () => {
+  const { page } = await openNext();
+  await page.click('[data-k=layout][data-v=panel]');
+  assert.match(await page.textContent('#hint-battery'), /Panel keeps its own shapes/);
+  assert.equal(await page.locator('[data-k=battery]:not([disabled])').count(), 0);
+  await page.click('.warn button');
+  assert.equal(await page.getAttribute('[data-k=layout][data-v=bar]', 'aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-k=battery]:not([disabled])').count(), 22);
+  assert.doesNotMatch(await page.textContent('#hint-battery'), /keeps its own/);
+});
+
+test('next: the two style groups, Battery (6) and Shape (16), dim and point at the note outside Status bar and Tightest first (old #6, #7)', async () => {
+  const { page } = await openNext();
+  const group = (label) => page.locator(`[role=group][aria-label="${label}"]:has([data-k=battery])`);
+  assert.equal(await group('Battery').locator('button').count(), 6);
+  assert.equal(await group('Shape').locator('button').count(), 16);
+  const dimmed = () => page.locator('.grid.dim:has([data-k=battery])').count();
+  assert.equal(await dimmed(), 0);
+  await page.click('[data-k=layout][data-v=segments]');
+  assert.equal(await dimmed(), 2);
+  for (const label of ['Battery', 'Shape']) assert.equal(await group(label).getAttribute('aria-describedby'), 'hint-battery');
+  assert.ok(await page.locator('#hint-battery').count());
+  await page.click('[data-k=layout][data-v=focus]');
+  assert.equal(await dimmed(), 0);
+  assert.equal(await group('Shape').getAttribute('aria-describedby'), null);
+});
+
+test('next: picking Faces changes the hero and the command (old #8)', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  assert.equal(await page.locator('[data-k=marks]').count(), 4);
+  assert.equal(await page.textContent('[data-k=marks][data-v=classic]'), 'Classic (! and !!)');
+  const before = await page.textContent('#hterm');
+  await page.click('[data-k=marks][data-v=faces]');
+  assert.notEqual(await page.textContent('#hterm'), before);
+  assert.match(await page.textContent('#hterm'), /\(\S+\)/);
+  assert.match(await cmd(page), / marks=faces/);
+  await page.click('[data-k=layout][data-v=segments]');
+  assert.match(await page.textContent('#hterm'), /\(\S+\)/, 'a layout with its own shapes still shows the face');
+});
+
+// Faces and shapes are drawn with signs the label would strip, which took the warning away from a screen reader.
+test('next: a screen reader still hears the warning when the marks are faces or shapes (old #15)', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  const name = () => page.getAttribute('#hterm', 'aria-label');
+  await page.click('[data-pstate=trouble]');
+  for (const marks of ['faces', 'shapes', 'spine']) {
+    await page.click(`[data-k=marks][data-v=${marks}]`);
+    assert.match(await name(), /!!/, `${marks}: a red battery is "!!"`);
+  }
+  await page.click('[data-pstate=busy]');
+  await page.click('[data-k=marks][data-v=shapes]');
+  assert.match(await name(), /! Weekly/, 'an amber battery is "!"');
+  assert.doesNotMatch(await name(), /^!+ ?Opus/, "the model's own diamond is not a warning");
+});
+
+test('next: the Motion choice reaches the copied command, once the person makes it (old #33)', async () => {
+  const { page } = await openNext();
+  assert.doesNotMatch(await cmd(page), /motion=/);
+  await openMore(page);
+  await page.click('[data-k=motion][data-v=on]');
+  assert.match(await cmd(page), / motion=on$/);
+});
+
+test('next: on an API key the Session pill stays put when clicked (old #38, plan half)', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  await page.click('[data-pplan=payg]');
+  const state = () => page.evaluate(() => [document.querySelector('[data-show=session]').getAttribute('aria-pressed'), document.getElementById('cmd').textContent]);
+  const before = await state();
+  await page.click('[data-show=session]', { force: true });
+  assert.deepEqual(await state(), before);
+});
+
+test('next: More settings stays open and keeps its scroll across a change, and every row has a one-line hint', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  const hints = await page.$$eval('.more .drow small', (els) => els.map((e) => e.textContent.trim()));
+  assert.ok(hints.length >= 11 && hints.every(Boolean), String(hints.length));
+  await page.evaluate(() => { const t = document.getElementById('tune'); t.scrollTop = t.scrollHeight; });
+  await page.locator('[data-k=ends][data-v=plain]').scrollIntoViewIfNeeded();
+  const top = () => page.evaluate(() => document.getElementById('tune').scrollTop);
+  const before = await top();
+  assert.ok(before > 0);
+  await page.click('[data-k=ends][data-v=plain]');
+  assert.equal(await page.evaluate(() => document.querySelector('.more').open), true);
+  assert.ok(Math.abs((await top()) - before) <= 1, `${before} then ${await top()}`);
+  assert.equal(await page.getAttribute('[data-k=ends][data-v=plain]', 'aria-pressed'), 'true');
+});
+
+test('next: Almost out draws the hero in the Almost empty colour, with neither top toggle pressed', async () => {
+  const { page } = await openNext();
+  const red = rgbOf(PRESETS.claude.dark[2]);
+  await openMore(page);
+  await page.click('[data-pstate=trouble]');
+  assert.ok((await page.innerHTML('#hterm')).includes(red), red);
+  assert.equal(await page.locator('#pv [data-state][aria-pressed=true]').count(), 0);
+  assert.equal(await page.getAttribute('[data-pstate=trouble]', 'aria-pressed'), 'true');
+});
+
+test('next: Window width changes the hero and its note only; the rows are unchanged', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  const rows = () => page.evaluate(() => [document.getElementById('looks').innerHTML, document.getElementById('b-show').textContent]);
+  const [hero, note, kept] = [await page.innerHTML('#hterm'), await page.textContent('#fitnote'), await rows()];
+  await page.click('[data-pwidth=small]');
+  assert.notEqual(await page.innerHTML('#hterm'), hero);
+  assert.notEqual(await page.textContent('#fitnote'), note);
+  assert.deepEqual(await rows(), kept);
+});
+
+// ---- the rebuilt page, step 8: the phone sheet, pinned bars, taps, forced colours, reduced motion ----
+const noSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+test('next: no sideways page scroll at 320, 360 and 390, with the sheet open and on a light terminal (old #13, #17)', async () => {
+  for (const w of [320, 360, 390]) {
+    const { page } = await openNext(w);
+    await page.click('[data-term=light]');
+    assert.equal(await noSideways(page), true, `${w} closed`);
+    await page.click('#tunebtn');
+    await openMore(page);
+    assert.equal(await noSideways(page), true, `${w} sheet open`);
+  }
+});
+
+test('next: on a phone every control is at least 44 px to tap, on the page and in the sheet (old #19)', async () => {
+  const { page } = await openNext(390);
+  const small = () => page.evaluate(() => [...document.querySelectorAll('button,select,input,summary')]
+    .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+    .map((e) => { const b = e.getBoundingClientRect(); return Math.min(b.height, b.width) < 43.5 ? `${e.className || e.tagName} ${Math.round(b.width)}x${Math.round(b.height)}` : ''; }).filter(Boolean));
+  assert.deepEqual([...new Set(await small())], [], 'the page');
+  await page.click('#tunebtn');
+  await openMore(page);
+  await page.click('.all summary');
+  await page.click('[data-preset=custom]');
+  await page.click('[data-k=layout][data-v=panel]'); // the Switch to Status bar button is a target too
+  assert.deepEqual([...new Set(await small())], [], 'the sheet');
+});
+
+// Site review (1.4.1): in forced colours the chosen buttons lost their outline; focus and "chosen" were both a solid ring.
+test('next: in forced colours every chosen control shows it, focus looks different, and the gradient button is plain (old #22, #24, #25)', async () => {
+  const { page } = await openNext();
+  await openMore(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+  const plain = await page.evaluate(() => [...document.querySelectorAll('[aria-pressed=true],[aria-checked=true]')]
+    .filter((e) => e.getClientRects().length && getComputedStyle(e).outlineStyle === 'none').map((e) => e.textContent.trim().slice(0, 24)));
+  assert.deepEqual(plain, []);
+  const style = (q) => page.evaluate((s) => { const c = getComputedStyle(document.querySelector(s)); return `${c.outlineStyle} ${c.outlineWidth}`; }, q);
+  const chosen = '.seg button[aria-pressed=true]', other = '.seg button:not([aria-pressed=true])';
+  const still = await style(chosen), solid = (await style(chosen)).split(' ')[0];
+  await page.focus(chosen); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate((q) => document.activeElement === document.querySelector(q), chosen), true);
+  assert.notEqual(await style(chosen), still, 'focus on a chosen one differs');
+  await page.focus(other); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  assert.notEqual((await style(other)).split(' ')[0], solid, 'focus on another one is not "chosen"');
+  assert.equal(await page.$eval('.copy', (b) => getComputedStyle(b).backgroundImage), 'none', 'Copy is not a gradient');
+});
+
+test('next: the sheet shows a one-line preview that follows a change, and the rows fade at the edge (old #18)', async () => {
+  const { page } = await openNext(390);
+  await page.click('#tunebtn');
+  assert.equal(await page.locator('#sterm').isVisible(), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('sterm')).maskImage !== 'none'), true);
+  const before = await page.textContent('#sterm');
+  assert.equal(before.includes('\n'), false, 'one line');
+  await page.click('[data-show=week]');
+  assert.notEqual(await page.textContent('#sterm'), before);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.look .term')).maskImage !== 'none'), true);
+});
+
+test('next: a 16 px gutter at 390; at 1440 x 700 Fine-tune scrolls inside itself and the foot stays in view (old #34)', async () => {
+  const { page } = await openNext(390);
+  assert.equal(await page.$eval('.main', (el) => getComputedStyle(el).paddingLeft), '16px');
+  await page.setViewportSize({ width: 1440, height: 700 });
+  const r = await page.evaluate(() => { const t = document.getElementById('tune'), f = document.querySelector('.foot').getBoundingClientRect(); return { scrolls: t.scrollHeight > t.clientHeight, top: f.top, bottom: f.bottom, h: innerHeight }; });
+  assert.equal(r.scrolls, true);
+  assert.ok(r.top >= 0 && r.bottom <= r.h + 1, JSON.stringify(r));
+});
+
+test('next: the sheet is a dialog: modal, the page behind inert, focus on the close button; Esc closes it and focus returns to Fine-tune', async () => {
+  const { page } = await openNext(390);
+  const state = () => page.evaluate(() => ({ role: document.getElementById('side').getAttribute('role'), modal: document.getElementById('side').getAttribute('aria-modal'), main: document.querySelector('.main').inert, top: document.querySelector('.top').inert, at: document.activeElement.id }));
+  assert.deepEqual(await state(), { role: null, modal: null, main: false, top: false, at: '' });
+  await page.click('#tunebtn');
+  assert.deepEqual(await state(), { role: 'dialog', modal: 'true', main: true, top: true, at: 'sheet-close' });
+  assert.equal(await page.getAttribute('#side', 'aria-labelledby'), 'tune-title');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await state(), { role: null, modal: null, main: false, top: false, at: 'tunebtn' });
+  await page.click('#tunebtn');
+  await page.setViewportSize({ width: 1280, height: 900 }); // across 900 px while open: nothing stays inert
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('.main').inert, document.querySelector('.top').inert, document.body.classList.contains('sheet')]), [false, false, false]);
+});
+
+test('next: the bar button reads Close while the sheet is open, and closes it', async () => {
+  const { page } = await openNext(390);
+  assert.equal(await page.textContent('#tunebtn'), 'Fine-tune');
+  await page.click('#tunebtn');
+  assert.equal(await page.textContent('#tunebtn'), 'Close');
+  await page.click('#tunebtn');
+  assert.equal(await page.textContent('#tunebtn'), 'Fine-tune');
+  assert.equal(await page.evaluate(() => document.getElementById('side').classList.contains('open')), false);
+});
+
+test('next: tapping a look opens the sheet; choosing with an arrow key does not', async () => {
+  const { page } = await openNext(390);
+  const open = () => page.evaluate(() => document.getElementById('side').classList.contains('open'));
+  await page.focus('.look[aria-checked=true]');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await open(), false);
+  await page.click('.look[data-look=sand]');
+  assert.equal(await open(), true);
+  await page.click('#sheet-close');
+  assert.equal(await open(), false);
+  await page.click('#tunebtn'); await page.click('#scrim', { position: { x: 20, y: 20 } });
+  assert.equal(await open(), false, 'the dimmed page closes it');
+});
+
+test('next: under reduced motion a menu tap jumps at once instead of scrolling for 300 ms', async () => {
+  const { page } = await openNext(1280, undefined, { reducedMotion: 'reduce' });
+  const top = () => page.evaluate(() => document.getElementById('tune').scrollTop);
+  await page.click('#tnav [data-sec=layout]');
+  const now = await top();
+  assert.ok(now > 100, `${now}`);
+  await page.waitForTimeout(500);
+  assert.equal(await top(), now);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.copy'), '::after').display), 'none');
 });

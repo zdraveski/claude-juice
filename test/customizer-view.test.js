@@ -124,3 +124,89 @@ test('the menu marks one tab, and More only when it is open', () => {
   assert.deepEqual(marked(tuneMenu('more', false)), [], 'More is not marked while closed');
   assert.equal((tuneMenu('show', false).match(/data-sec=/g) || []).length, 5);
 });
+
+// ---- What to show and Colours (step 6) ----
+import { showSection, colourSection, styleSection, layoutSection, moreSection, NOT_ON, DETAILS } from '../web/view.js';
+import { PRESETS } from '../plugin/src/render/palette.js';
+import { STYLE_LAYOUTS, FORM_IDS } from '../plugin/src/schema.js';
+import { choose } from '../web/state.js';
+
+const A = (o = {}) => ({ st: start, start, base: 'juice', yours: false, filter: 'all', view, ...o });
+
+test("a battery the plan doesn't offer is disabled and points at the words that say why", () => {
+  const html = showSection(A({ view: { ...view, plan: 'pro' } }));
+  const fable = html.match(/<button[^>]*data-show="fable"[^>]*>/)[0];
+  assert.match(fable, /disabled/);
+  assert.match(fable, /aria-describedby="why-fable"/);
+  assert.match(html, new RegExp(`id="why-fable">${NOT_ON.fable.pro}<`));
+  assert.doesNotMatch(html.match(/<button[^>]*data-show="session"[^>]*>/)[0], /disabled/, 'Pro has a session limit');
+  assert.match(showSection(A({ view: { ...view, plan: 'payg' } })).match(/<button[^>]*data-show="session"[^>]*>/)[0], /disabled/);
+});
+
+test('the Fable row reads as sentences and names /juice set fable=on', () => {
+  const text = (v) => showSection(A({ view: v })).match(/<div class="d" id="d-fable">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, '');
+  assert.equal(text(view), 'The separate weekly limit for Fable. Shows only after you run /juice set fable=on in Claude Code.');
+  assert.equal(text({ ...view, plan: 'pro' }), 'The separate weekly limit for Fable · The preview hides it on Pro. Shows only after you run /juice set fable=on in Claude Code.');
+  assert.equal(text({ ...view, plan: 'payg' }), 'The separate weekly limit for Fable · API keys have no Fable limit');
+});
+
+test('the colour grid has the 14 sets and Make your own, with the chosen one pressed', () => {
+  const html = colourSection(A());
+  assert.equal(Object.keys(PRESETS).length, 14);
+  assert.equal((html.match(/data-preset="/g) || []).length, 15);
+  assert.match(html, new RegExp(`data-preset="${start.s.colors}" aria-pressed="true"`));
+  assert.equal((html.match(/data-preset="[a-z]+" aria-pressed="true"/g) || []).length, 1);
+  assert.doesNotMatch(html, /data-custom/, 'the pickers come once Make your own is chosen');
+  const own = colourSection(A({ st: choosePreset(start, 'custom') }));
+  assert.match(own, /data-preset="custom" aria-pressed="true"/);
+  assert.equal((own.match(/data-custom="\d"/g) || []).length, 4);
+  assert.equal((own.match(/data-ratio="\d"/g) || []).length, 4);
+});
+
+// ---- Battery style, Layout and More settings (step 7) ----
+import { choosePreset } from '../web/state.js';
+import { lineHtml as lineOf } from '../web/view.js';
+
+const withLayout = (id) => choose(start, 'layout', id);
+
+test('a style tile draws one battery in the current layout, or in Status bar when the layout draws its own', () => {
+  const one = (st, id) => lineOf({ ...st.s, show: ['session'], refills: 'warnings', layout: STYLE_LAYOUTS.includes(st.s.layout) ? st.s.layout : 'bar', battery: id }, view, 60);
+  assert.ok(STYLE_LAYOUTS.includes('focus'));
+  for (const [st, id] of [[start, 'sand'], [withLayout('focus'), 'pie'], [withLayout('panel'), 'sand']]) {
+    assert.ok(styleSection(A({ st })).includes(one(st, id)), `${st.s.layout} ${id}`);
+  }
+  assert.equal((styleSection(A()).match(/data-k="battery"/g) || []).length, 22);
+  assert.equal(FORM_IDS.length, 16);
+});
+
+test('outside Status bar and Tightest first, both style groups are disabled and point at the note', () => {
+  const ok = styleSection(A());
+  assert.doesNotMatch(ok, /disabled|aria-describedby/);
+  const html = styleSection(A({ st: withLayout('panel') }));
+  assert.equal((html.match(/aria-label="(Battery|Shape)"[^>]*aria-describedby="hint-battery"/g) || []).length, 2);
+  assert.equal((html.match(/data-k="battery"[^>]*disabled/g) || []).length, 22);
+  assert.match(html, /id="hint-battery">[^<]*Panel keeps its own shapes/);
+  assert.match(html, /data-k="layout" data-v="bar">Switch to Status bar/);
+});
+
+test('a layout tile is described by its note', () => {
+  const html = layoutSection(A());
+  assert.equal((html.match(/data-k="layout"/g) || []).length, 6);
+  assert.match(html, /data-v="panel"[^>]*aria-describedby="ln-panel"/);
+  assert.match(html, /id="ln-panel">One row each, everything spelled out</);
+  assert.match(html, /data-v="bar" aria-pressed="true"/);
+});
+
+test('More settings has one row per detail with its hint, then the Preview group', () => {
+  const html = moreSection(A());
+  const hints = [...html.matchAll(/<small id="hint-(\w+)">([^<]+)</g)];
+  assert.deepEqual(hints.map((m) => m[1]), DETAILS.map(([k]) => k));
+  assert.deepEqual(DETAILS.map(([k]) => k), ['order', 'cost', 'ends', 'marks', 'refills', 'motion', 'terminal']);
+  assert.ok(hints.every((m) => m[2].length > 10));
+  const pg = html.indexOf('class="pg"');
+  assert.ok(pg > html.lastIndexOf('id="hint-terminal"'));
+  for (const label of ['Numbers', 'Plan', 'Window width']) assert.ok(html.indexOf(`aria-label="${label}"`) > pg, label);
+  assert.ok(html.indexOf('id="pmodel"') > pg);
+  assert.match(html, /Show all the settings/);
+  assert.ok(html.includes('&quot;badges&quot;: []'), 'no badges ride along');
+});
