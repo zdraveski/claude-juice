@@ -57,15 +57,24 @@ export const differs = (a, b) => toCommand(a, ALL_CHOSEN) !== toCommand(b, ALL_C
 // The look the start already is, else Juice.
 export const baseFor = (start) => (LOOKS.find((l) => !differs(rowOf(start, l.id), start.s)) || { id: 'juice' }).id;
 
-// The text for sessionStorage 'juice-tab': the last address the page wrote and what it started from, so a reload can
-// tell its own address from a link that came in. start is a state.
-export const tabRecord = ({ wrote, start, yours, base }) => JSON.stringify({ wrote, start: encodeLink(start.s), yours: !!yours, base });
+// The text for sessionStorage 'juice-tab': a map from each address the page wrote (the last 5) to what it started
+// from there, so a reload or Back can tell the page's own addresses from a link that came in. prev is the earlier
+// text (or null), start is a state, st (optional) is the state written, for its terminalChosen and motionChosen.
+const KEEP = 5;
+export function tabRecord({ prev = null, wrote, start, st = {}, yours, base }) {
+  let map = {};
+  try { const p = JSON.parse(prev); if (p && typeof p === 'object' && !Array.isArray(p)) map = p; } catch { /* none */ }
+  delete map[wrote];
+  map[wrote] = { start: encodeLink(start.s), yours: !!yours, base, terminalChosen: !!st.terminalChosen, motionChosen: !!st.motionChosen };
+  for (const k of Object.keys(map).slice(0, -KEEP)) delete map[k];
+  return JSON.stringify(map);
+}
 
 // What the page starts as, on load and whenever the address changes. tabText is the raw 'juice-tab' text, or null
 // when it is missing or storage is blocked (then a valid link counts as one that came in, the safe side).
 export function arrive({ hash, savedText, tabText }) {
-  let rec = null;
-  try { rec = JSON.parse(tabText); } catch { /* none */ }
+  let map = null;
+  try { map = JSON.parse(tabText); } catch { /* none */ }
   const { st, damaged } = startFrom(hash, savedText, undefined);
   let linked = false;
   try { parseLink(hash); linked = true; } catch { /* not a link */ }
@@ -73,11 +82,13 @@ export function arrive({ hash, savedText, tabText }) {
     const base = baseFor(st);
     return { st, start: st, base, yours: false, damaged };
   }
-  if (rec && typeof rec === 'object' && rec.wrote === hash) {
+  const rec = map && typeof map === 'object' && Object.hasOwn(map, hash) ? map[hash] : null;
+  if (rec && typeof rec === 'object') {
     try {
       const start = fromSettings(parseLink(rec.start));
-      const base = rec.yours === true && rec.base === 'yours' ? 'yours' : LOOKS.some((l) => l.id === rec.base) ? rec.base : baseFor(start);
-      return { st, start, base, yours: rec.yours === true, damaged: false };
+      const yours = rec.yours === true;
+      const base = yours && rec.base === 'yours' ? 'yours' : LOOKS.some((l) => l.id === rec.base) ? rec.base : baseFor(start);
+      return { st: fromSettings(st.s, { terminalChosen: rec.terminalChosen === true, motionChosen: rec.motionChosen === true }), start, base, yours, damaged: false };
     } catch { /* a bad record is no record */ }
   }
   return { st, start: fromSettings(st.s), base: 'yours', yours: true, damaged: false };

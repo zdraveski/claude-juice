@@ -282,3 +282,34 @@ test('a pinned link, pasted as text, opens as Sand', () => {
   assert.deepEqual(a.st.s, withLook('sand').s);
   assert.equal(a.st.s.battery, 'sand');
 });
+
+test('Back to an address the page wrote earlier restores that address\'s start, not a Yours row', () => {
+  const juice = defaults(), A = linkOf({ ...juice.s, battery: 'pie' }), B = linkOf(odd());
+  let rec = tabRecord({ wrote: A, start: juice, yours: false, base: 'juice' });
+  rec = tabRecord({ prev: rec, wrote: B, start: fromSettings(odd()), yours: true, base: 'yours' });
+  const back = arrive({ hash: A, savedText: null, tabText: rec });
+  assert.equal(back.yours, false);
+  assert.equal(back.base, 'juice');
+  assert.deepEqual(back.start.s, juice.s);
+  const fwd = arrive({ hash: B, savedText: null, tabText: rec });
+  assert.equal(fwd.yours, true);
+  assert.equal(fwd.base, 'yours');
+});
+
+test('the tab record keeps only the last 5 addresses the page wrote', () => {
+  let rec = null;
+  const hashes = [0, 1, 2, 3, 4, 5].map((n) => linkOf({ ...reset().s, battery: ['pie', 'sand', 'slider', 'race', 'lives', 'dots'][n] }));
+  for (const h of hashes) rec = tabRecord({ prev: rec, wrote: h, start: defaults(), yours: false, base: 'juice' });
+  assert.equal(Object.keys(JSON.parse(rec)).length, 5);
+  assert.equal(arrive({ hash: hashes[0], savedText: null, tabText: rec }).yours, true, 'the oldest is forgotten: a link that came in');
+  assert.equal(arrive({ hash: hashes[5], savedText: null, tabText: rec }).yours, false);
+});
+
+test('a reload keeps terminal and motion chosen, so the copied command still names them', () => {
+  const st = choose(choose(reset(), 'terminal', 'auto'), 'motion', 'off'), hash = linkOf(st.s);
+  const tabText = tabRecord({ wrote: hash, start: defaults(), st, yours: false, base: 'juice' });
+  const a = arrive({ hash, savedText: null, tabText });
+  assert.equal(a.st.terminalChosen && a.st.motionChosen, true);
+  assert.match(toCommand(a.st.s, a.st), / terminal=auto/);
+  assert.match(toCommand(a.st.s, a.st), / motion=off/);
+});
