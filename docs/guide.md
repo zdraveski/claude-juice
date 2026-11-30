@@ -185,7 +185,7 @@ Shapes and Spine need a font with ○ ◆ ▲ ▊ ▎.
 
 [Open the live customizer](https://zdraveski.github.io/claude-juice/web/) and click a look: each one is drawn as a real status line, and the big preview at the top shows your pick. Change anything in Fine-tune, then press Copy command and paste the line into Claude Code. The install commands sit behind "First time? Install juice". It runs in your browser, so there is nothing to install.
 
-[![The juice customizer in a desktop browser: clicking Spotlight, Colour-blind friendly and the Ocean colours, then Copy command.](images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
+[![The juice customizer in a desktop browser: clicking Spotlight and Just the basics, then the Ocean colours and Copy command.](images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
 
 Or type `/juice` and say what you want in your own words. Claude reads what follows, turns it into the matching command, runs it and tells you what changed. A few examples:
 

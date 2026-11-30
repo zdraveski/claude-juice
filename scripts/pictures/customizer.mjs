@@ -1,4 +1,4 @@
-// Draws docs/images/customizer.gif (a short tour of the page, 1000 x 620, dark, reduced motion),
+// Draws docs/images/customizer.gif (a short tour of the page, 1000 x 800, dark, reduced motion),
 // from this checkout's web/ page. Run: node scripts/pictures/customizer.mjs (needs Playwright and ffmpeg).
 import { createServer } from 'node:http';
 import { OUT, IMG, browser as launch } from './shot.mjs';
@@ -18,9 +18,9 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const base = `http://127.0.0.1:${server.address().port}/web/`;
 const browser = await launch();
 
-// ---------- GIF frames: Juice -> Spotlight -> Colour-blind friendly -> Ocean colours -> Copy command -> Juice ----------
-// 1000 x 620 on the page's dark scheme with reduced motion (no stars or orbits, so the palette stays small), 10 fps.
-const W = 1000, H = 620, FPS = 10;
+// ---------- GIF frames: Juice -> Spotlight -> Just the basics -> Ocean colours -> Copy command -> Juice ----------
+// 1000 x 800 on the page's dark scheme with reduced motion (no stars or orbits, so the palette stays small), 10 fps.
+const W = 1000, H = 800, FPS = 10;
 const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme: 'dark' });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
 const pg = await context.newPage();
@@ -61,7 +61,7 @@ const click = async (sel) => {
 
 await hold(0.5);
 await click(look('spotlight'));
-await click(look('colorblind'));
+await click(look('basics'));
 await click('[data-preset=ocean]');
 await click('#copy');
 await click(look('juice'));

@@ -47,7 +47,7 @@ The README and guide pictures in `docs/images/` are drawn by scripts with juice'
 | `node scripts/pictures/hero-features.mjs` | `hero.png`, `hero-*`, `looks-grid-*` and `social.png` |
 | `node scripts/pictures/before-after.mjs` | `before-after-*` |
 | `node scripts/pictures/readme.mjs` | `anatomy-*`, `colours-*`, `looks-*`, `colour-sets-*` and `shapes-*` |
-| `node scripts/pictures/customizer.mjs` | `customizer.gif` (the page, 1000 x 620, dark, reduced motion) |
+| `node scripts/pictures/customizer.mjs` | `customizer.gif` (the page, 1000 x 800, dark, reduced motion) |
 
 Run them again after you change `plugin/src/schema.js` or anything in `plugin/src/render/`, so the pictures match the code.
 
