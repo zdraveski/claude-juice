@@ -100,6 +100,33 @@ test('the battery style says which layouts show it when a picked style is hidden
   assert.match(await hint(), /Classic segments keeps its own shapes: styles show in Status bar and Tightest first/);
 });
 
+test('the battery row is two labelled groups, Battery (6) and Shape (16), and both dim outside Status bar and Tightest first', async () => {
+  const { page } = await open();
+  const group = (label) => page.locator(`[role=group][aria-label="${label}"]:has([data-key=battery])`);
+  assert.equal(await group('Battery').locator('button').count(), 6);
+  assert.equal(await group('Shape').locator('button').count(), 16);
+  const dimmed = () => page.locator('.seg.dim:has([data-key=battery])').count();
+  assert.equal(await dimmed(), 0);
+  await page.click('[data-layout=segments]');
+  assert.equal(await dimmed(), 2);
+  await page.click('[data-layout=bar]');
+  assert.equal(await dimmed(), 0);
+});
+
+test('the marks row: picking Faces changes the preview and the command', async () => {
+  const { page } = await open();
+  assert.equal(await page.locator('[data-key=marks]').count(), 4);
+  assert.equal(await page.locator('.seg.dim:has([data-key=marks])').count(), 0, 'every layout draws marks, so the row never dims');
+  const before = await page.textContent('#out');
+  await page.click('[data-key=marks][data-v=faces]');
+  assert.notEqual(await page.textContent('#out'), before);
+  assert.match(await page.textContent('#out'), /\(\S+\)/);
+  assert.match(await cmd(page), / marks=faces/);
+  await page.click('[data-layout=segments]');
+  assert.match(await page.textContent('#out'), /\(\S+\)/, 'a layout with its own shapes still shows the face');
+  assert.equal(await page.locator('.seg.dim:has([data-key=marks])').count(), 0);
+});
+
 test('hovering a look previews it without choosing it', async () => {
   const { page } = await open();
   const before = await cmd(page);

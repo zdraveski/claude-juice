@@ -239,7 +239,7 @@ const first = install('first');
     lineOk(x, `look ${id}`, [/Session/, /\d+%/]); // Just the basics shows two batteries
   }
   juiceIn(x, ['set', 'look=juice']); // Sand (the last look) set its own battery; any other look undoes it
-  for (const kv of ['layout=panel', 'colors=ocean', 'ends=plain', 'battery=outline', 'terminal=light', 'refills=warnings', 'cost=off', 'show=model,session,week', 'order=urgent']) {
+  for (const kv of ['layout=panel', 'colors=ocean', 'ends=plain', 'battery=outline', 'marks=shapes', 'terminal=light', 'refills=warnings', 'cost=off', 'show=model,session,week', 'order=urgent']) {
     const said = lines(juiceIn(x, ['set', kv]));
     assert.equal(said[0], `Changed: ${kv.split('=')[0]}`, kv);
     // A battery style is saved under Panel, which says it keeps its own shapes.
@@ -252,6 +252,11 @@ const first = install('first');
   const got = JSON.parse(juiceIn(x, ['get']).stdout);
   assert.equal(got.layout, 'panel'); assert.equal(got.order, 'urgent'); assert.equal(got.badges, 0);
   assert.equal(readFileSync(x.settings, 'utf8'), before, 'a look or a setting changed settings.json');
+  // A shape and a mark, in the layout that draws shapes: saved, listed by get, and drawn.
+  for (const kv of ['layout=bar', 'battery=clock']) assert.deepEqual(lines(juiceIn(x, ['set', kv])), [`Changed: ${kv.split('=')[0]}`], kv);
+  const shaped = JSON.parse(juiceIn(x, ['get']).stdout);
+  assert.equal(shaped.battery, 'clock'); assert.equal(shaped.marks, 'shapes');
+  lineOk(x, 'battery=clock marks=shapes', [/[●○◐]/, /\d+%/]);
   console.log('ok every look and every setting draws');
 
   assert.equal(juiceIn(x, ['badges', 'list']).stdout.trim(), 'No badges.');
