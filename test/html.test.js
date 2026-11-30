@@ -8,7 +8,7 @@ import { SAMPLES } from '../plugin/src/samples.js';
 // The visible text: what sits between the tags.
 const text = (html) => [...html.matchAll(/>([^<]*)</g)].map((m) => m[1]).join('');
 // Block cells, the pace tick and the round ends: the customizer draws these itself, never with the browser's font.
-const DRAWN = /[▁-▏│]/;
+const DRAWN = /[▀-▏│]/;
 
 test('html: every look draws with no escape code left and every battery glyph as a cell', () => {
   for (const l of LOOKS) for (const theme of ['dark', 'light']) for (const colors of [l.set.colors, 'terminal']) {

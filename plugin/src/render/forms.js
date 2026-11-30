@@ -84,9 +84,10 @@ const FORMS = {
   // = used, x where the pace ends up at reset (grey while fine), - the rest. No forecast, no x.
   forecast: [[12, 8], (ctx, c, u, w, e, m) => {
     const f = typeof m.projected === 'number' ? at(Math.min(1, m.projected / 100), w) : 0, x = { crit: ctx.P.bad, warn: ctx.P.watch }[m.paint] || ctx.P.sub;
-    return cellKinds(at(u, w), at(u, w), w, f).map((kind) => (kind === 'used' ? fg(c, '=') : kind === 'forecast' ? fg(x, 'x') : fg(ctx.P.mute, '-'))).join('');
+    return paceKinds(u, w, null, f).map((kind) => (kind === 'used' ? fg(c, '=') : kind === 'forecast' ? fg(x, 'x') : fg(ctx.P.mute, '-'))).join('');
   }],
   // The zones are Memory's own lines (amber from 70%, red from 85%), by each cell's middle. The needle covers its zone glyph.
+  // Its widths count cells only: the two brackets make it 14 and 9 wide.
   redline: [[12, 7], (ctx, c, u, w) => {
     const k = at(u, w - 1), P = ctx.P;
     const cell = (i) => { const z = (i + 0.5) / w; return z < 0.7 ? fg(P.mute, '-') : z < 0.85 ? fg(P.watch, '=') : fg(P.bad, '#'); };
@@ -103,5 +104,5 @@ export const isForm = (ctx) => Object.hasOwn(FORMS, ctx.style);
 // meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1 }; the pace mark stays hidden until the climbing picture shows its whole fill.
 export function form(ctx, { used, paint, elapsed, projected, windowSec }, small) {
   const [widths, draw] = FORMS[ctx.style];
-  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed), { paint, windowSec, projected: paced(ctx, paint, projected) });
+  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed), { paint, projected: paced(ctx, paint, projected) });
 }
