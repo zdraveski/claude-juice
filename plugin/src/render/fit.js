@@ -1,4 +1,5 @@
 import { vis, cut, strip } from './ansi.js';
+import { MARK_PARTS } from './marks.js';
 
 // [ctx.fit flag, label shown to the user], least important first. The batteries are what juice is for,
 // so hiding the ones that are fine is the very last step, after every word and space has given way.
@@ -27,12 +28,14 @@ const widest = (t) => Math.max(...t.split('\n').map(vis));
 // ("Week 95%!!", "Week 5% left!!") if they fit, else it goes; a first item too long for the window keeps the same.
 // Only an item without even that much room is cut mid-way.
 const GAP = / {2,}| [│·] /g;
+// An item's head: an optional lead (a shape or the spine's edge), the name, the number, " used" or " left", then the mark.
+const HEAD = new RegExp(`^(?: [│·] | *)(?:(?:${MARK_PARTS.leads.join('|')}) ?)?(?:\\S+ )?\\d+%(?: used| left)?(?: ?(?:${MARK_PARTS.tails.join('|')}))?`);
 function wholeItems(ln, columns) {
   const plain = strip(ln);
   const gap = Math.max(0, ...[...plain.matchAll(GAP)].map((m) => m.index).filter((i) => i > 0 && i <= columns - 2));
   // The name may sit before the gap (the panel pads between "Session" and "88% used !!"), so it is optional.
   // " left" stays with its number (the tank layout): "12%" alone would read as used.
-  const head = /^(?: [│·] | *)(?:\S+ )?\d+%(?: used| left)?(?: ?!!| ?!)?/.exec(plain.slice(gap))?.[0];
+  const head = HEAD.exec(plain.slice(gap))?.[0];
   const end = head && vis(plain.slice(0, gap + head.length)) <= columns - 2 ? gap + head.length : gap;
   if (!end && head?.includes(' left')) return 0; // a number cut off from its "left" would read as used
   return end ? vis(plain.slice(0, end)) + 1 : columns - 1; // keeps the space after it, before the '…'

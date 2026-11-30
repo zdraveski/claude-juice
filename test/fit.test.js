@@ -7,7 +7,7 @@ import { LAYOUTS } from '../plugin/src/render/layouts.js';
 import { FIT_STEPS, fit } from '../plugin/src/render/fit.js';
 import { makeCtx } from '../plugin/src/render/palette.js';
 import { vis } from '../plugin/src/render/ansi.js';
-import { DEFAULTS, LOOKS, applySet, BATTERY_IDS, FORM_IDS } from '../plugin/src/schema.js';
+import { DEFAULTS, LOOKS, applySet, BATTERY_IDS, FORM_IDS, MARK_IDS } from '../plugin/src/schema.js';
 import { SAMPLES, withAccount } from '../plugin/src/samples.js';
 
 const term = (columns, extra = {}) => ({ columns, theme: 'dark', ends: 'round', colorDepth: 'truecolor', ...extra });
@@ -231,5 +231,37 @@ test('the shared weekly reset time stays on the line while Weekly says when it r
   for (let w = 30; w <= 140; w++) {
     const t = draw(w);
     if (/out ~/.test(t) && t.includes('Fable')) assert.match(t, /resets /, `${w}: ${t}`);
+  }
+});
+
+// The last-resort cut once dropped a whole red item when a shape stood before its name, or cut a face off its number.
+test('the last-resort cut keeps a shape mark and a face with their number', () => {
+  const WANT = { shapes: /^▲ Session 88%(  ▲ Week 95%)? …$/, faces: /^Session 88% \(@_@\)(  Week 95% \(@_@\))? …$/, spine: /^▊Session 88%!!(  ▊Week 95%!!)? …$/ };
+  for (const [marks, want] of Object.entries(WANT)) {
+    let cuts = 0, both = 0;
+    for (let w = 20; w <= 40; w++) {
+      const r = render(SAMPLES.trouble, { ...DEFAULTS, layout: 'bar', marks }, term(w));
+      if (!r.dropped.includes('the end of the line')) continue;
+      const line = strip(r.text);
+      assert.match(line, want, `${marks}@${w}`);
+      cuts++; both += line.includes('Week') ? 1 : 0;
+    }
+    assert.ok(cuts > 5 && both > 5, `${marks}: the cut ran ${cuts} times, with both items ${both}`);
+  }
+});
+
+test('every mark in every layout fits 30-160, never splits a number, and never loses a red battery\'s warning', () => {
+  const RED = new Set(['91', '88', '95', '9', '12', '5']); // what trouble's red batteries read; the tank counts what is left
+  const MARK = { classic: '!!', faces: '(@_@)', spine: '!!', shapes: null };
+  for (const marks of MARK_IDS) for (const layout of Object.keys(LAYOUTS)) for (let w = 30; w <= 160; w++) {
+    const r = render(SAMPLES.trouble, { ...DEFAULTS, layout, marks }, term(w)), where = `${marks}/${layout}@${w}`;
+    assert.ok(widest(r.text) <= w, where);
+    for (const ln of strip(r.text).split('\n')) {
+      assert.doesNotMatch(ln, /\d…$| \d+$/, `${where}: splits a number: ${ln}`);
+      const reds = [...ln.matchAll(/(\d+)%/g)].filter((m) => RED.has(m[1]));
+      if (marks === 'shapes') assert.ok((ln.match(/▲/g) || []).length >= reds.length, `${where}: a red shape is missing: ${ln}`);
+      if (marks === 'spine') assert.ok((ln.match(/▊/g) || []).length >= reds.length, `${where}: a spine edge is missing: ${ln}`);
+      if (MARK[marks]) for (const m of reds) assert.ok(ln.slice(m.index + m[0].length, m.index + m[0].length + 16).includes(MARK[marks]), `${where}: no ${MARK[marks]} after ${m[0]}: ${ln}`);
+    }
   }
 });

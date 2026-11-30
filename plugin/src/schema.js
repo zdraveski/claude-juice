@@ -14,7 +14,7 @@ export const NAMES = {
   battery: { glossy: 'Glossy', classic: 'Classic', outline: 'Outline', hot: 'Hot tip', liquid: 'Liquid edge', pace: 'Pace glow',
     pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler',
     clock: 'Clock dots', led: 'LED dots', blocks: 'Time blocks', twin: 'Twin track', tiers: 'Pace tiers', forecast: 'Forecast', redline: 'Redline', fire: 'Fire edge' },
-  marks: { classic: '! and !!' },
+  marks: { classic: '! and !!', faces: 'Faces', shapes: 'Shapes', spine: 'Spine' },
   refills: { always: 'Always', warnings: 'Only when needed' },
   motion: { off: 'Still', on: 'Animated' },
   terminal: { auto: 'Automatic', dark: 'Dark', light: 'Light' },
@@ -27,7 +27,7 @@ export const PRESET_IDS = Object.keys(PRESETS);
 export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire'];
 export const BATTERY_IDS = ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', ...FORM_IDS];
 // How an item that needs you is marked beside its number (see render/marks.js).
-export const MARK_IDS = ['classic'];
+export const MARK_IDS = ['classic', 'faces', 'shapes', 'spine'];
 export const SHOW_IDS = Object.freeze(['model', 'effort', 'memory', 'session', 'fable', 'week', 'budget']);
 // Said by set, setup and the doctor alike, with the one fix the /juice skill knows.
 export const NOTHING_SHOWN = 'Your juice settings choose nothing to show, so the line stays empty. Type /juice show all the batteries to bring them back.';

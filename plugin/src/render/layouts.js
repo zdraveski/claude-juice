@@ -4,7 +4,7 @@ import { limitNote, memoryNote, saysOut, LABELS, EFFORT } from './words.js';
 import { tone } from './palette.js';
 import { ramp, chip, battery, batteryPct, batterySeg, batteryLow, climb } from './pieces.js';
 import { form, isForm } from './forms.js';
-import { marksFor } from './marks.js';
+import { marksFor, paint } from './marks.js';
 
 // The batteries that are plan limits (every battery in LABELS but Memory), in the order they are made.
 const LIMIT_IDS = Object.keys(LABELS).filter((id) => id !== 'memory');
@@ -97,8 +97,6 @@ function say(ctx, i) {
   return n && n.text ? fg(ctx.P[n.tone], n.text) : '';
 }
 const withSay = (ctx, i, sep) => (wants(ctx, i) && say(ctx, i) ? sep + say(ctx, i) : '');
-// Fable is the frontier model: its bar has its own colour while fine, and warns like the rest.
-const paint = (i) => (i.id === 'fable' && i.level === 'ok' ? 'fable' : i.level);
 // What a shape needs of one item: the amount, its paint, and the pace.
 const meter = (i) => ({ used: i.used, paint: paint(i), elapsed: i.assessed?.elapsed, projected: i.assessed?.projected, windowSec: i.assessed?.windowSec });
 // An item with its marks (amber and red get one, so the warning never depends on colour alone): the lead goes before
@@ -156,15 +154,18 @@ export const LAYOUTS = {
   // for the battery that needs you most, so the capsules stay short.
   pills: (data, ctx) => {
     const it = items(data, ctx), P = ctx.P;
-    // The capsule holds the lead and the tail in its own ink; the close sits outside it.
+    // The capsule holds a shape and a face in its own ink; the spine's edges sit outside it.
     const capsule = (i) => {
-      const m = marksFor(ctx, i, { plain: true });
-      if (ctx.fit.bare) return marksFor(ctx, i).lead + name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + marksFor(ctx, i).tail;
-      const c = tone(ctx, paint(i)), fill = i.level === 'ok' ? P.casing : c, pad = ctx.fit.tight ? '' : ' ';
+      const pad = ctx.fit.tight ? '' : ' ', m = marksFor(ctx, i, { plain: true, where: pad ? 'afterWord' : 'glued' });
+      const c = tone(ctx, paint(i)), fill = i.level === 'ok' ? P.casing : c;
       const body = bg(fill, fg(readable(i.level === 'ok' ? c : inkOn(c), fill), bold(`${pad}${m.lead}${i.short} ${i.used}%${m.tail ? pad + m.tail : ''}${pad}`)));
       return ctx.round ? fg(fill, '') + body + fg(fill, '') : body;
     };
-    const pill = (i) => capsule(i) + marksFor(ctx, i).close;
+    const pill = (i) => {
+      if (ctx.fit.bare) return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail);
+      const edge = marksFor(ctx, i, { outside: true });
+      return edge.lead + capsule(i) + edge.close;
+    };
     // The time sits right after its own capsule, so it needs no name.
     const told = it.slice().sort(byNeed).find((i) => wants(ctx, { ...i, sameReset: false }) && say(ctx, { ...i, sameReset: false }));
     return join([badges(data, ctx), head(data, ctx),

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { vis, cut, strip, fg } from '../plugin/src/render/ansi.js';
 
 // Every glyph juice draws, with the columns terminals give it, written by hand so a Node Unicode update can't move one.
-const ONE = '·•…─━│┣┫┿╋▀▁▂▃▄▅▆█▉▊▋▌▍▎▏░▒▓▕■▪▰▱▸▹◆○●◐◑◔◕▮▯♡♥✓⠂⡀⣀⣄⣤⣦⣶⣷⣿';
+const ONE = '·•…─━│┣┫┿╋▀▁▂▃▄▅▆█▉▊▋▌▍▎▏░▒▓▕■▪▰▱▸▹◆○●▲◐◑◔◕▮▯♡♥✓⠂⡀⣀⣄⣤⣦⣶⣷⣿';
 const WIDE = { '日': 2, '✅': 2, '🙂': 2, '♥️': 2, '▪️': 2, '️': 0 };
 
 test('widths: every glyph juice draws has its pinned column count', () => {
@@ -26,7 +26,7 @@ test('widths: every non-ASCII character in src/ is in the table, so a new glyph 
 
 // These glyphs come from code points, so the scan above cannot see them. A raw one in src/ would pass for the wrong reason.
 test("the new looks' glyphs are never typed raw in src/", () => {
-  const NEW = String.fromCharCode(0x25d0, 0x25ae, 0x25af, 0x2584, 0x2592, 0x2593);
+  const NEW = String.fromCharCode(0x25d0, 0x25ae, 0x25af, 0x2584, 0x2592, 0x2593, 0x25b2);
   for (const f of readdirSync(new URL('../plugin/src', import.meta.url), { recursive: true, withFileTypes: true })) {
     if (f.isFile() && f.name.endsWith('.js')) for (const ch of NEW) assert.ok(!readFileSync(join(f.parentPath, f.name), 'utf8').includes(ch), `U+${ch.codePointAt(0).toString(16)} raw in ${f.name}`);
   }

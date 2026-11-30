@@ -171,8 +171,14 @@ test('applySet says when your own colour is hard to read, and takes Dark: as wel
 
 test('marks is a setting: classic by default, saved, sent and kept by looks', () => {
   assert.equal(DEFAULTS.marks, 'classic');
-  assert.deepEqual(CHOICES.marks, ['classic']);
+  assert.deepEqual(CHOICES.marks, ['classic', 'faces', 'shapes', 'spine']);
   assert.deepEqual(Object.keys(NAMES.marks), CHOICES.marks, 'one name per id');
+  assert.deepEqual(Object.values(NAMES.marks), ['! and !!', 'Faces', 'Shapes', 'Spine']);
+  assert.equal(applySet(DEFAULTS, ['marks=faces']).settings.marks, 'faces');
+  assert.deepEqual(applySet(DEFAULTS, ['marks=spine']).warnings, []);
+  assert.equal(applySet(DEFAULTS, ['marks=face']).settings.marks, 'classic', 'a misspelt value keeps the old one');
+  assert.match(applySet(DEFAULTS, ['marks=face']).warnings[0], /^marks: 'face' isn't valid, keeping 'classic'\. Use one of: classic, faces, shapes, spine\. If it's new, update juice: type \/plugin/);
+  assert.match(sanitize({ marks: 'face' }, { allowBadges: false }).warnings[0], /^marks: 'face' isn't valid, using 'classic'\. Use one of: classic, faces, shapes, spine\.$/);
   const old = sanitize({ layout: 'bar' }, { allowBadges: false });
   assert.equal(old.settings.marks, 'classic', 'a 1.6.x file has no marks');
   assert.deepEqual(old.warnings, []);
