@@ -21,3 +21,13 @@ A background juice process a draw starts, so the draw never waits: one asks Anth
 **Install**:
 How juice is wired into Claude Code on this computer: whose status line is set, the launcher it runs, and the version that launcher starts. `/juice setup` is the action that changes it.
 _Avoid_: setup state, hookup
+
+**Skin**:
+A battery casing style: `glossy`, `classic`, `outline`, `hot`, `liquid`, `pace`. The `battery=` values that are not in `FORM_IDS`.
+_Avoid_: style (it covers shapes too)
+
+**Shape**:
+A battery drawn as a form instead of a casing, such as `pie` or `clock`. The `battery=` values in `FORM_IDS`, which only Status bar and Tightest first draw.
+
+**Marks**:
+How a battery says it needs you, beside its number: `!` and `!!`, a face, a shape, or a coloured edge. Set with `marks=`; every layout draws them.

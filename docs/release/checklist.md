@@ -81,7 +81,7 @@ Only a person can do this one. The Fable battery is off on a Mac until someone t
 ## 4. Terminal matrix (needs real terminals)
 
 For each, check dark and light: "rounded ends OK" and "truecolor OK". Save no screenshots.
-Run `node scripts/terminal-check.js` in the terminal and answer its five questions; it also prints what juice picks there on its own.
+Run `node scripts/terminal-check.js` in the terminal and answer its six questions; it also prints what juice picks there on its own.
 
 - [x] VS Code on Windows: all five yes (1.0.0); all six yes, dark (1.6.0, 2026-11-27)
 - [ ] VS Code on macOS: dark / light, rounded ends OK / truecolor OK
@@ -100,7 +100,7 @@ What was checked and decided before, kept for the record.
 - Section 2: steps 1-7 and 9-12 pass. Step 12: the Claude desktop app's Code tab shows the batteries.
   Step 8 (update) is checked right after publishing, from 0.2.6 to 1.0.0.
 - Section 3: everything GitHub's Mac can check passes; the Keychain prompt waits for a Mac user.
-- Section 4: Windows Terminal and VS Code on Windows, all five questions yes. macOS and Linux terminals wait for users there.
+- Section 4: Windows Terminal and VS Code on Windows, all six questions yes. macOS and Linux terminals wait for users there.
 - Before release: a full audit of the whole repo (three reviewers), all 20 findings fixed.
 
 ## Done before 1.0.0 (kept for the record)

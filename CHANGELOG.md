@@ -8,6 +8,11 @@ To update, type `/plugin`, update juice, then restart Claude Code.
 
 [Changes since 1.6.0](https://github.com/zdraveski/claude-juice/compare/v1.6.0...v1.7.0)
 
+### Added
+
+- Eight new battery shapes for Status bar and Tightest first. Clock dots shows one dot per hour or day, and dots used ahead of the clock turn amber, then red: `●●●●●●○ 88%`. Also LED dots, Time blocks, Twin track, Pace tiers, Forecast, Redline and Fire edge. Type `/juice set battery=clock`, or pick one in the customizer.
+- A new setting, marks: faces `(@_@)`, shapes `▲`, or a coloured edge in place of ! and !!. Type `/juice set marks=faces`.
+
 ### Removed
 
 - The Fuse layout. If you chose it, juice now uses Status bar and keeps the rest of your settings.
