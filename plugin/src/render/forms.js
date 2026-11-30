@@ -12,6 +12,16 @@ const SAND = '⠂⡀⣀⣄⣤⣦⣶⣷⣿';
 const round = (v) => Math.ceil(v - 0.5 - 1e-9);
 const at = (x, w) => (x > 0 && x < 1 ? Math.min(w - 1, Math.max(1, round(x * w))) : Math.round(x * w));
 const run = (ctx, c, n, w, on, off) => fg(c, on.repeat(n)) + fg(ctx.P.mute, off.repeat(w - n));
+// Glyphs built from code points: src/ takes no new raw non-ASCII (the test in widths.test.js scans for them).
+const G = String.fromCharCode;
+const BLOCK = [G(0x25ae), G(0x25af)];
+// The one rule for time slots: a dot or block per hour of a 5-hour window, per day of a 7-day one, else 10 (5 squeezed).
+// A window's slots never shrink: each is a real hour or day.
+const slots = (windowSec, small) => (windowSec === 18000 ? 5 : windowSec === 604800 ? 7 : small ? 5 : 10);
+const CLOCK = ['●', G(0x25d0), '○'];
+// Sorts each of w cells given k used cells and the "now" cell g: used (before now), ahead (used, but at or past now) or free.
+// With no clock, g is k: nothing is ahead.
+const cellKinds = (k, g, w) => [...Array(w).keys()].map((i) => (i >= k ? 'free' : i < g ? 'used' : 'ahead'));
 // The even-pace mark goes on the same scale as the fill (at), so on pace it lands right where the fill ends.
 // gap: used minus even use, in whole points. Within a point you are on pace: the mark goes where yours is (k).
 // Further apart but in the same cell: step the mark one cell so ahead or behind shows.
@@ -45,10 +55,22 @@ const FORMS = {
     for (let i = 0; i < w; i++) s += i === t ? fg(ctx.P.text, i < k ? '╋' : '┿') : i < k ? fg(c, '━') : fg(ctx.P.mute, '─');
     return fg(ctx.P.sub, '┣') + s + fg(ctx.P.sub, '┫');
   }],
+  // White dots, red when nearly out: the number carries the rest.
+  led: [[10, 6], (ctx, c, u, w, e, m) => run(ctx, m.paint === 'crit' ? ctx.P.bad : ctx.P.text, at(u, w), w, '●', '○')],
+  // A dot per slot; a half dot when the fill ends mid-slot. Dots used ahead of the clock turn amber, then red.
+  clock: [slots, (ctx, c, u, w, e, m) => {
+    const h = at(u, 2 * w), k = Math.ceil(h / 2), P = ctx.P, clock = e !== undefined && e !== null;
+    return cellKinds(k, clock ? at(e, w) : k, w).map((kind, i) => {
+      if (kind === 'free') return fg(P.mute, CLOCK[2]);
+      const ink = kind === 'ahead' ? (u >= 1 || i >= w - 2 ? P.bad : P.watch) : clock || m.paint !== 'crit' ? P.text : P.bad;
+      return fg(ink, i === h >> 1 ? CLOCK[1] : CLOCK[0]);
+    }).join('');
+  }],
+  blocks: [slots, (ctx, c, u, w) => run(ctx, c, at(u, w), w, BLOCK[0], BLOCK[1])],
 };
 export const isForm = (ctx) => Object.hasOwn(FORMS, ctx.style);
 // meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1 }; the pace mark stays hidden until the climbing picture shows its whole fill.
-export function form(ctx, { used, paint, elapsed }, small) {
+export function form(ctx, { used, paint, elapsed, windowSec }, small) {
   const [widths, draw] = FORMS[ctx.style];
-  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, widths[small ? 1 : 0], paced(ctx, paint, elapsed));
+  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed), { paint, windowSec });
 }

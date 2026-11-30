@@ -12,7 +12,8 @@ export const NAMES = {
   cost: { auto: 'Auto', on: 'On', off: 'Off' },
   ends: { auto: 'Automatic', round: 'Rounded', plain: 'Plain' },
   battery: { glossy: 'Glossy', classic: 'Classic', outline: 'Outline', hot: 'Hot tip', liquid: 'Liquid edge', pace: 'Pace glow',
-    pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler' },
+    pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler',
+    clock: 'Clock dots', led: 'LED dots', blocks: 'Time blocks' },
   marks: { classic: '! and !!' },
   refills: { always: 'Always', warnings: 'Only when needed' },
   motion: { off: 'Still', on: 'Animated' },
@@ -23,7 +24,7 @@ export const ORDER_IDS = ['yours', 'urgent', 'fullest'];
 export const PRESET_IDS = Object.keys(PRESETS);
 // How the bar and focus batteries are drawn; classic is the flat look juice started with.
 // The forms draw a shape instead of a battery (see FORMS in render/forms.js).
-export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler'];
+export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks'];
 export const BATTERY_IDS = ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', ...FORM_IDS];
 // How an item that needs you is marked beside its number (see render/marks.js).
 export const MARK_IDS = ['classic'];

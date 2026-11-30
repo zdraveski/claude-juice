@@ -5,6 +5,7 @@ import { vis, contrast, to256 } from '../plugin/src/render/ansi.js';
 import { DEFAULTS, FORM_IDS } from '../plugin/src/schema.js';
 import { NEUTRAL, makeCtx } from '../plugin/src/render/palette.js';
 import { form } from '../plugin/src/render/forms.js';
+import { CLIMB_MS } from '../plugin/src/render/pieces.js';
 import { SAMPLES } from '../plugin/src/samples.js';
 
 const sk = (style, theme = 'dark', extra = {}) => makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: style }, { theme, ends: 'plain', ...extra });
@@ -22,13 +23,14 @@ function cells(s) {
 const rgb = (hex, k) => `${k};2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(';')}`;
 
 // The forms: shapes instead of a battery, the number after them.
-const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7] };
+const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7], clock: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, led: [10, 6], blocks: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] } };
+const widthAt = (id, windowSec, small) => { const w = FORM_W[id]; return (Array.isArray(w) ? w : w[windowSec ?? 'none'])[+small]; };
 const fm = (style, pct, small = false, elapsed, extra) => strip(form(sk(style, 'dark', extra), { used: pct, paint: 'ok', elapsed }, small));
 
 test('forms: a fixed width at every level, normal and squeezed', () => {
   assert.deepEqual(Object.keys(FORM_W), FORM_IDS);
-  for (const id of FORM_IDS) for (const small of [false, true]) for (const pct of [0, 1, 13, 47, 50, 88, 99, 100]) for (const e of [undefined, 0.25, 0.9])
-    assert.equal(vis(form(sk(id), { used: pct, paint: 'warn', elapsed: e }, small)), FORM_W[id][+small], `${id} ${pct}% small=${small}`);
+  for (const id of FORM_IDS) for (const windowSec of [undefined, 18000, 604800]) for (const small of [false, true]) for (const pct of [0, 1, 13, 47, 50, 88, 99, 100]) for (const e of [undefined, 0.25, 0.9])
+    assert.equal(vis(form(sk(id), { used: pct, paint: 'warn', elapsed: e, windowSec }, small)), widthAt(id, windowSec, small), `${id} ${pct}% small=${small} window=${windowSec}`);
 });
 
 test('forms: the shapes', () => {
@@ -123,7 +125,7 @@ test('forms: an exact half cell rounds down, so a cell lights only when more tha
 test('forms: a missing percentage draws like 0 at the fixed width and never throws', () => {
   for (const id of FORM_IDS) for (const small of [false, true]) for (const pct of [undefined, NaN, null]) {
     assert.equal(fm(id, pct, small, 0.5), fm(id, 0, small, 0.5), `${id} ${pct}`);
-    assert.equal(vis(form(sk(id), { used: pct, paint: 'ok' }, small)), FORM_W[id][+small], `${id} ${pct}`);
+    assert.equal(vis(form(sk(id), { used: pct, paint: 'ok' }, small)), widthAt(id, undefined, small), `${id} ${pct}`);
   }
 });
 
@@ -133,4 +135,59 @@ test('forms: an empty or full run sends no empty colour codes', () => {
 
 test('forms: the unused part stands out from the background in every theme', () => {
   for (const theme of ['dark', 'light']) assert.ok(contrast(sk('dots', theme).P.mute, NEUTRAL[theme].bg) >= 3, theme);
+});
+
+// The dot family. The sketch state: Session 47% with 57% of 5 hours gone, Weekly 88% with 54% gone, Memory 74% (no window), Fable 41% with no reset time.
+const S = { used: 47, paint: 'ok', elapsed: 170 / 300, windowSec: 18000 };
+const W = { used: 88, paint: 'crit', elapsed: 91 / 168, windowSec: 604800 };
+const M = { used: 74, paint: 'warn' };
+const F = { used: 41, paint: 'fable', windowSec: 604800 };
+const draw = (id, meter, small = false, extra) => cells(form(sk(id, 'dark', extra), meter, small));
+const text = (c) => c.map((x) => x.ch).join('');
+const inks = (id, meter, small, extra) => {
+  const { P } = sk(id);
+  return draw(id, meter, small, extra).map((x) => Object.keys(P).find((k) => rgb(P[k], 38) === x.fg));
+};
+
+test('LED dots: white dots, red when crit, the rest in the label grey', () => {
+  assert.equal(text(draw('led', S)), '●●●●●○○○○○');
+  assert.deepEqual(inks('led', S), [...Array(5).fill('text'), ...Array(5).fill('mute')]);
+  assert.equal(text(draw('led', W)), '●●●●●●●●●○');
+  assert.deepEqual(inks('led', W).slice(0, 9), Array(9).fill('bad'));
+  assert.equal(text(draw('led', S, true)), '●●●○○○');
+  assert.deepEqual(inks('led', { used: 41, paint: 'fable' }).slice(0, 4), Array(4).fill('text'));
+});
+
+test('Time blocks count slots from the window, and never shrink with the squeeze', () => {
+  assert.equal(text(draw('blocks', S)), '▮▮▯▯▯');
+  assert.equal(text(draw('blocks', W)), '▮▮▮▮▮▮▯');
+  assert.equal(text(draw('blocks', M)), '▮▮▮▮▮▮▮▯▯▯');
+  assert.equal(text(draw('blocks', M, true)).length, 5);
+  assert.equal(text(draw('blocks', S, true)), '▮▮▯▯▯');
+  assert.equal(text(draw('blocks', W, true)), '▮▮▮▮▮▮▯');
+  assert.deepEqual(inks('blocks', M), [...Array(7).fill('watch'), ...Array(3).fill('mute')]);
+});
+
+test('Clock dots: a dot per hour or day, a half dot between, ahead of the clock turns amber then red', () => {
+  assert.equal(text(draw('clock', S)), '●●◐○○');
+  assert.equal(text(draw('clock', { ...S, used: 41 })), '●●○○○');
+  assert.equal(text(draw('clock', W)), '●●●●●●○');
+  assert.deepEqual(inks('clock', W), ['text', 'text', 'text', 'text', 'watch', 'bad', 'mute']);
+  assert.equal(text(draw('clock', { ...W, used: 100 })), '●●●●●●●');
+  assert.deepEqual(inks('clock', { ...W, used: 100 }), ['text', 'text', 'text', 'text', 'bad', 'bad', 'bad']);
+  assert.equal(text(draw('clock', M)), '●●●●●●●◐○○');
+  assert.deepEqual(inks('clock', M).slice(0, 8), Array(8).fill('text'));
+  assert.equal(text(draw('clock', M, true)), '●●●◐○');
+  assert.equal(text(draw('clock', { used: 91, paint: 'crit' })), '●●●●●●●●●○');
+  assert.deepEqual(inks('clock', { used: 91, paint: 'crit' }).slice(0, 9), Array(9).fill('bad'));
+  assert.equal(text(draw('clock', F)), '●●●○○○○');
+  assert.deepEqual(inks('clock', F).slice(0, 3), Array(3).fill('text'));
+  assert.deepEqual([99, 1, 0].map((used) => text(draw('clock', { ...S, used, elapsed: undefined }))), ['●●●●◐', '◐○○○○', '○○○○○']);
+});
+
+test('Clock dots: while the picture climbs, no dot is ahead', () => {
+  const meter = { used: 60, paint: 'warn', elapsed: 0.3, windowSec: 18000 };
+  const ctx = sk('clock'), at = (frame) => cells(form({ ...ctx, animate: true, now: new Date(frame * CLIMB_MS + CLIMB_MS / 2) }, meter, false)).map((x) => Object.keys(ctx.P).find((k) => rgb(ctx.P[k], 38) === x.fg));
+  assert.ok(!at(0).some((k) => k === 'watch' || k === 'bad'), 'frame 0');
+  assert.ok(at(3).includes('watch'), 'frame 3');
 });
