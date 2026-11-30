@@ -97,7 +97,28 @@ test('the battery style says which layouts show it when a picked style is hidden
   assert.doesNotMatch(await hint(), /keeps its own shapes/);
   await page.click('[data-layout=segments]');
   await page.click('[data-key=battery][data-v=pie]');
-  assert.match(await hint(), /Classic segments keeps its own shapes: styles show in Status bar and Tightest first/);
+  assert.match(await hint(), /Classic segments keeps its own shapes. Only Status bar and Tightest first draw these./);
+});
+
+// The groups dim in the layouts that draw their own shapes; the hint says why from the start, and the dimmed groups point at it.
+test('in a layout that ignores the battery style, the hint says so before any style is picked, and the dimmed groups point at it', async () => {
+  const { page } = await open();
+  const hint = () => page.textContent('[data-hint=battery]');
+  const groups = page.locator('.seg:has([data-key=battery])');
+  assert.doesNotMatch(await hint(), /Only Status bar and Tightest first/, 'Status bar draws them: nothing to explain');
+  assert.match(await hint(), /Classic is the old flat look/);
+  for (const g of await groups.all()) assert.equal(await g.getAttribute('aria-describedby'), null);
+  await page.click('[data-layout=panel]');
+  assert.equal(await page.getAttribute('[data-key=battery][data-v=glossy]', 'aria-pressed'), 'true', 'still the default style');
+  assert.match(await hint(), /Only Status bar and Tightest first draw these./);
+  assert.doesNotMatch(await hint(), /Classic is the old flat look/);
+  const id = await page.locator('[data-hint=battery]').getAttribute('id');
+  assert.ok(id);
+  assert.equal(await groups.count(), 2);
+  for (const g of await groups.all()) assert.equal(await g.getAttribute('aria-describedby'), id);
+  await page.click('[data-layout=focus]');
+  for (const g of await groups.all()) assert.equal(await g.getAttribute('aria-describedby'), null);
+  assert.doesNotMatch(await hint(), /Only Status bar/);
 });
 
 test('the battery row is two labelled groups, Battery (6) and Shape (16), and both dim outside Status bar and Tightest first', async () => {
@@ -116,6 +137,7 @@ test('the battery row is two labelled groups, Battery (6) and Shape (16), and bo
 test('the marks row: picking Faces changes the preview and the command', async () => {
   const { page } = await open();
   assert.equal(await page.locator('[data-key=marks]').count(), 4);
+  assert.equal(await page.textContent('[data-key=marks][data-v=classic]'), 'Classic (! and !!)');
   assert.equal(await page.locator('.seg.dim:has([data-key=marks])').count(), 0, 'every layout draws marks, so the row never dims');
   const before = await page.textContent('#out');
   await page.click('[data-key=marks][data-v=faces]');

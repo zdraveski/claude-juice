@@ -1,6 +1,6 @@
 // The customizer page. All drawing of the status line is done by ../plugin/src/render; this file only builds controls and converts its ANSI to HTML.
 import { render } from '../plugin/src/render/index.js';
-import { STYLE_LAYOUTS, STYLE_WHERE, BATTERY_IDS, FORM_IDS, LOOKS, NAMES, CHOICES, DEFAULTS, applySet, toCommand, encodeLink, hidesStyle, readability } from '../plugin/src/schema.js';
+import { STYLE_LAYOUTS, BATTERY_IDS, FORM_IDS, LOOKS, NAMES, CHOICES, DEFAULTS, applySet, toCommand, encodeLink, hidesStyle, readability } from '../plugin/src/schema.js';
 import { FIXED, BATTERIES, startFrom, reset, chooseLook, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, termOf, terminalOf, sampleOf, offered, previewOf } from './state.js';
 import { PRESETS, NEUTRAL } from '../plugin/src/render/palette.js';
 import { ansiToHtml } from '../plugin/src/render/html.js';
@@ -9,7 +9,9 @@ import { LABELS } from '../plugin/src/render/words.js';
 // Model and effort stay on top and budget at the bottom (FIXED); the batteries between them can be reordered.
 const COLOR_NAMES = ['Plenty left', 'Going fast', 'Almost empty', 'Accent'];
 // Each choice's buttons come from the settings rules (plugin/src/schema.js), so a new value shows up here by itself.
-const opts = (key) => CHOICES[key].map((id) => [id, NAMES[key][id]]);
+// The marks row's first choice says what it draws, since the page has no other place that shows ! and !!.
+const LABEL = { marks: { classic: 'Classic (! and !!)' } };
+const opts = (key) => CHOICES[key].map((id) => [id, LABEL[key]?.[id] ?? NAMES[key][id]]);
 const LAYOUT_NOTES = {
   bar: 'Compact, the number with each battery',
   segments: 'Five bars, like an old phone',
@@ -29,11 +31,13 @@ const SHOW = {
   budget: [LABELS.budget[1], "Your company's spending limit. Shows only if you have one, so the preview can't show it."],
 };
 const NOT_ON = { session: { payg: 'API keys have no session limit' }, week: { payg: 'API keys have no weekly limit' }, fable: { payg: 'API keys have no Fable limit', pro: 'The preview hides it on Pro' } };
+const BATTERY_HINT = 'How the batteries are drawn, or a shape instead.';
+const STYLE_NAMES = STYLE_LAYOUTS.map((id) => NAMES.layout[id]).join(' and ');
 const DETAILS = [
   ['order', 'Battery order', 'Keep the order above, or let the batteries move as things change'],
   // The preview shows Automatic as rounded, so say plainly where it really is rounded.
   ['ends', 'Battery ends', 'Rounded ends need a terminal that can draw them. Automatic picks Rounded in VS Code and Plain elsewhere.'],
-  ['battery', 'Battery style', 'How the batteries are drawn, or a shape instead. Classic is the old flat look'],
+  ['battery', 'Battery style', `${BATTERY_HINT} Classic is the old flat look`],
   ['marks', 'Warning marks', 'How a battery says it needs you: ! and !!, a face, a shape, or a coloured edge'],
   ['refills', 'Reset times', 'Always show them, or only when something needs attention'],
   ['motion', 'Motion', 'Still draws once. Animated redraws every second and uses about one sixth of a CPU core per open window. The preview stays still; the real line climbs.'],
@@ -78,7 +82,7 @@ $('custom').innerHTML = COLOR_NAMES.map((t, i) => `<label>${t}<input type="color
 const batteryOpts = (ids) => opts('battery').filter(([id]) => ids.includes(id));
 const detailControls = (k, t) => k !== 'battery' ? segHtml(k, opts(k), t)
   : `<div class="segs"><div class="slab">Battery</div>${segHtml(k, batteryOpts(BATTERY_IDS.filter((id) => !FORM_IDS.includes(id))), 'Battery')}<div class="slab">Shape</div>${segHtml(k, batteryOpts(FORM_IDS), 'Shape')}</div>`;
-$('details').innerHTML = DETAILS.map(([k, t, d]) => `<div class="drow"><div><div class="t">${t}</div><div class="d" data-hint="${k}">${d}</div></div>${detailControls(k, t)}</div>`).join('');
+$('details').innerHTML = DETAILS.map(([k, t, d]) => `<div class="drow"><div><div class="t">${t}</div><div class="d" id="hint-${k}" data-hint="${k}">${d}</div></div>${detailControls(k, t)}</div>`).join('');
 
 // The preview alone. Hovering a card redraws only this, since nothing chosen has changed.
 function preview() {
@@ -130,10 +134,17 @@ function update() {
   document.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.preset === (typeof s.colors === 'string' ? s.colors : 'custom')));
   document.querySelectorAll('[data-chips]').forEach((el) => { const set = el.dataset.chips === 'custom' ? customs[term()] : PRESETS[el.dataset.chips][term()]; el.innerHTML = set.map((c) => `<i style="background:${c}"></i>`).join(''); });
   document.querySelectorAll('[data-key]').forEach((b) => b.setAttribute('aria-pressed', s[b.dataset.key] === b.dataset.v));
-  // Only Status bar and Tightest first draw the style; say so in the others once one is picked, as /juice set does.
-  $('details').querySelector('[data-hint=battery]').textContent = DETAILS.find(([k]) => k === 'battery')[2]
-    + (hidesStyle(s) ? `. ${NAMES.layout[s.layout]} keeps its own shapes: ${STYLE_WHERE}` : '');
-  $('details').querySelectorAll('[data-key=battery]').forEach((b) => b.closest('.seg').classList.toggle('dim', !STYLE_LAYOUTS.includes(s.layout)));
+  // Only Status bar and Tightest first draw the style. In the others the groups dim, and the hint says why from the start
+  // (and that a picked style is kept but not shown, as /juice set does); the dimmed groups point at it.
+  const dimmed = !STYLE_LAYOUTS.includes(s.layout);
+  $('details').querySelector('[data-hint=battery]').textContent = dimmed
+    ? `${BATTERY_HINT}${hidesStyle(s) ? ` ${NAMES.layout[s.layout]} keeps its own shapes.` : ''} Only ${STYLE_NAMES} draw these.`
+    : DETAILS.find(([k]) => k === 'battery')[2];
+  $('details').querySelectorAll('[data-key=battery]').forEach((b) => {
+    const seg = b.closest('.seg');
+    seg.classList.toggle('dim', dimmed); seg.previousElementSibling.classList.toggle('dim', dimmed); // its label dims with it
+    if (dimmed) seg.setAttribute('aria-describedby', 'hint-battery'); else seg.removeAttribute('aria-describedby');
+  });
   document.querySelectorAll('[data-view]').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', (seg.dataset.view === 'term' ? term() : view[seg.dataset.view]) === b.dataset.v)));
   $('model').value = view.model;
   // Custom colours: one set per terminal colour, each checked against that terminal's background.

@@ -39,7 +39,7 @@ h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:10px 0;font-weigh
 .tools .lab{color:var(--sub);font-size:12.5px}
 .fld{display:flex;align-items:center;gap:8px}
 .seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
-.seg.dim{opacity:.55}
+.seg.dim{opacity:.7}
 .seg button{all:unset;cursor:pointer;padding:5px 12px;border-radius:999px;color:var(--sub);font-size:13px;font-weight:500;white-space:nowrap;transition:transform 160ms cubic-bezier(.23,1,.32,1),background-color 150ms,color 150ms}
 /* The chosen one is outlined in the accent, as the chosen look and layout cards are: 6:1 against the pill, not a faint grey. */
 .seg button[aria-pressed=true]{background:var(--clay-bg);color:var(--clay);box-shadow:inset 0 0 0 1.5px var(--clay)}
@@ -140,7 +140,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:999px;
 .drow .t{font-weight:550}.drow .d{color:var(--mute);font-size:13px}
 /* Twenty-two battery styles are wider than the card at any width: those rows wrap. */
 .drow .seg{flex-wrap:wrap;border-radius:16px}
-.segs{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.slab{color:var(--mute);font-size:12px}
+.segs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}.slab{color:var(--mute);font-size:13px}.slab.dim{opacity:.7}
 /* use it */
 .sub{display:flex;gap:12px;margin:0 0 16px}
 .sub .num{flex:0 0 auto;width:24px;height:24px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:12.5px;font-weight:600;color:var(--sub);margin-top:1px}

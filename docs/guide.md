@@ -157,7 +157,7 @@ The shapes put the number after them, and read without colour too.
 | Redline | `[-----v--==##] 47%` | A needle (`v`) on a gauge with an amber zone (`=`) and a red one (`#`). |
 | Fire edge | `█████····· 47%` | The fill smoulders at its end when it turns amber or red. |
 
-The Pace race and Ruler examples are 47% used with 40% of the window gone. The eight newest are Session at 47% with a little over half of the 5 hours gone. Pie, Sand, Chevrons, Lives, Ruler, Clock dots, Time blocks and Fire edge need a font that has the signs `◐ ▲ ▮ ▯ ▓ ▒` and the others above (Cascadia Code, JetBrains Mono and Menlo do). If you see boxes, pick another.
+The Pace race and Ruler examples are 47% used with 40% of the window gone. The eight newest are Session at 47% with a little over half of the 5 hours gone. Pie, Sand, Chevrons, Lives, Ruler, Clock dots, Time blocks and Fire edge need a font that has the signs `◐ ▮ ▯ ▓ ▒` and the others above (Cascadia Code, JetBrains Mono and Menlo do). If you see boxes, pick another.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/shapes-dark.png">
@@ -178,6 +178,8 @@ When a battery needs you, juice says so beside it. The default is `!` for amber 
 | Spine | a thick edge `▊` before the name, and a thin `▎` after its words | the edges and `!` | the edges and `!!` |
 
 Pick one in the customizer, or type `/juice set marks=faces` (or classic, shapes, spine). In a narrow window a fine face and the spine's closing edge go first. An amber or red face, a shape and the spine's thick edge stay to the end, because they are the warning.
+
+Shapes and Spine need a font with ○ ◆ ▲ ▊ ▎.
 
 ## Change how it looks
 
