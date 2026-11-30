@@ -144,7 +144,7 @@ test("a battery the plan doesn't offer is disabled and points at the words that 
 });
 
 test('the Fable row reads as sentences and names /juice set fable=on', () => {
-  const text = (v) => showSection(A({ view: v })).match(/<div class="d" id="d-fable">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, '');
+  const text = (v) => showSection(A({ view: v })).match(/<div class="d" id="d-fable">(.*?)<\/div>/)[1].split(/<[^>]+>/).join('');
   assert.equal(text(view), 'The separate weekly limit for Fable. Shows only after you run /juice set fable=on in Claude Code.');
   assert.equal(text({ ...view, plan: 'pro' }), 'The separate weekly limit for Fable · The preview hides it on Pro. Shows only after you run /juice set fable=on in Claude Code.');
   assert.equal(text({ ...view, plan: 'payg' }), 'The separate weekly limit for Fable · API keys have no Fable limit');
