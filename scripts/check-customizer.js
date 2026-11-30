@@ -8,7 +8,7 @@ import { execSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sanitize, applySet, encodeLink, parseLink } from '../plugin/src/schema.js';
+import { sanitize, applySet, encodeLink, parseLink, toCommand } from '../plugin/src/schema.js';
 
 const root = normalize(fileURLToPath(new URL('..', import.meta.url)));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
@@ -611,7 +611,7 @@ for (const scheme of ['dark', 'light']) {
     const { page } = await openNext(1280, undefined, { reducedMotion: 'reduce', colorScheme: scheme });
     assert.equal(await page.evaluate(() => document.querySelector('.orbits').animationsPaused()), true);
     const names = await page.evaluate(() => {
-      const n = (sel, pseudo) => { const el = document.querySelector(sel); return el ? getComputedStyle(el, pseudo).animationName : 'none'; }; // .copy arrives with step 4
+      const n = (sel, pseudo) => { const el = document.querySelector(sel); return el ? getComputedStyle(el, pseudo).animationName : `missing ${sel}`; }; // a missing element fails the check
       return [n('.space', '::before'), n('.space', '::after'), n('.space', null), n('.hero .live', null), n('.copy', '::after')];
     });
     assert.deepEqual(names, ['none', 'none', 'none', 'none', 'none']);
@@ -912,4 +912,171 @@ test('next: the address holds the settings after a link comes in (old #10, first
   const o = await openNext(1280, nextUrl(old));
   assert.equal(await firstRow(o.page), 'yours');
   assert.deepEqual(o.errors, []);
+});
+
+// ---- the rebuilt page, step 5: the Fine-tune frame and Copy ----
+const clip = (page) => page.evaluate(() => navigator.clipboard.readText());
+const grant = (page) => page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
+const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion'];
+const copyLabel = (page) => page.textContent('#copy');
+
+test('next: Copy command puts exactly the shown command on the clipboard, and says what it copies', async () => {
+  const { page, errors } = await openNext();
+  await grant(page);
+  await page.getByRole('button', { name: 'Copy command' }).click();
+  const shown = await page.textContent('#cmd');
+  assert.match(shown, /^\/juice set /);
+  assert.equal(await clip(page), shown);
+  assert.match(await page.textContent('#cnote'), /^Copied\./);
+  assert.equal(await page.getByRole('button', { name: /^Copy link/ }).count(), 1);
+  assert.match(await page.getAttribute('[data-copy=link]', 'aria-label'), /link to these settings/i);
+  assert.deepEqual(errors, []);
+});
+
+test('next: Copy link copies the address, and tapping it twice never lands on Reset', async () => {
+  const { page } = await openNext();
+  await grant(page);
+  await page.click('.look[data-look=spotlight]');
+  const box = await page.locator('[data-copy=link]').boundingBox();
+  const at = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(...at);
+  await page.waitForFunction(() => document.querySelector('[data-copy=link]').textContent.includes('Copied'));
+  assert.equal(await clip(page), await page.evaluate(() => location.href));
+  await page.mouse.click(...at); // the second tap, on the same spot
+  assert.equal(await checked(page), 'spotlight', 'Reset was not hit');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.copy), 'link');
+});
+
+test('next: Copy command turns green and keeps its width while it says "✓ Copied", then goes back after 2.2 s', async () => {
+  const { page } = await openNext();
+  await grant(page);
+  const w = (await page.locator('#copy').boundingBox()).width;
+  await page.evaluate(() => { // when the label changes, by the page's own clock (this machine's clicks can be slow)
+    window.when = {};
+    new MutationObserver(() => {
+      const text = document.getElementById('copy').textContent;
+      if (text.includes('Copied') && !window.when.on) window.when.on = performance.now();
+      if (text === 'Copy command' && window.when.on && !window.when.off) window.when.off = performance.now();
+    }).observe(document.getElementById('copy'), { childList: true, characterData: true, subtree: true });
+  });
+  await page.click('#copy');
+  await page.waitForFunction(() => document.getElementById('copy').textContent.includes('✓ Copied'));
+  assert.ok(await page.evaluate(() => document.getElementById('copy').classList.contains('done')));
+  assert.ok(Math.abs((await page.locator('#copy').boundingBox()).width - w) <= 1, 'the width does not change');
+  await page.waitForFunction(() => window.when.off, null, { timeout: 4000 });
+  const { on, off } = await page.evaluate(() => window.when);
+  assert.ok(off - on >= 2100 && off - on <= 3000, `it went back after ${Math.round(off - on)} ms`);
+  assert.equal(await page.evaluate(() => document.getElementById('copy').classList.contains('done')), false);
+  assert.match(await page.textContent('#cnote'), /^Then paste/, 'the note goes back too');
+});
+
+test('next: when the clipboard is blocked, Copy opens Show command, selects it and says to press Ctrl+C, then the note returns', async () => {
+  const { page } = await openNext();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')) }, configurable: true });
+    document.execCommand = () => false;
+  });
+  assert.equal(await page.evaluate(() => document.querySelector('.showcmd').open), false);
+  await page.click('#copy');
+  await page.waitForFunction(() => document.querySelector('.showcmd').open);
+  assert.equal(await page.evaluate(() => getSelection().toString().trim()), await page.textContent('#cmd'));
+  assert.match(await page.textContent('#cnote'), /Press Ctrl\+C/);
+  assert.equal(await page.evaluate(() => document.getElementById('copy').classList.contains('done')), false, 'it never says Copied');
+  await page.waitForTimeout(1500);
+  assert.match(await page.textContent('#cnote'), /Press Ctrl\+C/, 'still there at 1.5 s');
+  await page.waitForFunction(() => document.getElementById('cnote').textContent.startsWith('Then paste'), null, { timeout: 2500 });
+});
+
+test('next: Reset after choosing Spotlight gives Juice, not changed, and the default command', async () => {
+  const { page } = await openNext();
+  const first = await page.textContent('#cmd');
+  assert.equal(first, toCommand(DEFAULTS, {}));
+  await page.click('.look[data-look=spotlight]');
+  assert.notEqual(await page.textContent('#cmd'), first);
+  await page.click('[data-reset]');
+  assert.equal(await checked(page), 'juice');
+  assert.equal(await page.textContent('#hchg'), '');
+  assert.equal(await page.textContent('#cmd'), first);
+});
+
+test('next: choosing Sand and then Juice gives battery=glossy again', async () => {
+  const { page } = await openNext();
+  await page.click('.look[data-look=sand]');
+  assert.match(await page.textContent('#cmd'), /battery=sand/);
+  await page.click('.look[data-look=juice]');
+  assert.match(await page.textContent('#cmd'), /battery=glossy/);
+});
+
+test('next: Reset keeps the Yours row, still showing what came in, and choosing it again brings its settings back', async () => {
+  const { page } = await openNext(1280, nextUrl(YOURS_LINK));
+  const yours = await page.textContent('#cmd');
+  await page.click('[data-reset]');
+  assert.equal(await checked(page), 'juice');
+  assert.equal(await rowCount(page, 'yours'), 1);
+  assert.equal(await page.textContent('#cmd'), toCommand(DEFAULTS, {}));
+  await page.click('.look[data-look=yours]');
+  assert.equal(await page.textContent('#cmd'), yours);
+  assert.equal(await page.textContent('#hchg'), '');
+});
+
+test('next: "Skip to Fine-tune and Copy" moves focus into the panel and leaves the command and history alone', async () => {
+  const { page } = await openNext(1280, nextUrl(YOURS_LINK));
+  const state = () => page.evaluate(() => [history.length, location.hash, document.getElementById('cmd').textContent]);
+  const before = await state();
+  assert.equal(await page.textContent('.skip'), 'Skip to Fine-tune and Copy');
+  await page.evaluate(() => document.querySelector('.skip').click());
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'side');
+  assert.deepEqual(await state(), before);
+});
+
+test('next: the command after opening a link gives back the link\'s settings for every command key (old #10, second half)', async () => {
+  const link = settingsOf(['look=sand', 'cost=off', 'layout=panel']);
+  const { page } = await openNext(1280, nextUrl(hashOf(link)));
+  await grant(page);
+  await page.click('#copy');
+  const pairs = (await clip(page)).replace(/^\/juice set /, '').split(' ');
+  const back = applySet(DEFAULTS, pairs).settings;
+  for (const k of COMMAND_KEYS) assert.deepEqual(back[k], link[k], k);
+});
+
+test('next: the menu marks the clicked tab, and More only while More settings is open', async () => {
+  const { page } = await openNext();
+  const current = () => page.evaluate(() => [...document.querySelectorAll('#tnav [data-sec]')].filter((b) => b.getAttribute('aria-current') === 'true').map((b) => b.dataset.sec));
+  assert.equal(await page.locator('#tnav [data-sec]').count(), 5);
+  await page.click('#tnav [data-sec=layout]');
+  assert.deepEqual(await current(), ['layout']);
+  assert.equal(await page.evaluate(() => document.querySelector('.more').open), false);
+  await page.click('#tnav [data-sec=more]');
+  assert.equal(await page.evaluate(() => document.querySelector('.more').open), true);
+  assert.deepEqual(await current(), ['more']);
+  await page.click('.more summary');
+  assert.equal(await page.evaluate(() => document.querySelector('.more').open), false);
+  await page.waitForFunction(() => document.querySelector('#tnav [data-sec=more]').getAttribute('aria-current') === 'false'); // the toggle event comes a moment after the click
+  assert.ok(!(await current()).includes('more'), 'More is not marked once closed');
+});
+
+test('next: focus stays on the control you used after a keyboard choice and after a menu tab; the live region speaks', async () => {
+  const { page } = await openNext();
+  await page.focus('.look[aria-checked=true]');
+  await page.keyboard.press('ArrowDown');
+  const key = await page.evaluate(() => document.activeElement.dataset.look);
+  assert.ok(key && key !== 'juice');
+  assert.equal(await checked(page), key);
+  await page.waitForFunction(() => document.getElementById('live').textContent !== '');
+  assert.equal(await page.textContent('#live'), await page.textContent(`#n-${key}`));
+  await page.click('#tnav [data-sec=layout]');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.sec), 'layout');
+  await page.click('[data-chip=simple]');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.chip), 'simple');
+});
+
+test('next: the header says Fine-tune optional and Starting from the chosen look', async () => {
+  const { page } = await openNext();
+  assert.match(await page.textContent('.sidehead h2'), /Fine-tune\s+optional/);
+  assert.equal(await page.textContent('#from'), 'Starting from Juice');
+  await page.click('.look[data-look=sand]');
+  assert.equal(await page.textContent('#from'), 'Starting from Sand');
+  assert.equal(await page.locator('[data-back]').count(), 0, 'nothing changed yet');
+  const y = await openNext(1280, nextUrl(YOURS_LINK));
+  assert.equal(await y.page.textContent('#from'), 'Starting from Your status line now');
 });

@@ -167,8 +167,29 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 @media (prefers-color-scheme:light){.sidehead{background:radial-gradient(rgba(20,20,28,.08) 1px,transparent 1.4px) 0 0/14px 14px,linear-gradient(180deg,var(--accent-bg),transparent)}}
 .sidehead h2{margin:0;font-size:20px}
 .sidehead h2 small{font:400 13px var(--fb);color:var(--mute);margin-left:6px}
-.sidebody{flex:1;padding:18px 22px;color:var(--sub);font-size:14px}
-@media (max-width:900px){.side{position:static;height:auto;border-left:0;border-top:1px solid var(--line)}}
+.side:focus-visible{outline-offset:-3px}
+.from{font-size:14px;color:var(--sub);margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.from b{color:var(--ink)}
+.from button{margin-left:auto;font-size:13px;background:none;border:1px solid var(--accent);border-radius:99px;padding:3px 11px;color:var(--ink)}
+.from button:hover{background:var(--accent-bg)}
+.tnav{display:flex;gap:4px;padding:8px 18px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tnav button{flex:none;background:none;border:1px solid transparent;border-radius:99px;padding:4px 11px;font-size:13px;color:var(--sub)}
+.tnav button:hover{color:var(--ink);background:var(--panel2)}
+.tnav button[aria-current=true]{color:var(--ink);background:var(--accent-bg);border-color:var(--accent)}
+.scroll{position:relative;overflow:auto;padding:4px 22px 20px;flex:1;min-height:0;color:var(--sub);font-size:14px}
+.sec{padding:14px 0;border-bottom:1px solid var(--line)}
+.sec h3,.more summary{margin:0 0 9px;font:600 16px var(--fd);color:var(--ink)}
+.more summary{cursor:pointer;margin:0}
+.foot{border-top:1px solid var(--line);padding:14px 22px 16px;background:var(--panel)}
+.cnote{margin:8px 0 0;font-size:13px;color:var(--mute);text-align:center;min-height:1.5em}
+.showcmd{margin-top:6px;font-size:13px;color:var(--sub)}
+.showcmd summary{cursor:pointer;text-align:center}
+.showcmd code{display:block;margin-top:8px;font:12px/1.4 var(--mono);color:var(--termfg);background:var(--termbg);border-radius:6px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;max-height:30vh;overflow:auto}
+@media (prefers-color-scheme:light){.showcmd code{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}}
+.footrow{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.small{background:none;border:1px solid var(--border);border-radius:8px;padding:5px 12px;font-size:13px;color:var(--sub)}
+.small:hover{border-color:var(--accent);color:var(--ink)}
+@media (max-width:900px){.side{position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.scroll{overflow:visible}.small,.from button,.tnav button{min-height:40px}}
 
 /* Copy: the one authored moment (used from step 4 on) */
 .copy{position:relative;overflow:hidden;width:100%;box-shadow:var(--glow);background:var(--cta);color:var(--cta-text);border:0;border-radius:10px;padding:12px;font-weight:700;font-size:17px;letter-spacing:.02em}
@@ -197,7 +218,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
 </style>
 </head>
 <body>
-<a class="skip" href="#side">Skip to Fine-tune</a>
+<a class="skip" href="#side">Skip to Fine-tune and Copy</a>
 <p class="sr" role="status" id="live"></p>
 <div class="space" aria-hidden="true">
  <svg class="orbits" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="og" x1="0" x2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ff4f9e"/></linearGradient><radialGradient id="pg" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffd6b5"/><stop offset=".35" stop-color="#ff8a3d"/><stop offset=".75" stop-color="#ff4f9e"/><stop offset="1" stop-color="#4a0f2c"/></radialGradient></defs>
@@ -225,8 +246,21 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
   <div class="looks" id="looks" role="radiogroup" aria-label="Looks"></div>
  </main>
  <aside class="side" id="side" tabindex="-1" aria-label="Fine-tune">
-  <div class="sidehead"><h2>Fine-tune <small>optional</small></h2></div>
-  <div class="sidebody"></div>
+  <div class="sidehead"><h2>Fine-tune <small>optional</small></h2><div class="from" id="from"></div></div>
+  <nav class="tnav" id="tnav" aria-label="Fine-tune sections"></nav>
+  <div class="scroll" id="tune">
+   <section class="sec" id="s-show" role="group" aria-labelledby="h-show"><h3 id="h-show">What to show</h3></section>
+   <section class="sec" id="s-colours" role="group" aria-labelledby="h-colours"><h3 id="h-colours">Colours</h3></section>
+   <section class="sec" id="s-shape" role="group" aria-labelledby="h-shape"><h3 id="h-shape">Battery style</h3></section>
+   <section class="sec" id="s-layout" role="group" aria-labelledby="h-layout"><h3 id="h-layout">Layout</h3></section>
+   <details class="sec more" id="s-more"><summary>More settings</summary></details>
+  </div>
+  <div class="foot">
+   <button class="copy" id="copy" type="button" data-copy="cmd"><span>Copy command</span></button>
+   <p class="cnote" id="cnote" role="status"></p>
+   <details class="showcmd"><summary>Show command</summary><code id="cmd"></code></details>
+   <div class="footrow"><button class="small" type="button" data-copy="link" aria-label="Copy link to these settings">Copy link</button><button class="small" type="button" data-reset>Reset</button></div>
+  </div>
  </aside>
 </div>
 <dialog id="install" aria-labelledby="install-title"><div class="dlg">

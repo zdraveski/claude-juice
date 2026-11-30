@@ -101,3 +101,26 @@ test('the pick strip names the chosen look, says changed, and offers the jump', 
   assert.match(pickStrip(args()), /data-jump/);
   assert.match(pickStrip(args({ base: 'yours' })), /<b>Your status line now<\/b>/);
 });
+
+// ---- the Fine-tune frame (step 5) ----
+import { tuneHead, tuneMenu } from '../web/view.js';
+
+test('the Fine-tune header names the start, and shows Back to only when changed', () => {
+  const st = reset();
+  const quiet = tuneHead({ st, start, base: 'juice' });
+  assert.match(quiet, /Starting from <b>Juice<\/b>/);
+  assert.doesNotMatch(quiet, /Back to|changed/);
+  const moved = tuneHead({ st: pickRow(st, start, 'spotlight'), start, base: 'juice' });
+  assert.match(moved, /changed/);
+  assert.match(moved, /<button[^>]*data-back[^>]*>Back to Juice<\/button>/);
+  assert.match(tuneHead({ st, start, base: 'yours' }), /Starting from <b>Your status line now<\/b>/);
+});
+
+test('the menu marks one tab, and More only when it is open', () => {
+  const marked = (html) => [...html.matchAll(/data-sec="(\w+)"[^>]*aria-current="true"/g)].map((m) => m[1]);
+  assert.deepEqual(marked(tuneMenu('layout', false)), ['layout']);
+  assert.deepEqual(marked(tuneMenu('layout', true)), ['layout']);
+  assert.deepEqual(marked(tuneMenu('more', true)), ['more']);
+  assert.deepEqual(marked(tuneMenu('more', false)), [], 'More is not marked while closed');
+  assert.equal((tuneMenu('show', false).match(/data-sec=/g) || []).length, 5);
+});

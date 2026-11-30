@@ -46,9 +46,9 @@ export const previewToggles = (view) => `<span class="plabel">Preview</span>${se
 const tagsOf = (id) => CHIPS.filter((c) => c.looks.includes(id)).map((c) => `<i>${esc(c.name)}</i>`).join('');
 
 // One row: a radio. tab: whether it is the group's one Tab stop.
-export function lookRow({ st, start, base, view }, id, tab = id === base) {
+export function lookRow({ st, start, mine, base, view }, id, tab = id === base) {
   const r = rowsOf(true).find((x) => x.id === id), on = id === base;
-  const s = on ? st.s : rowOf(start, id);
+  const s = on ? st.s : rowOf(id === 'yours' ? (mine || start) : start, id); // the Yours row keeps what came in, even after Reset
   const mark = on ? (changedOf({ st, start, base }) ? '<em>changed</em>' : '<em>✓ chosen</em>') : '';
   const tags = id === 'yours' ? '' : `<span class="tags">${tagsOf(id)}</span>`;
   return `<button class="look${id === 'yours' ? ' yours' : ''}${termOf(s, view) === 'light' ? ' light' : ''}" type="button" role="radio" aria-checked="${on}" tabindex="${tab ? 0 : -1}" data-look="${id}" aria-labelledby="n-${id}" aria-describedby="d-${id}"><span class="h"><b id="n-${id}">${esc(r.name)}</b><span class="note" id="d-${id}">${esc(r.note)}</span>${tags}${mark}</span><span class="term" aria-hidden="true">${lineHtml(s, view, WIDE)}</span></button>`;
@@ -64,3 +64,17 @@ export function lookRows(a) {
 
 // The strip that shows the chosen look while the hero and its row are out of view.
 export const pickStrip = (a) => `<div class="h"><span>Your pick</span><b>${esc(nameOf(a.base))}</b>${changedOf(a) ? '<em>· changed</em>' : ''}<button type="button" data-jump tabindex="-1">Show in list ↓</button></div><div class="term">${lineHtml(a.st.s, a.view, WIDE)}</div>`;
+
+// ---------- the Fine-tune frame ----------
+// "Starting from X", and once the settings differ from X's own, "· changed" with a button back to X.
+export function tuneHead({ st, start, base }) {
+  const n = esc(nameOf(base));
+  return `Starting from <b>${n}</b>${changedOf({ st, start, base }) ? ` · changed <button type="button" data-back>Back to ${n}</button>` : ''}`;
+}
+
+// The section menu. current: the section in view (or the one just clicked); More is marked only while it is open.
+export const SECTIONS = [['show', 'What to show'], ['colours', 'Colours'], ['shape', 'Shape'], ['layout', 'Layout'], ['more', 'More']];
+export const tuneMenu = (current, moreOpen) => {
+  const on = current === 'more' && !moreOpen ? null : current;
+  return SECTIONS.map(([id, name]) => `<button type="button" data-sec="${id}" aria-current="${id === on}">${name}</button>`).join('');
+};

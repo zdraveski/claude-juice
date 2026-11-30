@@ -1,9 +1,9 @@
 // The new customizer page. Steps 2-3: the shell, the Install dialog, the hero and the look list. All drawing of the status line is
 // done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { RESERVE } from '../plugin/src/render/fit.js';
-import { encodeLink } from '../plugin/src/schema.js';
-import { arrive, tabRecord, previewOf, pickRow, termOf } from './state.js';
-import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf } from './view.js';
+import { encodeLink, toCommand } from '../plugin/src/schema.js';
+import { arrive, tabRecord, reset, previewOf, pickRow, termOf } from './state.js';
+import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,6 +15,7 @@ const put = (store, key, text) => { try { window[store].setItem(key, text); } ca
 const here = () => arrive({ hash: location.hash, savedText: read('localStorage', SAVED), tabText: read('sessionStorage', TAB) });
 
 let { st, start, base, yours, damaged } = here();
+let mine = yours ? start : null; // what came in, kept for the Yours row even after Reset
 let filter = 'all';
 const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
 
@@ -45,9 +46,10 @@ function save() {
   const wait = saved + 200 - performance.now();
   if (wait <= 0) write(); else pending = setTimeout(write, wait);
 }
-addEventListener('pagehide', () => { if (pending) { clearTimeout(pending); write(); } });
+const flush = () => { if (pending) { clearTimeout(pending); write(); } };
+addEventListener('pagehide', flush);
 
-const a = () => ({ st, start, base, yours, filter, view });
+const a = () => ({ st, start, mine, base, yours, filter, view });
 
 function draw() {
   const s = st.s;
@@ -57,6 +59,7 @@ function draw() {
   $('hero').classList.toggle('light', shown === 'light');
   $('hname').textContent = nameOf(base);
   $('hchg').textContent = changedOf(a()) ? 'changed' : '';
+  $('cmd').textContent = toCommand(s, st);
   $('fitnote').innerHTML = (blank ? 'Nothing is switched on, so the status line would be <b>empty</b>. ' : '')
     + (dropped.length ? `Too narrow for everything, so it drops or shrinks <b>${dropped.join(', ')}</b>.` : view.width === 'wide' ? '' : 'Everything fits at this width.');
 }
@@ -70,9 +73,43 @@ const done = (b) => {
 // The page's live region is inert behind the modal, so the dialog has its own. Cleared first so a repeat is read again.
 let noteTimer;
 const note = (t) => { $('dnote').textContent = ''; clearTimeout(noteTimer); noteTimer = setTimeout(() => { $('dnote').textContent = t; }, 60); };
-const copy = (text, b) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
-  () => { note('Copied. Paste it into Claude Code and press Enter.'); say('Copied'); done(b); },
-  () => { note('Could not copy. Select the command and copy it by hand.'); say('Could not copy'); });
+
+// Puts text on the clipboard: the modern way, then the old execCommand, else false. Never says yes when nothing was copied.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* blocked: try the old way */ }
+  const from = document.activeElement, ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  (document.querySelector('dialog[open]') || document.body).append(ta); // inside an open dialog, or the page behind it is inert
+  ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch { /* no */ }
+  ta.remove(); from?.focus?.({ preventScroll: true });
+  return ok;
+}
+const copy = (text, b) => copyText(text).then((ok) => {
+  if (ok) { note('Copied. Paste it into Claude Code and press Enter.'); say('Copied'); done(b); }
+  else { note('Could not copy. Select the command and copy it by hand.'); say('Could not copy'); }
+});
+
+// The foot's Copy command and Copy link. Copy turns green and keeps its width; on failure the command is shown and selected.
+const IDLE = 'Then paste it into Claude Code and press Enter';
+const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+let cnoteTimer;
+const cnote = (t) => { $('cnote').textContent = t; clearTimeout(cnoteTimer); cnoteTimer = setTimeout(() => { $('cnote').textContent = IDLE; }, 2200); };
+async function copyFoot(b) {
+  flush(); // the address must hold the newest settings before it is copied
+  const isCmd = b.dataset.copy === 'cmd', label = b.querySelector('span') || b;
+  const ok = await copyText(isCmd ? $('cmd').textContent : location.href);
+  clearTimeout(b.timer);
+  if (!ok) {
+    if (isCmd) { document.querySelector('.showcmd').open = true; getSelection().selectAllChildren($('cmd')); }
+    cnote(isCmd ? `Copy was blocked. The command is selected. Press ${mac ? '⌘C' : 'Ctrl+C'} to copy it.` : 'Copy was blocked. Copy the link from the address bar.');
+    return;
+  }
+  cnote(isCmd ? 'Copied. Paste it into Claude Code and press Enter' : 'Link copied');
+  b.style.minWidth ||= `${b.offsetWidth}px`; // a second tap lands on the same button, not on its neighbour
+  b.dataset.label ??= label.textContent; label.textContent = '✓ Copied'; b.classList.add('done');
+  b.timer = setTimeout(() => { label.textContent = b.dataset.label; b.classList.remove('done'); b.style.minWidth = ''; }, 2200);
+}
 
 const dialog = $('install');
 $('inst').addEventListener('click', () => { clearTimeout(noteTimer); $('dnote').textContent = ''; dialog.showModal(); });
@@ -80,14 +117,52 @@ $('install-close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // the backdrop
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-copy]');
-  if (b) copy($(b.dataset.copy).textContent, b);
+  if (!b) return;
+  if (b.dataset.copy === 'cmd' || b.dataset.copy === 'link') copyFoot(b); else copy($(b.dataset.copy).textContent, b);
 });
+// The skip link must not change the address (that would be read as a new link): it only moves focus.
+document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); $('side').focus(); });
+
+// ---------- focus, kept ----------
+// A redraw replaces the buttons, so the control you used is found again by its data key and gets focus back. If it is
+// gone (Back to X disappears once clicked), focus goes to Copy, the next thing to do, never to the page.
+const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'reset', 'copy'];
+function focusKey() {
+  const el = document.activeElement, k = el?.dataset && KEYS.find((x) => x in el.dataset);
+  return k ? `[data-${k}="${CSS.escape(el.dataset[k])}"]` : null;
+}
+function restoreFocus(key) { if (key) (document.querySelector(key) || $('copy')).focus({ preventScroll: true }); }
+const keeping = (fn) => { const k = focusKey(); fn(); restoreFocus(k); };
+
+// ---------- the Fine-tune frame ----------
+let curSec = 'show', jumping = 0;
+const more = document.querySelector('.more'), tune = $('tune');
+const drawHead = () => { $('from').innerHTML = tuneHead(a()); };
+const drawMenu = () => keeping(() => { $('tnav').innerHTML = tuneMenu(curSec, more.open); });
+// The section in view lights up while the panel scrolls (not while a jump is still moving it).
+function spy() {
+  if (Date.now() < jumping || tune.scrollHeight <= tune.clientHeight) return;
+  const top = tune.getBoundingClientRect().top + 8;
+  let cur = 'show';
+  for (const s of tune.querySelectorAll('section.sec')) if (s.getBoundingClientRect().top <= top) cur = s.id.slice(2);
+  if (more.open && tune.scrollTop + tune.clientHeight >= tune.scrollHeight - 4) cur = 'more';
+  if (cur !== curSec) { curSec = cur; drawMenu(); }
+}
+tune.addEventListener('scroll', spy, { passive: true });
+more.addEventListener('toggle', () => { if (more.open) curSec = 'more'; else if (curSec === 'more') { curSec = 'layout'; spy(); } drawMenu(); });
+function jump(id) {
+  const el = $(`s-${id}`);
+  if (id === 'more') more.open = true;
+  curSec = id; drawMenu();
+  jumping = Date.now() + (reduce.matches ? 50 : 700);
+  tune.scrollTo({ top: tune.scrollTop + el.getBoundingClientRect().top - tune.getBoundingClientRect().top - 4, behavior: reduce.matches ? 'auto' : 'smooth' });
+}
+
+// The live region says the look, and "changed" once it differs; only when that text changes.
+let said = '';
+const sayLook = (quiet) => { const t = nameOf(base) + (changedOf(a()) ? ', changed' : ''); if (t !== said) { said = t; if (!quiet) say(t); } };
 
 // ---------- the look list ----------
-// Focus stays on the control you used: a redraw replaces the buttons, so the same data key gets focus back.
-const KEYS = ['look', 'chip', 'term', 'state'];
-const keyOf = (el) => { const k = KEYS.find((x) => el?.dataset && x in el.dataset); return k && `[data-${k}="${el.dataset[k]}"]`; };
-const keeping = (fn) => { const k = keyOf(document.activeElement); fn(); if (k) document.querySelector(k)?.focus({ preventScroll: true }); };
 
 const drawBar = () => { $('chips').innerHTML = chipBar(filter); $('pv').innerHTML = previewToggles(view); };
 const drawRows = () => { $('looks').innerHTML = lookRows(a()); };
@@ -101,20 +176,41 @@ const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => 
 addEventListener('scroll', later, { passive: true });
 addEventListener('resize', later);
 
-// Choosing redraws the old and new chosen rows, the hero and the strip.
+// A change of the settings redraws the given rows, the Fine-tune header, the hero and the strip; focus stays where it was.
+function changed(rows) {
+  keeping(() => {
+    for (const r of new Set(rows)) document.querySelector(`.look[data-look="${r}"]`)?.replaceWith(Object.assign(document.createElement('template'), { innerHTML: lookRow(a(), r) }).content.firstElementChild);
+    drawHead();
+  });
+  draw(); drawStrip(); watch(); sayLook(); save();
+}
+
 function pick(id, { focus = false } = {}) {
   const old = base;
+  const restart = id === 'yours' && mine && start !== mine; // the Yours row works from what came in
+  if (restart) start = mine;
   st = pickRow(st, start, id); base = id;
-  keeping(() => {
-    for (const r of new Set([old, id])) document.querySelector(`.look[data-look="${r}"]`)?.replaceWith(Object.assign(document.createElement('template'), { innerHTML: lookRow(a(), r) }).content.firstElementChild);
-  });
+  if (restart) keeping(drawRows);
+  changed([old, id]);
   if (focus) document.querySelector(`.look[data-look="${id}"]`)?.focus();
-  draw(); drawStrip(); watch(); save();
 }
+
+// Reset: the defaults, Juice, not changed. The Yours row stays, still holding what came in.
+function resetAll() {
+  st = reset(); start = st; base = 'juice';
+  keeping(drawRows);
+  changed([]);
+}
+
+// Back to X: the chosen look's own settings again.
+function backToStart() { st = pickRow(st, start, base); changed([base]); }
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if ('reset' in d) { resetAll(); return; }
+  if ('back' in d) { backToStart(); return; }
+  if (d.sec) { jump(d.sec); return; }
   if ('jump' in d) { document.querySelector('.look[aria-checked=true]')?.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
   if (d.look) { if (d.look !== base) pick(d.look); return; }
   if (!(d.chip || d.term || d.state)) return;
@@ -132,7 +228,8 @@ $('looks').addEventListener('keydown', (e) => {
   pick(all[(n + all.length) % all.length].dataset.look, { focus: true });
 });
 
-function drawAll() { drawBar(); drawRows(); draw(); drawStrip(); watch(); }
+function drawAll() { drawBar(); drawRows(); draw(); drawStrip(); drawHead(); drawMenu(); watch(); sayLook(true); }
+$('cnote').textContent = IDLE;
 drawAll(); write();
 
 // A new address the page did not write (a link pasted in, or Back to an older one) is read again from the top.
@@ -140,5 +237,6 @@ addEventListener('hashchange', () => {
   if (location.hash === lastWrote) return;
   clearTimeout(pending); pending = 0;
   ({ st, start, base, yours, damaged } = here());
+  mine = yours ? start : null;
   showNote(); drawAll(); write();
 });
