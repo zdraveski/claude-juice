@@ -2,7 +2,7 @@
 // back on returns to its place), the colour-picker values per terminal, and whether the command must name terminal=
 // and motion= even at their defaults. Each change returns a new state; every setting goes through schema's applySet,
 // so the page follows the same rules as /juice set. app.js draws it. The preview's own rules are at the end.
-import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, NAMES, sanitize, applySet, toPair, parseLink } from '../plugin/src/schema.js';
+import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, NAMES, sanitize, applySet, toPair, parseLink, toCommand, encodeLink } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
@@ -36,6 +36,51 @@ export function startFrom(hash, savedText, current) {
     try { settings = sanitize(JSON.parse(savedText), { allowBadges: false }).settings; } catch { settings = sanitize({}, { allowBadges: false }).settings; }
   }
   return { st: fromSettings(settings, current), damaged };
+}
+
+// ---------- the look rows and where the page starts ----------
+// The filter chips ("All" is not one). Each look is in at least one.
+export const CHIPS = [
+  { id: 'simple', name: 'Simple', looks: ['juice', 'basics', 'quiet', 'anywhere'] },
+  { id: 'colourful', name: 'Colourful', looks: ['retro', 'nightowl', 'capsule', 'roadtrip', 'sand', 'fablefirst'] },
+  { id: 'easy', name: 'Easy to read', looks: ['easy', 'colorblind', 'spotlight', 'everything'] },
+  { id: 'detail', name: 'More detail', looks: ['everything', 'costwatch'] },
+];
+
+const ALL_CHOSEN = { terminalChosen: true, motionChosen: true };
+// What a row draws and what clicking it gives: the look on top of the settings the page started from ('yours' is
+// the start itself). start is a state.
+export const rowOf = (start, id) => (id === 'yours' ? start.s : applySet(start.s, [`look=${id}`]).settings);
+export const pickRow = (st, start, id) => fromSettings(rowOf(start, id), st);
+// "Changed" means the copied command differs.
+export const differs = (a, b) => toCommand(a, ALL_CHOSEN) !== toCommand(b, ALL_CHOSEN);
+// The look the start already is, else Juice.
+export const baseFor = (start) => (LOOKS.find((l) => !differs(rowOf(start, l.id), start.s)) || { id: 'juice' }).id;
+
+// The text for sessionStorage 'juice-tab': the last address the page wrote and what it started from, so a reload can
+// tell its own address from a link that came in. start is a state.
+export const tabRecord = ({ wrote, start, yours, base }) => JSON.stringify({ wrote, start: encodeLink(start.s), yours: !!yours, base });
+
+// What the page starts as, on load and whenever the address changes. tabText is the raw 'juice-tab' text, or null
+// when it is missing or storage is blocked (then a valid link counts as one that came in, the safe side).
+export function arrive({ hash, savedText, tabText }) {
+  let rec = null;
+  try { rec = JSON.parse(tabText); } catch { /* none */ }
+  const { st, damaged } = startFrom(hash, savedText, undefined);
+  let linked = false;
+  try { parseLink(hash); linked = true; } catch { /* not a link */ }
+  if (!linked) {
+    const base = baseFor(st);
+    return { st, start: st, base, yours: false, damaged };
+  }
+  if (rec && typeof rec === 'object' && rec.wrote === hash) {
+    try {
+      const start = fromSettings(parseLink(rec.start));
+      const base = rec.yours === true && rec.base === 'yours' ? 'yours' : LOOKS.some((l) => l.id === rec.base) ? rec.base : baseFor(start);
+      return { st, start, base, yours: rec.yours === true, damaged: false };
+    } catch { /* a bad record is no record */ }
+  }
+  return { st, start: fromSettings(st.s), base: 'yours', yours: true, damaged: false };
 }
 
 // A look sets several things at once, and the order and colour pickers follow it; what was chosen stays chosen.
