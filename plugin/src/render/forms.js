@@ -74,7 +74,6 @@ const FORMS = {
     }).join('');
   }],
   blocks: [slots, (ctx, c, u, w) => run(ctx, c, at(u, w), w, BLOCK[0], BLOCK[1])],
-  // Used and gone is full, used ahead of the clock keeps the top half, time gone you did not use keeps the bottom half.
   // + on pace, # ahead of it, ! once the cell starts at 80% or more: a ! in the bar means red.
   tiers: [[10, 6], (ctx, c, u, w, e) => paceKinds(u, w, e).map((kind, i) => {
     if (kind === 'used') return fg(c, '+');
@@ -98,11 +97,12 @@ const FORMS = {
     const k = at(u, w), n = m.paint === 'warn' || m.paint === 'crit' ? Math.min(k, w > 6 ? 3 : 2) : 0;
     return fg(c, '█'.repeat(k - n) + EDGE.slice(3 - n)) + fg(ctx.P.mute, '·'.repeat(w - k));
   }],
+  // Used and gone is full, used ahead of the clock keeps the top half, time gone you did not use keeps the bottom half.
   twin: [[10, 6], (ctx, c, u, w, e) => paceKinds(u, w, e).map((kind) => (kind === 'free' ? fg(ctx.P.mute, '·') : fg(c, TWIN[kind]))).join('')],
 };
 export const isForm = (ctx) => Object.hasOwn(FORMS, ctx.style);
-// meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1 }; the pace mark stays hidden until the climbing picture shows its whole fill.
+// meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1, projected (% at the reset, at this pace), windowSec }; an elapsed of 0 (the reset a whole window or more away) is no clock, like undefined; the pace mark stays hidden until the climbing picture shows its whole fill.
 export function form(ctx, { used, paint, elapsed, projected, windowSec }, small) {
   const [widths, draw] = FORMS[ctx.style];
-  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed), { paint, projected: paced(ctx, paint, projected) });
+  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed > 0 ? elapsed : undefined), { paint, projected: paced(ctx, paint, projected) });
 }

@@ -34,8 +34,8 @@ test('a 1.6.0 juice.json with the Fuse layout draws Status bar and keeps the res
   assert.equal(r.settings.layout, 'bar');
   assert.equal(r.settings.colors, 'ocean');
   assert.equal(r.settings.battery, 'pie');
-  assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /layout/);
+  // Its own sentence: Fuse is gone for good, so no "a newer juice may know it".
+  assert.deepEqual(r.warnings, ['layout: Fuse was removed in 1.7.0, using Status bar. Type /juice set layout=bar to clear this.']);
 });
 
 test('sanitize non-objects give defaults', () => {

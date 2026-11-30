@@ -180,6 +180,18 @@ test('Clock dots: while the picture climbs, no dot is ahead', () => {
   assert.ok(at(3).includes('watch'), 'frame 3');
 });
 
+// Reset a whole window or more away (a slow PC clock): elapsed is 0, which is no clock, not "no time has gone".
+test('a pace of exactly 0 draws like no clock: nothing is ahead in Clock dots, Twin track or Pace tiers', () => {
+  const none = { used: 3, paint: 'ok', windowSec: 18000 }, zero = { ...none, elapsed: 0 };
+  for (const id of ['clock', 'twin', 'tiers']) {
+    assert.equal(text(draw(id, zero)), text(draw(id, none)), id);
+    assert.deepEqual(inks(id, zero), inks(id, none), id);
+    assert.ok(!inks(id, zero).some((k) => k === 'watch' || k === 'bad'), `${id}: nothing amber or red`);
+  }
+  assert.doesNotMatch(text(draw('twin', zero)), /[▀▄]/);
+  assert.doesNotMatch(text(draw('tiers', zero)), /#/);
+});
+
 test('Twin track: used and gone is full, used ahead keeps the top, gone unused keeps the bottom', () => {
   assert.equal(text(draw('twin', S)), '█████▄····');
   assert.equal(text(draw('twin', W)), '█████▀▀▀▀·');

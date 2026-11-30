@@ -121,7 +121,9 @@ export function sanitize(x, { allowBadges }) {
     const v = CHECK[k](src[k]);
     // A mistyped fable was most likely a no: auto could read the login on a guess.
     if (v === undefined && k === 'fable') settings.fable = 'off';
-    if (v === undefined) warnings.push(`${k}: ${show(src[k])} isn't valid, using ${show(settings[k])}${k === 'show' ? '' : `. ${valid(k)}`}`);
+    // Fuse (1.6.0) is gone for good, so a saved one gets its own sentence, not "a newer juice may know it".
+    if (v === undefined && k === 'layout' && src[k] === 'fuse') warnings.push(`layout: Fuse was removed in 1.7.0, using ${NAMES.layout[settings.layout]}. Type /juice set layout=${settings.layout} to clear this.`);
+    else if (v === undefined) warnings.push(`${k}: ${show(src[k])} isn't valid, using ${show(settings[k])}${k === 'show' ? '' : `. ${valid(k)}`}`);
     else settings[k] = v;
     if (k === 'show' && v !== undefined && unknownShow(src.show).length) warnings.push(showWarning(unknownShow(src.show)));
   }

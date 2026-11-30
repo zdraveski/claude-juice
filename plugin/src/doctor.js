@@ -79,7 +79,8 @@ export function doctor(p, { env, platform, now, cwd, version, node = process.ver
   // 2. juice's own settings (read once, above), and whether drawing works with them.
   // An unreadable juice.json is never overwritten (it may hold badges), so only a bad value is fixed by changing a setting.
   // Matched from the start: a warning about a bad value quotes it, and the value could hold the same words.
-  warnings.forEach((w) => out.push(bad(`juice settings: ${w.replace(/\.$/, '')}. ${/^juice isn't allowed/.test(w)
+  // A saved Fuse layout says its own fix, so it gets no other advice.
+  warnings.forEach((w) => out.push(bad(/^layout: Fuse was removed/.test(w) ? `juice settings: ${w}` : `juice settings: ${w.replace(/\.$/, '')}. ${/^juice isn't allowed/.test(w)
     ? 'Make sure it and your Claude folder are yours and you can read them (Claude can help).'
     : /^juice\.json is unreadable/.test(w) ? 'Fix or delete juice.json in your Claude folder (Claude can do it for you).'
     : 'Choosing that setting again with /juice replaces it (a newer juice may know it: then updating juice fixes it too).'}`)));

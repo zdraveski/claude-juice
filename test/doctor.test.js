@@ -171,6 +171,16 @@ test('doctor: the real refresh time, and a Node that setup pinned but is gone', 
   assert.match(check(d), /The Node juice was set up with is gone/);
 });
 
+test('doctor: a saved Fuse layout says it was removed, with no hint that a newer juice may know it', async () => {
+  const d = config();
+  writeFileSync(join(d, 'juice.json'), JSON.stringify({ layout: 'fuse' }));
+  const out = check(d);
+  assert.match(out, /^! juice settings: layout: Fuse was removed in 1\.7\.0, using Status bar\. Type \/juice set layout=bar to clear this\.$/m);
+  assert.doesNotMatch(out, /newer juice may know it/);
+  await run(d, ['set', 'layout=bar']);
+  assert.doesNotMatch(check(d), /juice settings:/);
+});
+
 test('doctor: a setting juice doesn\'t know says how to fix it, and choosing it again does', async () => {
   const d = config();
   writeFileSync(join(d, 'juice.json'), JSON.stringify({ layout: 'nope', futureKey: { a: 1 } }));
