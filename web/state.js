@@ -139,7 +139,7 @@ export function setCustom(st, term, i, hex) {
 
 // ---------- the preview ----------
 // The view is what the preview shows besides the settings: the sample (state), the Dark/Light switch (term), the
-// width, the plan, the model, and a hovered card (hover: 'look:<id>' or 'layout:<id>'). app.js keeps it and its
+// width, the plan, the model. app.js keeps it and its
 // events; these work out what it draws.
 export const WIDTHS = { small: 80, medium: 120, wide: 400 };
 
@@ -150,20 +150,10 @@ export const sampleOf = (view) => withAccount({ ...SAMPLES[view.state], model: {
 // A battery the preview's plan has no limit for can't be switched on; memory is every plan's.
 export const offered = (view, id) => id === 'memory' || id in sampleOf(view).limits;
 
-const LOOK = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
-// What a hovered card tries on top of the chosen settings, and its name for the note.
-function tryOn(s, hover) {
-  const [kind, id] = (hover || '').split(':');
-  if (kind === 'look' && LOOK[id]) return { name: LOOK[id].name, settings: applySet(s, [`look=${id}`]).settings };
-  if (kind === 'layout' && NAMES.layout[id]) return { name: NAMES.layout[id], settings: { ...s, layout: id } };
-  return { name: null, settings: s };
-}
-
-// The preview line and the facts its note tells: which card is being tried (previewing), what didn't fit (dropped),
-// and whether nothing is switched on (blank). A real status line keeps a few columns free for Claude Code's indent,
-// so the preview of an 80-column window does too.
+// The preview line and the facts its note tells: what didn't fit (dropped) and whether nothing is switched on (blank).
+// A real status line keeps a few columns free for Claude Code's indent, so the preview of an 80-column window does too.
 export function previewOf(s, view) {
-  const tried = tryOn(s, view.hover), columns = WIDTHS[view.width];
-  const { text, dropped } = render(sampleOf(view), tried.settings, terminalOf(tried.settings, view, columns - RESERVE));
-  return { text, dropped, columns, term: termOf(tried.settings, view), previewing: tried.name, blank: !strip(text).trim() };
+  const columns = WIDTHS[view.width];
+  const { text, dropped } = render(sampleOf(view), s, terminalOf(s, view, columns - RESERVE));
+  return { text, dropped, columns, term: termOf(s, view), blank: !strip(text).trim() };
 }

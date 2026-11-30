@@ -96,7 +96,7 @@ test('the page starts from a valid link, else the saved settings, else the defau
 });
 
 // ---------- the preview ----------
-const VIEW = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5', hover: null };
+const VIEW = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
 
 test('the preview draws with a chosen terminal colour; Automatic follows the Dark/Light switch again', () => {
   const light = choose(reset(), 'terminal', 'light');
@@ -106,19 +106,6 @@ test('the preview draws with a chosen terminal colour; Automatic follows the Dar
   assert.equal(previewOf(choose(light, 'terminal', 'auto').s, VIEW).term, 'dark', 'back on Automatic, the switch decides');
   assert.equal(previewOf(reset().s, { ...VIEW, term: 'light' }).term, 'light');
   assert.equal(previewOf(startFrom(encodeLink(light.s), null).st.s, VIEW).term, 'light', 'a link made for a light terminal previews as light');
-});
-
-test('a hovered look or layout is tried on top of the chosen settings and named', () => {
-  const s = reset().s, plain = previewOf(s, VIEW);
-  assert.equal(plain.previewing, null);
-  const look = previewOf(s, { ...VIEW, hover: 'look:sand' });
-  assert.equal(look.previewing, LOOKS.find((l) => l.id === 'sand').name);
-  assert.notEqual(look.text, plain.text);
-  assert.equal(previewOf(s, { ...VIEW, hover: 'layout:panel' }).previewing, 'Panel');
-  assert.equal(previewOf(s, { ...VIEW, hover: 'look:nope' }).text, plain.text, 'an unknown card tries nothing on');
-  // Works everywhere sets plain ends: the hovered look's ends are drawn, not the chosen ones.
-  const anywhere = applySet(s, ['look=anywhere']).settings;
-  assert.equal(previewOf(s, { ...VIEW, hover: 'look:anywhere' }).text, render(sampleOf(VIEW), anywhere, terminalOf(anywhere, VIEW, 400 - RESERVE)).text);
 });
 
 test('the preview says when the line is blank or too narrow', () => {

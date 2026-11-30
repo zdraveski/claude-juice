@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Juice status line customizer</title>
 <meta name="description" content="Try every look, layout and colour of juice, a Claude Code status line that shows your 5-hour, weekly and Fable usage limits as batteries, then copy one line into Claude Code.">
 <link rel="canonical" href="https://zdraveski.github.io/claude-juice/web/">
@@ -11,320 +11,404 @@
 <meta property="og:title" content="juice: your Claude Code usage limits at a glance">
 <meta property="og:description" content="A battery-style Claude Code status line: session, weekly and Fable limits, when they reset, and warnings before you run out. Try every look live.">
 <meta property="og:url" content="https://zdraveski.github.io/claude-juice/web/">
-<meta property="og:image" content="https://zdraveski.github.io/claude-juice/docs/images/hero.png">
+<meta property="og:image" content="https://zdraveski.github.io/claude-juice/docs/images/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#111110">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://zdraveski.github.io/claude-juice/docs/images/hero.png">
-<link rel="icon" href="data:,">
+<meta name="twitter:image" content="https://zdraveski.github.io/claude-juice/docs/images/social.png">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b0b10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f6f9" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5' fill='%23ff6f78'/%3E%3C/svg%3E">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/syne-latin.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/instrument-sans-latin.woff2">
 <style>
-:root{--page:#111110;--panel:#1a1918;--panel2:#211f1d;--line:#2c2a27;--ink:#efede9;--sub:#a29d95;--mute:#8f8a82;--clay:#e2885f;--clay-bg:#2d1f17;--warn:#f3c467;color-scheme:dark}
+/* Fonts, both SIL OFL 1.1 (licences next to the files). Fetched once on 2026-11-30 from the Google Fonts CSS2 API,
+   the latin block of https://fonts.googleapis.com/css2?family=Syne:wght@400..800 and
+   https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700 (files on fonts.gstatic.com);
+   licences from https://github.com/google/fonts (ofl/syne, ofl/instrumentsans). */
+@font-face{font-family:Syne;font-style:normal;font-weight:400 800;font-display:swap;src:url(fonts/syne-latin.woff2) format('woff2')}
+@font-face{font-family:'Instrument Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/instrument-sans-latin.woff2) format('woff2')}
+
+/* Tokens. Dark is the default; light comes under prefers-color-scheme. */
+:root{
+  --page:#0b0b10;--panel:#12121a;--panel2:#181822;--line:#262633;--ink:#f4f4f8;--sub:#a0a0b4;--mute:#8a8aa6;
+  --accent:#ff8a4c;--accent-bg:#2a1720;--border:#3d3d52;
+  --cta-a:#ff8a3d;--cta-b:#ff4f9e;--cta-text:#1a0710;--cta:linear-gradient(90deg,var(--cta-a),var(--cta-b));
+  --done-a:#5ee0a0;--done-b:#3cc6c0;--done-text:#04140d;--live:#5ee0a0;
+  --topbg:rgba(11,11,16,.96);--glow:0 10px 28px -8px rgba(255,79,158,.55);
+  --termbg:#0e0e15;--termfg:#cccccc;--hint:#8a8aa6;--hero-em:#ff8a4c;
+  --orbit:rgba(255,255,255,.07);--orbit-far:rgba(255,255,255,.05);--ring-back:rgba(255,214,186,.45);--ring-front:rgba(255,214,186,.75);
+  --fd:Syne,system-ui,sans-serif;--fb:'Instrument Sans','Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono',Menlo,monospace;
+  color-scheme:dark}
+@media (prefers-color-scheme:light){:root{
+  --page:#f6f6f9;--panel:#ffffff;--panel2:#f0f0f5;--line:#e2e2ea;--ink:#14141c;--sub:#4f4f63;--mute:#5c5c72;
+  --accent:#b3470f;--accent-bg:#fff1e8;--border:#8f8fa6;--live:#16a06a;--topbg:rgba(246,246,249,.96);--glow:0 10px 28px -8px rgba(255,79,158,.4);
+  --orbit:#d6d6e2;--orbit-far:#d6d6e2;--ring-back:rgba(255,138,61,.45);--ring-front:rgba(255,138,61,.85);
+  color-scheme:light}}
+
 *{box-sizing:border-box}
-body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif}
-button,select{font:inherit;color:inherit}
-.wrap{max-width:1280px;margin:0 auto;padding:0 32px}
-/* hero */
-.hero{padding:28px 0 8px}
-.kicker{display:inline-flex;gap:8px;align-items:center;color:var(--clay);font-weight:600;font-size:13px;letter-spacing:.04em;text-transform:uppercase}
-.kicker i{width:8px;height:8px;border-radius:2px;background:var(--clay);transform:rotate(45deg)}
-h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:10px 0;font-weight:650}
-.lede{color:var(--sub);font-size:17px;max-width:720px;margin:0}
-/* sticky preview */
-.stage{position:sticky;top:0;z-index:5;background:linear-gradient(var(--page) calc(100% - 14px),transparent);padding:12px 0 24px}
-.stagehead{display:flex;justify-content:space-between;align-items:flex-end;gap:10px 20px;flex-wrap:wrap;margin:0 0 10px}
-.stagehead h2{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
-.tools{display:flex;gap:8px 10px;flex-wrap:wrap;align-items:center}
-.tools .lab{color:var(--sub);font-size:12.5px}
-.fld{display:flex;align-items:center;gap:8px}
-.seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
-.seg.dim{opacity:.7}
-.seg button{all:unset;cursor:pointer;padding:5px 12px;border-radius:999px;color:var(--sub);font-size:13px;font-weight:500;white-space:nowrap;transition:transform 160ms cubic-bezier(.23,1,.32,1),background-color 150ms,color 150ms}
-/* The chosen one is outlined in the accent, as the chosen look and layout cards are: 6:1 against the pill, not a faint grey. */
-.seg button[aria-pressed=true]{background:var(--clay-bg);color:var(--clay);box-shadow:inset 0 0 0 1.5px var(--clay)}
-select{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink)}
-:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-.win{border-radius:12px;overflow:hidden;border:1px solid var(--line);box-shadow:0 18px 50px rgba(0,0,0,.45);transition:max-width .25s cubic-bezier(.3,.7,.4,1)}
-.titlebar{display:flex;align-items:center;gap:10px;padding:9px 14px;background:#232120;color:#9e998f;font-size:12.5px;white-space:nowrap;overflow:hidden}
-.win.light .titlebar{background:#ecebe8;color:#6b665f}
-.dots{display:flex;gap:6px}.dots i{width:10px;height:10px;border-radius:50%;background:#3a3734}.win.light .dots i{background:#d3d0ca}
-.titlebar .cols{margin-left:auto;font:12px Consolas,monospace;opacity:.8}
-.term{--tbg:#181818;--tfg:#cccccc;--rule:#3c3c3c;--ph:#6b6b6b;--chat:#9d9d9d;background:var(--tbg);color:var(--tfg);font:13.5px/1.28 Consolas,'Cascadia Mono',Menlo,monospace;padding:14px 18px 16px;overflow-x:auto}
-.win.light .term{--tbg:#ffffff;--tfg:#3b3b3b;--rule:#e3e3e3;--ph:#a0a0a0;--chat:#6f6f6f}
-.chat{color:var(--chat);margin:0 0 12px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
-.chat b{color:var(--tfg);font-weight:400}
-.rule{border-top:1px solid var(--rule)}
-.prompt{padding:6px 0;white-space:pre}.ph{color:var(--ph)}
-.out{padding-top:7px;min-height:1.28em;overflow-x:auto}
-.out.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent)}
-.out.more:focus-visible{-webkit-mask-image:none;mask-image:none}
-.ln{white-space:pre;height:1.28em}
-.cell{display:inline-block;width:1ch;height:1.28em;vertical-align:top}
-.fitnote{margin:9px 2px 0;font-size:13px;color:var(--sub);min-height:1.5em}
-.fitnote b{color:var(--warn);font-weight:600}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip{position:absolute;left:16px;top:-80px;z-index:10;background:var(--clay);color:#1a0f0a;padding:10px 14px;border-radius:10px;font-weight:650;text-decoration:none}
-.skip:focus{top:8px}
-.skip2:focus{left:16px;top:56px}
-#opts:focus{outline:none}
-.linknote{color:var(--warn);font-size:14px;margin:12px 0 0}
-/* The preview's options fold away under one button, so the sticky preview stays small. */
-#popts{margin:0}
-#popts > summary{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--sub);font-size:13.5px;width:max-content;list-style:none}
-#popts > summary::-webkit-details-marker{display:none}
-#popts > summary::after{content:"\25BE"}
-#popts[open] > summary{margin-bottom:10px}
-#popts[open] > summary::after{content:"\25B4"}
-/* With the options open the preview scrolls away with them, so they never cover the page. */
-.stage:has(#popts[open]){position:static}
-/* controls */
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;gap:18px;padding:6px 32px 70px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;min-width:0}
-.c-looks,.c-layout{grid-column:span 12}.c-show{grid-column:span 5}.c-color{grid-column:span 7}.c-details{grid-column:span 5}.c-apply{grid-column:span 7}
-.card h3{margin:0 0 4px;font-size:17px;font-weight:600;display:flex;gap:10px;align-items:center}
-.step{font:600 12px/1 Consolas,monospace;color:var(--clay);background:var(--clay-bg);border-radius:6px;padding:5px 6px}
-.card > p{margin:0 0 16px;color:var(--sub);font-size:14px}
-.layouts,.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.looks{grid-template-columns:repeat(2,minmax(0,1fr))}
-@media (min-width:1100px){.looks{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.opt{all:unset;cursor:pointer;display:flex;flex-direction:column;min-width:0;background:var(--panel2);border:1.5px solid #75706a;border-radius:12px;padding:12px 14px;transition:border-color .15s,background .15s,transform 160ms cubic-bezier(.23,1,.32,1)}
-.opt:active,.seg button:active,.btn:active{transform:scale(.97)}
-.opt[aria-pressed=true]{border-color:var(--clay);background:#26201c;position:relative}
-.opt[aria-pressed=true]::after{content:"\2713";position:absolute;top:8px;right:12px;color:var(--clay);font-weight:700}
-.opt > strong{display:block;font-size:14.5px;font-weight:600}
-.opt > span{display:block;color:var(--sub);font-size:13px;margin-top:2px}
-.thumb{margin:0 0 10px;border-radius:8px;background:#181818;padding:8px 10px;height:74px;overflow:hidden;position:relative;display:flex;align-items:center}
-.thumb::after{content:"";position:absolute;top:0;right:0;bottom:0;width:24%;background:linear-gradient(90deg,transparent,#181818)}
-.thumb.light::after{background:linear-gradient(90deg,transparent,#fff)}
-.thumb.light{background:#fff}
-.thumb > div{font:10.5px/1.28 Consolas,monospace;color:#ccc;width:max-content}
-.badge{display:inline-block;margin-left:6px;font-size:11px;font-weight:600;color:var(--clay);background:var(--clay-bg);padding:1px 7px;border-radius:999px;vertical-align:2px}
-/* what to show */
-.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);background:var(--panel)}
-.row:first-child{border-top:0}
-.row .txt{flex:1;min-width:0}
-.row .t{font-weight:550}.row .d{color:var(--mute);font-size:13px}
-.row .d em{font-style:normal;color:var(--warn)}
-.row.dragging{opacity:.45}
-.row.over{box-shadow:0 -2px 0 var(--clay)}
-.row.over.below{box-shadow:0 2px 0 var(--clay)}
-.grip{cursor:grab;color:var(--mute);font-size:15px;letter-spacing:-2px;user-select:none;width:14px;flex:0 0 auto}
-.grip.none{cursor:default;visibility:hidden}
-.mv{all:unset;cursor:pointer;color:var(--mute);width:28px;height:28px;border-radius:6px;display:grid;place-items:center;font-size:12px}
-.mv + .mv{margin-left:2px}
-/* Hover looks only where there is a mouse: on a touch screen they stick after a tap. */
-@media (hover:hover) and (pointer:fine){.opt:hover{border-color:#6b665f;background:#2a2623}.mv:hover{background:#2a2825;color:var(--ink)}}
-.mv[disabled]{opacity:.4;cursor:default;background:none}
-.sw{all:unset;cursor:pointer;flex:0 0 auto;width:42px;height:24px;border-radius:999px;background:#6b665f;position:relative;transition:background .15s}
-.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#cfcac3;transition:transform .18s cubic-bezier(.3,.7,.4,1)}
-.sw[aria-checked=true]{background:var(--clay)}
-.sw[aria-checked=true]::after{transform:translateX(18px);background:#fff}
-.sw[aria-disabled=true]{opacity:.35;cursor:not-allowed}
-/* colours */
-.presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 16px}
-.preset .chips{display:flex;gap:5px;margin:0 0 8px}
-.preset .chips i{width:22px;height:22px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
-.preset[data-preset=custom]{border-style:dashed}
-.customhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 8px;font-size:13.5px;color:var(--sub);flex-wrap:wrap}
-.custom{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.custom label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--sub)}
-.custom input{width:100%;height:34px;border:1px solid var(--line);border-radius:8px;background:none;padding:2px;cursor:pointer}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 var(--fb)}
+button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,.brand,.copy{font-family:var(--fd)}
+::selection{background:var(--accent);color:var(--page)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:12px;top:-60px;z-index:20;background:var(--panel2);color:var(--ink);border:1px solid var(--accent);border-radius:8px;padding:8px 12px;text-decoration:none}
+.skip:focus{top:10px}
+
+/* Orbits: deep space behind everything. */
+.space{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:
+  radial-gradient(ellipse 60% 45% at 78% -6%,rgba(255,79,158,.32),transparent 70%),
+  radial-gradient(ellipse 50% 40% at 10% 0%,rgba(255,138,61,.26),transparent 70%),
+  radial-gradient(ellipse 55% 50% at 60% 110%,rgba(110,90,255,.16),transparent 70%);
+  background-size:130% 130%;animation:nebula 120s ease-in-out infinite alternate}
+.space::before,.space::after{content:"";position:absolute;inset:-200px;background-image:
+  radial-gradient(1px 1px at 20px 30px,#fff,transparent),radial-gradient(1px 1px at 140px 90px,rgba(255,255,255,.7),transparent),
+  radial-gradient(1.5px 1.5px at 210px 160px,#ffd9c2,transparent),radial-gradient(1px 1px at 70px 200px,rgba(255,255,255,.6),transparent),
+  radial-gradient(1px 1px at 260px 40px,rgba(255,255,255,.8),transparent),radial-gradient(1.2px 1.2px at 180px 250px,#ffc2dc,transparent);
+  background-size:300px 300px;opacity:.9;animation:drift 160s linear infinite}
+.space::after{background-size:520px 520px;opacity:.6;transform:scale(1.6);animation-duration:260s}
+@keyframes drift{to{translate:300px 120px}}
+@keyframes nebula{to{background-position:100% 100%}}
+.orbits{position:absolute;top:70px;left:0;width:min(1100px,100%);height:520px;opacity:.9}
+.orbits .far{stroke:var(--orbit-far)}.orbits .near{stroke:var(--orbit)}
+.orbits .back{stroke:var(--ring-back)}.orbits .front{stroke:var(--ring-front)}
+@media (prefers-color-scheme:light){
+  .space{background:radial-gradient(ellipse 60% 45% at 78% -6%,rgba(255,79,158,.10),transparent 70%),radial-gradient(ellipse 50% 40% at 10% 0%,rgba(255,138,61,.10),transparent 70%)}
+  .space::before,.space::after{display:none}
+  .orbits{opacity:.85}}
+@media (prefers-reduced-motion:reduce){.space,.space::before,.space::after{animation:none}}
+
+/* Header */
+.top{position:sticky;top:0;z-index:5;height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 36px;background:var(--topbg);backdrop-filter:blur(8px);box-shadow:0 1px 0 var(--line)}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--cta);opacity:.85}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:var(--accent)}
+.brand span{color:var(--sub);font-weight:400}
+.brand i{position:relative;width:12px;height:12px;border-radius:50%;background:var(--cta);box-shadow:0 0 10px rgba(255,111,120,.6)}
+.brand i::after{content:"";position:absolute;inset:-5px -7px;border:1px solid rgba(255,190,150,.55);border-radius:50%;transform:rotate(-20deg) scaleY(.38)}
+@media (prefers-color-scheme:light){.brand i::after{border-color:rgba(179,71,15,.5)}}
+.first{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(255,138,76,.45);border-radius:99px;padding:5px 12px;background:rgba(255,138,76,.08);color:var(--ink);font-size:14px}
+.first:hover{background:rgba(255,138,76,.16)}
+@media (prefers-color-scheme:light){.first{border-color:var(--accent);background:var(--accent-bg)}}
+.first .ft{color:var(--mute)}
+@media (max-width:900px){.top{padding:0 16px}.first{min-height:40px}.first .ft{display:none}}
+
+/* Page */
+.app{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;max-width:1440px;margin:0 auto;min-height:calc(100vh - 56px)}
+.main{min-width:0;padding:28px 36px 60px}
+h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-width:16ch;margin:18px 0 10px;text-wrap:balance}
+.lede{color:var(--sub);font-size:16px;max-width:56ch;margin:0 0 4px}
+.linknote{margin:10px 0 0;padding:8px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-bg);color:var(--ink);font-size:14px;max-width:62ch}
+.linknote[hidden]{display:none}
+.fitnote{margin:6px 0 0;font-size:13px;color:var(--sub);min-height:1.5em}
+.fitnote b{color:var(--ink)}
+
+/* Hero */
+.hero{position:relative;margin:22px 0 6px;border-radius:14px;padding:1px;background:linear-gradient(120deg,rgba(255,138,61,.75),rgba(255,79,158,.55) 45%,rgba(255,255,255,.08) 80%);box-shadow:0 24px 60px -28px rgba(255,79,158,.45)}
+.hero>*{position:relative}
+.hero::before{content:"";position:absolute;inset:1px;border-radius:13px;background:var(--termbg)}
+.hero .hh{display:flex;align-items:center;gap:10px;padding:10px 16px 0;font-size:13px;color:var(--sub)}
+.hero .hh b{color:var(--ink);font:600 15px var(--fd)}
+.hero .hh em{font-style:normal;color:var(--hero-em);font-weight:600}
+.hero .hh .hint{margin-left:auto;color:var(--hint)}
+.hero .live{width:8px;height:8px;border-radius:50%;background:var(--live);box-shadow:0 0 0 3px color-mix(in srgb,var(--live) 18%,transparent);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--live) 4%,transparent)}}
+@media (prefers-reduced-motion:reduce){.hero .live{animation:none}}
+.term{color:var(--termfg);font:15px/1.35 var(--mono);white-space:pre;padding:12px 16px 16px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#33334a transparent;border-radius:0 0 13px 13px}
+.hero.light{background:linear-gradient(120deg,rgba(255,138,61,.75),rgba(255,79,158,.55) 45%,#e2e2ea 80%)}
+.hero.light::before{background:#fff}
+.hero.light .term{--termfg:#3b3b3b}
+.hero.light{--hint:#5a5a6e;--hero-em:#b3470f;--sub:#555555;--ink:#111111;--live:#16a06a}
+@media (prefers-color-scheme:light){.hero:not(.light){--sub:#a0a0b4;--ink:#f4f4f8}}
+@media (max-width:900px){h1{font-size:30px;max-width:none}.lede{font-size:14px}.hero .hh .hint{display:none}.term{font-size:13px}.main{padding:20px 16px 40px}.app{grid-template-columns:minmax(0,1fr)}}
+
+/* The pinned bar: chips, Preview toggles, Your pick */
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:22px 0 14px;position:sticky;top:56px;z-index:3;padding:10px 0 14px;background:color-mix(in srgb,var(--page) 80%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{flex:none;white-space:nowrap;border:1px solid var(--border);background:var(--panel);border-radius:99px;padding:5px 11px;font-size:13.5px;color:var(--sub)}
+.chip:hover{color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);color:var(--ink);font-weight:600}
+.chip[aria-pressed=true]::before{content:"\2713\00a0";color:var(--accent)}
+.pv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+.plabel{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
+.seg button{background:transparent;border:0;border-radius:6px;padding:4px 9px;font-size:12.5px;white-space:nowrap;color:var(--sub)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+.chosen{flex-basis:100%;min-width:0;background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:8px 12px 10px;box-shadow:0 10px 24px -12px rgba(0,0,0,.6)}
+.chosen[hidden]{display:none}
+.chosen .h{display:flex;gap:10px;align-items:baseline;font-size:13px;color:var(--sub);margin-bottom:6px}
+.chosen .h b{color:var(--ink);font-size:15px}
+.chosen .h em{font-style:normal;color:var(--accent);font-weight:600}
+.chosen .h button{margin-left:auto;background:none;border:0;color:var(--accent);font-size:13px;padding:2px 4px}
+@media (max-width:1300px) and (min-width:901px){.chips{flex:1 1 0;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.plabel{display:none}}
+
+/* The look rows: one radio group */
+.looks{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.look{display:block;width:100%;min-width:0;overflow:hidden;text-align:left;scroll-margin-top:200px;background:linear-gradient(180deg,rgba(255,255,255,.025),transparent 40%),var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 14px 14px;transition:border-color .15s,transform .2s cubic-bezier(.16,1,.3,1),box-shadow .2s}
+.look:hover{border-color:var(--accent);transform:translateY(-1px)}
+.look[aria-checked=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:linear-gradient(180deg,var(--accent-bg),transparent 50%),var(--panel)}
+@media (prefers-reduced-motion:reduce){.look:hover{transform:none}}
+.look .h{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.look .h b{font-size:16px;white-space:nowrap}
+.look .h .note{color:var(--sub);font-size:14px}
+.look .h .tags{display:flex;gap:4px;margin-left:auto}
+.look .h .tags i{font-style:normal;font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:99px;padding:1px 8px;white-space:nowrap}
+.look .h em{font-style:normal;font-size:12px;color:var(--accent);font-weight:600;white-space:nowrap}
+.look .h .tags+em{margin-left:10px}
+.look .h .note+em{margin-left:auto}
+.look.yours{border-style:dashed}
+.look .term,.chosen .term{display:block;border-radius:8px;padding:10px 40px 10px 14px;font-size:13.5px;line-height:1.28;background:var(--termbg);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04);
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.look.light .term,.chosen.light .term{background:#fff;color:#3b3b3b;box-shadow:inset 0 0 0 1px #e2e2ea}
+@media (max-width:900px){.look .h{flex-wrap:wrap;row-gap:2px}.look .h .tags{display:none}.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.seg button,.chip{min-height:40px}.look .h .note+em{margin-left:0}.look{scroll-margin-top:150px}
+  /* On a phone only the Your pick strip stays pinned: the chips and toggles scroll with the page. */
+  .bar{display:contents}.chips{margin:20px 0 10px}.pv{margin:0 0 12px}
+  .chosen{position:sticky;top:56px;z-index:3;margin:0 0 12px}}
+@media (forced-colors:active){.look,.chip,.seg button{forced-color-adjust:auto}.look .term,.chosen .term{forced-color-adjust:none}}
+
+/* Fine-tune frame (the controls arrive in later steps) */
+.side{background:color-mix(in srgb,var(--panel) 90%,transparent);backdrop-filter:blur(16px);border-left:1px solid var(--line);position:sticky;top:56px;height:calc(100vh - 56px);display:flex;flex-direction:column}
+.sidehead{padding:22px 22px 14px;border-bottom:1px solid var(--line);background:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1.4px) 0 0/14px 14px,linear-gradient(180deg,var(--accent-bg),transparent)}
+@media (prefers-color-scheme:light){.sidehead{background:radial-gradient(rgba(20,20,28,.08) 1px,transparent 1.4px) 0 0/14px 14px,linear-gradient(180deg,var(--accent-bg),transparent)}}
+.sidehead h2{margin:0;font-size:20px}
+.sidehead h2 small{font:400 13px var(--fb);color:var(--mute);margin-left:6px}
+.side:focus-visible{outline-offset:-3px}
+.from{font-size:14px;color:var(--sub);margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.from b{color:var(--ink)}
+.from button{margin-left:auto;font-size:13px;background:none;border:1px solid var(--accent);border-radius:99px;padding:3px 11px;color:var(--ink)}
+.from button:hover{background:var(--accent-bg)}
+.tnav{display:flex;gap:4px;padding:8px 18px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tnav button{flex:none;background:none;border:1px solid transparent;border-radius:99px;padding:4px 11px;font-size:13px;color:var(--sub)}
+.tnav button:hover{color:var(--ink);background:var(--panel2)}
+.tnav button[aria-current=true]{color:var(--ink);background:var(--accent-bg);border-color:var(--accent)}
+.scroll{position:relative;overflow:auto;padding:4px 22px 20px;flex:1;min-height:0;color:var(--sub);font-size:14px}
+.sec{padding:14px 0;border-bottom:1px solid var(--line)}
+.sec h3,.more summary{margin:0 0 9px;font:600 16px var(--fd);color:var(--ink)}
+.more summary{cursor:pointer;margin:0}
+.foot{border-top:1px solid var(--line);padding:14px 22px 16px;background:var(--panel)}
+.cnote{margin:8px 0 0;font-size:13px;color:var(--mute);text-align:center;min-height:1.5em}
+.showcmd{margin-top:6px;font-size:13px;color:var(--sub)}
+.showcmd summary{cursor:pointer;text-align:center}
+.showcmd code{display:block;margin-top:8px;font:12px/1.4 var(--mono);color:var(--termfg);background:var(--termbg);border-radius:6px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;max-height:30vh;overflow:auto}
+@media (prefers-color-scheme:light){.showcmd code{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}}
+.footrow{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.small{background:none;border:1px solid var(--border);border-radius:8px;padding:5px 12px;font-size:13px;color:var(--sub)}
+.small:hover{border-color:var(--accent);color:var(--ink)}
+
+/* Fine-tune controls: What to show, Colours, Battery style, Layout, More settings */
+.sec .note,.custom .note{font-size:13px;color:var(--mute);margin:0 0 8px}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pill{border:1px solid var(--border);background:var(--panel2);border-radius:99px;padding:4px 12px;font-size:14px;color:var(--sub)}
+.pill:hover:not(:disabled){border-color:var(--accent);color:var(--ink)}
+.pill[aria-pressed=true]{border-color:var(--accent);background:var(--accent-bg);color:var(--ink);box-shadow:0 0 0 1px var(--accent)}
+.pill[aria-pressed=true]::before{content:"\2713\00a0";color:var(--accent);font-weight:700}
+.pill[aria-pressed=false]:not(.col){border-style:dashed;background:transparent}
+.pill[aria-pressed=false]:not(.col):not(.tog)::before{content:"+\00a0"}
+.pill:disabled{opacity:.45;cursor:not-allowed}
+.brows{margin-top:10px}
+.brow{display:flex;align-items:center;gap:6px;padding:8px 0;border-top:1px solid var(--line);background:transparent}
+.brow .txt{flex:1;min-width:0}
+.brow .t{color:var(--ink);font-weight:550}
+.brow .d{font-size:12.5px;color:var(--mute)}
+.brow .d span{color:var(--accent)}
+.brow.dragging{opacity:.45}
+.brow.over{box-shadow:0 -2px 0 var(--accent)}
+.brow.over.below{box-shadow:0 2px 0 var(--accent)}
+.grip{cursor:grab;color:var(--mute);font-size:15px;letter-spacing:-2px;user-select:none;width:14px;flex:none}
+.mv{flex:none;width:30px;height:30px;border:0;background:none;border-radius:6px;color:var(--mute);font-size:12px}
+.mv:hover:not(:disabled){background:var(--panel2);color:var(--ink)}
+.mv:disabled{opacity:.35;cursor:default}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pill.col{display:flex;align-items:center;border-radius:8px;padding:6px 10px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw{display:flex;gap:3px;margin-right:6px;flex:none}.sw i{width:10px;height:10px;border-radius:3px;display:block}
+.own{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;text-align:left;background:linear-gradient(100deg,var(--accent-bg),var(--panel2));border:1.5px dashed var(--accent);border-radius:10px;padding:10px 12px;color:var(--ink)}
+.own:hover{border-style:solid}
+.own[aria-pressed=true]{border-style:solid;box-shadow:0 0 0 1px var(--accent)}
+.own .wheel{flex:none;width:30px;height:30px;border-radius:50%;background:conic-gradient(#ff7f86,#f3c467,#7fd8a0,#88c0d0,#b48ead,#ff7f86);box-shadow:inset 0 0 0 4px rgba(0,0,0,.25)}
+.own .ot{display:flex;flex-direction:column;line-height:1.25;min-width:0}.own .ot b{color:var(--ink);font-size:15px}.own .ot small{color:var(--sub);font-size:12.5px}
+.own .sw.big{margin:0 0 0 auto}.own .sw.big i{width:12px;height:22px;border-radius:4px}
+.custom{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}.custom .note{grid-column:1/-1;margin:0}
+.cp{display:flex;align-items:center;gap:8px;font-size:13px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:5px 8px;cursor:pointer;color:var(--ink)}
+.cp input{flex:none;width:32px;height:28px;border:0;padding:0;background:none;cursor:pointer}
+.cp .cl{display:flex;flex-direction:column;min-width:0}
 .ratio{font-size:12px;color:var(--mute)}
-.ratio.faint{color:var(--warn)}
-.ratio.bad{color:var(--warn);font-weight:600}
-.hint{color:var(--mute);font-size:12.5px;margin:10px 0 0}
-/* details */
-.drow{display:flex;justify-content:space-between;align-items:center;gap:10px 14px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
-.drow:first-child{border-top:0}
-.drow .t{font-weight:550}.drow .d{color:var(--mute);font-size:13px}
-/* Twenty-two battery styles are wider than the card at any width: those rows wrap. */
-.drow .seg{flex-wrap:wrap;border-radius:16px}
-.segs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}.slab{color:var(--mute);font-size:13px}.slab.dim{opacity:.7}
-/* use it */
-.sub{display:flex;gap:12px;margin:0 0 16px}
-.sub .num{flex:0 0 auto;width:24px;height:24px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:12.5px;font-weight:600;color:var(--sub);margin-top:1px}
-.sub .body{flex:1;min-width:0}
-.sub .t{font-weight:600;margin:0 0 6px}
-.cmd{display:flex;gap:8px;align-items:stretch;margin:0 0 8px}
-.cmd code{flex:1;min-width:0;background:#0d0d0c;border:1px solid var(--line);border-radius:10px;padding:10px 13px;font:13px/1.5 Consolas,monospace;color:#e8e3dc;overflow-wrap:break-word}
-.btn{all:unset;cursor:pointer;background:var(--clay);color:#1a0f0a;font-weight:650;border-radius:10px;padding:0 16px;display:flex;align-items:center;justify-content:center;font-size:13.5px;white-space:nowrap;transition:transform 160ms cubic-bezier(.23,1,.32,1)}
-.btn.ghost{background:none;border:1px solid #75706a;color:var(--ink);padding:7px 14px;font-weight:500;font-size:13px}
-/* "Copied" shows on the button itself, as wide as "Copy" so nothing jumps. */
-.btn[data-copy]{min-width:64px}
-.btn.ghost[data-done]{color:var(--clay);border-color:var(--clay)}
-.note{color:var(--mute);font-size:12.5px;margin:0}
-.tell{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--sub);font-size:14px;margin:0 0 4px}
-.tell code{color:var(--ink);font:13px Consolas,monospace;background:#0d0d0c;padding:2px 7px;border-radius:6px;white-space:nowrap}
-.tell code.ex{display:inline-block;white-space:normal;margin:4px 0}
-details{margin-top:12px}
-summary{cursor:pointer;color:var(--sub);font-size:13.5px}
-pre{background:#0d0d0c;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:12.5px/1.5 Consolas,monospace;color:#d6d1ca;overflow:auto;margin:10px 0 0}
-.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
-#stagecopy{padding:8px 16px;min-height:36px}
-@media (min-width:701px){#stagecopy{order:2;margin-left:auto}#popts{order:3;flex-basis:100%}.stagehead{align-items:center}}
-.toast{color:var(--sub);font-size:13px;order:1;flex-basis:100%} /* its own row under the buttons: text there never moves them */
-@media (max-width:1000px){.c-show,.c-color,.c-details,.c-apply{grid-column:span 12}.layouts,.looks{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:700px){
-  .wrap{padding:0 16px}
-  .grid{padding:6px 16px 70px}
-  .hero{padding:28px 0 10px}
-  h1{font-size:30px}.lede{font-size:15.5px}
-  /* The preview stays at the top while you scroll to the looks, cut down to the status line itself. */
-  .stage{padding:8px 0 12px}
-  .stagehead{margin:0 0 8px}
-  .stagehead h2,.titlebar,.chat,.rule,.prompt{display:none}
-  .term{font-size:11.5px;padding:8px 12px}
-  .fitnote{font-size:12.5px;margin-top:6px}
-  /* Two cards a row: one a row made the page three screens longer. */
-  .presets{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .opt{padding:10px 11px}.opt > strong{font-size:14px}.thumb{height:64px}
-  .custom{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .card{padding:16px}
-  .cmd.big{flex-direction:column}.btn{padding:10px 16px}
-  /* On a phone every row of choices wraps. */
-  .drow .seg{flex-wrap:wrap;border-radius:16px}
-  /* The name takes what is left and the controls stay in a column on the right, never wrapped under the text. */
-  .row{gap:6px}.row .grip{width:10px}.mv + .mv{margin-left:0}
-  .seg button,.btn.ghost,.lab,.ratio,.step,.cmd code,.tell code{font-size:14px}
-  #stagecopy{min-height:44px}
-  /* Help text a phone can read: nothing under 14 px. */
-  .card > p{font-size:15px}
-  .row .d,.drow .d,.opt > span,.note,.hint{font-size:14px}
-  .badge{font-size:12px}
+.ratio.faint,.ratio.bad{color:var(--accent)}.ratio.bad{font-weight:600}
+.glab{font-size:12.5px;color:var(--mute);margin:12px 0 4px}.glab.dim{opacity:.6}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.tile{display:block;min-width:0;overflow:hidden;background:var(--termbg);border:1px solid var(--border);border-radius:8px;padding:7px 8px 6px;text-align:left;color:var(--ink)}
+.tile.light{background:#fff;color:#3b3b3b}
+.tile:hover:not(:disabled){border-color:var(--accent)}
+.tile[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tile .t{display:block;font:12px/1.25 var(--mono);white-space:pre;overflow:hidden;color:var(--termfg);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
+.tile.light .t{color:#3b3b3b}
+.tile .n{display:block;font-size:12.5px;color:var(--sub);margin-top:4px}
+.tile.light .n{color:#555}
+.tile .n small{font-size:11px;color:var(--accent);margin-left:4px}
+.tile .sub{display:block;font-size:12px;color:var(--mute);margin-top:1px}
+.tile.light .sub{color:#666}
+.tile[aria-pressed=true] .n::before{content:"\2713\00a0";color:var(--accent);font-weight:700}
+.tile:disabled{opacity:.4;cursor:not-allowed}
+.grid.dim{opacity:.7}
+.warn{background:var(--accent-bg);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:4px;color:var(--ink)}
+.warn button{background:none;border:0;color:var(--accent);text-decoration:underline;padding:0;font-size:13px}
+.more summary{display:flex;align-items:center;min-height:32px}
+.drow{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.drow .rh{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 140px}
+.drow .rh b{color:var(--ink);font-weight:550}
+.drow .rh small{font-size:12.5px;color:var(--mute)}
+.drow .seg{flex-wrap:wrap;border-radius:12px}
+.pg{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line);font:600 14px var(--fd);color:var(--ink)}
+.pg small{font:400 12.5px var(--fb);color:var(--mute);margin-left:4px}
+select{background:var(--panel2);border:1px solid var(--border);border-radius:99px;padding:5px 12px;color:var(--ink);font:inherit;font-size:13px}
+.all{margin-top:10px}
+.all summary{cursor:pointer;display:flex;align-items:center;min-height:32px;color:var(--sub);font-size:13px}
+.all pre{margin:6px 0 0;max-height:40vh;overflow:auto;background:var(--termbg);color:var(--termfg);border-radius:8px;padding:10px 12px;font:12px/1.4 var(--mono)}
+@media (prefers-color-scheme:light){.all pre{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}}
+@media (pointer:coarse){.grip{display:none}.brow[draggable]{-webkit-user-drag:none}}
+
+/* The phone sheet pieces (hidden on a desktop) */
+.copyrow{display:flex;gap:8px}
+.copyrow .copy{flex:1 1 auto;width:auto}
+.tunebtn,.sheetx,.scrim,.sterm{display:none}
+
+/* Copy: the one authored moment (used from step 4 on) */
+.copy{position:relative;overflow:hidden;width:100%;box-shadow:var(--glow);background:var(--cta);color:var(--cta-text);border:0;border-radius:10px;padding:12px;font-weight:700;font-size:17px;letter-spacing:.02em}
+.copy span{position:relative}
+.copy::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);transform:translateX(-120%)}
+.copy:hover::after{transform:translateX(120%);transition:transform .9s cubic-bezier(.16,1,.3,1)}
+.copy.done{background:linear-gradient(90deg,var(--done-a),var(--done-b));color:var(--done-text)}
+@media (prefers-reduced-motion:reduce){.copy::after{display:none}}
+
+/* Install dialog */
+dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;box-shadow:0 30px 80px -20px rgba(0,0,0,.6)}
+.dlg{padding:20px 22px 22px}
+dialog::backdrop{background:rgba(5,5,10,.6);backdrop-filter:blur(3px)}
+dialog h2{margin:0 0 4px;font-size:20px;display:flex;align-items:center;gap:10px}
+dialog .x{margin-left:auto;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--sub)}
+dialog p{margin:6px 0;color:var(--sub);font-size:14px}
+.cmd{display:flex;align-items:center;gap:8px;margin:8px 0}
+.cmd code{flex:1;min-width:0;background:var(--termbg);color:var(--termfg);border-radius:6px;padding:7px 10px;font:13px var(--mono);overflow-x:auto;white-space:pre}
+@media (prefers-color-scheme:light){.cmd code{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}}
+.cmd button{flex:none;min-height:34px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:4px 14px;font-size:14px}
+.cmd button:hover{border-color:var(--accent)}
+dialog code.inline{font:13px var(--mono);color:var(--ink)}
+.tell{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#dnote{min-height:1.5em;color:var(--accent);font-size:13px}
+@media (max-width:900px){.cmd button{min-height:40px}}
+
+/* Phone: the bottom bar holds Copy command and Fine-tune; Fine-tune opens as a sheet (a real dialog). Every target is 44 px. */
+@media (max-width:900px){
+ .main{padding:20px 16px calc(110px + env(safe-area-inset-bottom))}
+ .top,.bar{backdrop-filter:none}
+ .side{position:fixed;inset:auto 0 0 0;height:auto;max-height:88vh;max-height:88dvh;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;z-index:8;background:var(--panel);backdrop-filter:none}
+ .side .sidehead,.side .tnav,.side .scroll,.side .cnote,.side .showcmd,.side .footrow{display:none}
+ .side.open .sidehead{display:block;flex:none}.side.open .tnav{display:flex;flex:none}.side.open .scroll{display:block;overflow:auto;flex:1 1 auto;min-height:0}
+ .side.open .cnote{display:block}.side.open .showcmd{display:block}.side.open .footrow{display:flex}
+ .side.open::before{content:"";position:absolute;top:6px;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--line)}
+ .side.open .sidehead{padding-top:20px}
+ .foot{border-top:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+ .side.open .foot{border-top:1px solid var(--line)}
+ .copy{min-height:48px}
+ .tunebtn{display:block;flex:none;min-height:48px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:0 18px;color:var(--ink);font:600 16px var(--fd)}
+ .tunebtn[aria-expanded=true]{border-color:var(--accent)}
+ .sheetx{margin-left:auto;width:44px;height:44px;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--sub)}
+ .side.open .sheetx{display:inline-flex}
+ .side.open #tune-title{display:flex;align-items:center;gap:8px}
+ .side.open .sterm{display:block;margin-top:8px;padding:8px 12px;font:12.5px/1.3 var(--mono);white-space:pre;overflow-x:auto;scrollbar-width:none;background:var(--termbg);color:var(--termfg);border-radius:8px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+ .side.open .sterm.light{background:#fff;color:#3b3b3b}
+ body.sheet{overflow:hidden}
+ body.sheet .scrim{display:block;position:fixed;inset:0;z-index:7;background:rgba(5,5,10,.6)}
+ /* targets */
+ .chip,.seg button,.pill,.tnav button,.small,.from button,.first,.cmd button,.mv,.warn button,.chosen .h button,.own,.tile,select,.more summary,.all summary,.showcmd summary,dialog .x{min-height:44px}
+ .seg button,.mv,.pill,.small,.tnav button,.chip{min-width:44px}
+ .mv{width:44px;height:44px;font-size:14px}
+ .cp input{width:44px;height:44px}
+ .cp{padding:2px 8px}
+ .showcmd summary{display:flex;align-items:center;justify-content:center}
+ dialog .x{width:44px}
+ .look{scroll-margin-top:150px}
 }
-/* Fingers need 44 px: every control grows on a touch screen or a phone. */
-@media (pointer:coarse),(max-width:700px){
-  .seg button,select,.btn,.btn.ghost,#popts > summary{min-height:44px;box-sizing:border-box}
-  .seg button{display:inline-flex;align-items:center;justify-content:center;min-width:44px}
-  .mv{width:44px;height:44px;font-size:14px}
-  .sw{width:52px;height:30px}
-  .sw::before{content:"";position:absolute;inset:-7px 0} /* taps 44 px tall while it is drawn 30 */
-  .sw::after{width:24px;height:24px}
-  .sw[aria-checked=true]::after{transform:translateX(22px)}
-  .custom input{height:44px}
-  summary{padding:12px 0}
-}
-/* A short window keeps the preview at the top but drops the pretend chat around it. */
-@media (min-width:701px) and (max-height:760px){.titlebar,.chat,.rule,.prompt{display:none}.stage{padding-top:8px}}
-/* A short or zoomed window cannot spare the room: the preview scrolls with the page and the pretend chat goes. */
-@media (max-height:520px){.stage{position:static}.titlebar,.chat,.rule,.prompt{display:none}}
-/* A finger cannot drag a row, so the handle goes; the arrows do the job. */
-@media (pointer:coarse){.grip{display:none}.row[draggable]{-webkit-user-drag:none}}
-html{-webkit-tap-highlight-color:transparent}
-button,summary,.opt,.seg button{touch-action:manipulation;-webkit-user-select:none;user-select:none}
-/* Windows High Contrast and other forced colours: keep the switches, the chosen buttons and the solid preview visible. */
+
+/* Forced colours: chosen things keep an outline, focus differs from chosen, the gradient button becomes a plain one. */
 @media (forced-colors:active){
-  .stage{background:Canvas}
-  .sw{border:1px solid CanvasText}
-  .sw::after{background:CanvasText}
-  .sw[aria-checked=true]{background:Highlight}
-  .sw[aria-checked=true]::after{background:HighlightText}
-  .term,.thumb,.chips i{forced-color-adjust:none}
-  .mv[disabled],.sw[aria-disabled=true]{opacity:1;color:GrayText}
-  [aria-pressed=true],.seg button[aria-pressed=true]{outline:3px solid Highlight;outline-offset:1px} /* .seg button unsets all */
-  [aria-pressed=false]:focus-visible,.seg button[aria-pressed=false]:focus-visible{outline:2px dashed CanvasText;outline-offset:2px} /* solid means chosen */
-  [aria-pressed=true]:focus-visible,.seg button[aria-pressed=true]:focus-visible{outline:4px double Highlight;outline-offset:3px} /* its outline means chosen */
+ [aria-pressed=true],[aria-checked=true]{outline:3px solid Highlight;outline-offset:1px}
+ [aria-current=true]{outline:2px solid Highlight;outline-offset:1px}
+ [aria-pressed=false]:focus-visible,[aria-checked=false]:focus-visible{outline:2px dashed CanvasText;outline-offset:2px}
+ [aria-pressed=true]:focus-visible,[aria-checked=true]:focus-visible{outline:4px double Highlight;outline-offset:3px}
+ .hero,.term,.tile,.sterm,.sw i,.own .wheel,.chosen{forced-color-adjust:none}
+ .copy,.tunebtn{background:ButtonFace;color:ButtonText;border:2px solid ButtonText;box-shadow:none}
+ .copy::after,.top::after{display:none}
+ .brand i{background:CanvasText;box-shadow:none}
+ .pill:disabled,.mv:disabled,.tile:disabled{opacity:1;color:GrayText}
+ .scrim{background:transparent}
 }
-button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}.opt:active,.seg button:active,.btn:active{transform:none}}
+/* Reduced motion stops everything: the stars, the nebula, the orbits (in app.js), hovers, shines, smooth scrolling. */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
-<a class="skip" href="#opts">Skip to the options</a>
-<a class="skip skip2" href="#cmd">Skip to the command</a>
-<div class="wrap">
-  <header class="hero">
-    <span class="kicker"><i></i>Juice</span>
-    <h1>Make the status line yours</h1>
-    <p class="lede">Juice is a status line for Claude Code. It shows how much of your usage limits and chat memory you have left. Pick a look, change what you like, then paste one command into Claude Code.</p>
-    <p class="linknote" id="linknote" role="alert" hidden></p>
-  </header>
+<a class="skip" href="#side">Skip to Fine-tune and Copy</a>
+<p class="sr" role="status" id="live"></p>
+<div class="space" aria-hidden="true">
+ <svg class="orbits" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="og" x1="0" x2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ff4f9e"/></linearGradient><radialGradient id="pg" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffd6b5"/><stop offset=".35" stop-color="#ff8a3d"/><stop offset=".75" stop-color="#ff4f9e"/><stop offset="1" stop-color="#4a0f2c"/></radialGradient></defs>
+  <g fill="none" stroke-width="1"><ellipse class="near" cx="640" cy="150" rx="300" ry="96" transform="rotate(-14 640 150)"/><ellipse cx="640" cy="150" rx="210" ry="66" stroke="url(#og)" stroke-opacity=".55" transform="rotate(-14 640 150)"/><ellipse class="far" cx="640" cy="150" rx="390" ry="128" stroke-dasharray="2 7" transform="rotate(-14 640 150)"/></g>
+  <circle cx="640" cy="150" r="60" fill="url(#og)" opacity=".07"/>
+  <g transform="rotate(-14 640 150)" fill="none" stroke-width="2.5"><path class="back" d="M592 150 A48 11 0 0 1 688 150"/></g>
+  <circle cx="640" cy="150" r="24" fill="url(#pg)"/>
+  <g transform="rotate(-14 640 150)" fill="none" stroke-width="2.5"><path class="front" d="M592 150 A48 11 0 0 0 688 150"/></g>
+  <circle r="4" fill="#ffd2b0"><animateMotion dur="38s" repeatCount="indefinite" path="M 437.5 200.4 a 210 66 -14 1 0 405 -101 a 210 66 -14 1 0 -405 101"/></circle>
+ </svg>
 </div>
-
-<main>
-<section class="stage" aria-labelledby="pvh"><div class="wrap">
-  <div class="stagehead">
-    <h2 id="pvh">Live preview</h2>
-    <details id="popts"><summary>Change the preview</summary>
-    <div class="tools" role="group" aria-label="Preview options">
-      <div class="fld"><span class="lab">Your plan</span><div class="seg" role="group" aria-label="Plan" data-view="plan"><button data-v="pro">Pro</button><button data-v="max">Max</button><button data-v="payg">API key</button></div></div>
-      <div class="fld"><label class="lab" for="model">Model</label><select id="model"><option value="Opus 5.5">Opus 5.5</option><option value="Sonnet 5.5">Sonnet 5.5</option><option value="Fable 5.1">Fable 5.1</option><option value="Haiku 5.5">Haiku 5.5</option></select></div>
-      <div class="fld"><span class="lab">Window width</span><div class="seg" role="group" aria-label="Window width" data-view="width"><button data-v="small">Small</button><button data-v="medium">Medium</button><button data-v="wide">Wide</button></div></div>
-      <div class="fld"><span class="lab">Preview on</span><div class="seg" role="group" aria-label="Preview on" data-view="term"><button data-v="dark">Dark</button><button data-v="light">Light</button></div><span class="hint" id="termfixed"></span></div>
-      <div class="fld"><span class="lab">Preview with</span><div class="seg" role="group" aria-label="Preview with" data-view="state"><button data-v="quiet">Plenty left</button><button data-v="busy">Busy</button><button data-v="trouble">About to run out</button></div></div>
-    </div>
-    </details>
-    <button class="btn" type="button" data-copy="cmd" id="stagecopy" aria-label="Copy command with your settings">Copy command</button>
-  </div>
-  <div class="win" id="win">
-    <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span id="wintitle">Claude Code: ~/my-project</span><span class="cols" id="cols"></span></div>
-    <div class="term">
-      <div class="chat"><b>●</b> I've added the dark mode toggle to the settings page and updated the tests.</div>
-      <div class="rule"></div><div class="prompt">&gt; <span class="ph">Try "make the header sticky"</span></div><div class="rule"></div>
-      <div class="out" id="out" role="img"></div>
-    </div>
-  </div>
+<header class="top"><span class="brand"><i></i>juice <span>customizer</span></span><button class="first" id="inst" type="button" aria-haspopup="dialog" aria-label="First time? Install juice"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ft">First time?</span> Install juice</button></header>
+<div class="app">
+ <main class="main">
+  <h1>Pick how your status line looks</h1>
+  <p class="lede">Each row below is a real juice status line. Click one, adjust it on the right if you like, then copy one command into Claude Code.</p>
+  <p class="linknote" id="linknote" role="status" hidden></p>
+  <section class="hero" id="hero" aria-label="Your status line"><div class="hh"><span class="live" aria-hidden="true"></span><span>Your status line</span><b id="hname"></b><em id="hchg"></em><span class="hint">What Claude Code will show</span></div><div class="term" id="hterm" tabindex="0" role="group"></div></section>
   <p class="fitnote" id="fitnote"></p>
-  <p class="sr" id="say" role="status"></p>
-</div></section>
-
-<div class="wrap grid" id="opts" tabindex="-1">
-  <section class="card c-looks">
-    <h3><span class="step">1</span>Start from a look</h3>
-    <p>Pick one to set the layout, colours, what shows and more. You can change anything after.</p>
-    <div class="looks" id="looks"></div>
-  </section>
-
-  <section class="card c-layout">
-    <h3><span class="step">2</span>Layout</h3>
-    <p>How the batteries are arranged.</p>
-    <div class="layouts" id="layouts"></div>
-  </section>
-
-  <section class="card c-show">
-    <h3><span class="step">3</span>What to show</h3>
-    <p>Switch off what you don't need. Use the arrows to reorder.</p>
-    <div id="show"></div>
-  </section>
-
-  <section class="card c-color">
-    <h3><span class="step">4</span>Colours</h3>
-    <p>Green means plenty left, amber means going a bit fast, red means almost empty. Pick a set, or make your own.</p>
-    <div class="presets" id="presets"></div>
-    <div class="customhead"><span id="customfor"></span><span class="note">Dark and Light each keep their own colours.</span></div>
-    <div class="custom" id="custom"></div>
-  </section>
-
-  <section class="card c-details">
-    <h3><span class="step">5</span>Details</h3>
-    <p>Small things that change how it reads.</p>
-    <div id="details"></div>
-  </section>
-
-  <section class="card c-apply">
-    <h3><span class="step">6</span>Copy it into Claude Code</h3>
-    <p>First time? Run the four install commands once. Needs Node 24 or newer. After that, you only paste your settings command.</p>
-    <div class="sub"><span class="num">1</span><div class="body">
-      <div class="t">First time? Install it</div>
-      <div class="cmd"><code id="install1">/plugin marketplace add zdraveski/claude-juice</code><button class="btn ghost" type="button" data-copy="install1" aria-label="Copy the marketplace command">Copy</button></div>
-      <div class="cmd"><code id="install2">/plugin install juice@juice</code><button class="btn ghost" type="button" data-copy="install2" aria-label="Copy the install command">Copy</button></div>
-      <div class="cmd"><code id="install3">/reload-plugins</code><button class="btn ghost" type="button" data-copy="install3" aria-label="Copy the reload command">Copy</button></div>
-      <div class="cmd"><code id="install4">/juice setup</code><button class="btn ghost" type="button" data-copy="install4" aria-label="Copy the setup command">Copy</button></div>
-      <p class="hint">If Claude Code still doesn't know <code>/juice</code>, restart it and type <code>/juice setup</code> again. <code>/juice setup</code> saves a copy of your current status line first, so you can go back.</p>
-    </div></div>
-    <div class="sub"><span class="num">2</span><div class="body">
-      <div class="t">Paste your settings</div>
-      <div class="cmd big"><code id="cmd"></code><button class="btn" type="button" data-copy="cmd" aria-label="Copy the command with your settings">Copy</button></div>
-      <p class="hint">Paste it into the Claude Code prompt and press Enter. Your status line changes straight away.</p>
-    </div></div>
-    <div class="tell">Or skip all this: type <code>/juice</code> in Claude Code and say what you want, for example <code class="ex">/juice hide the cost and make it a panel</code>. <code>/juice customize</code> opens this page with your current settings.</div>
-    <details><summary>Show all the settings</summary><pre id="json"></pre></details>
-    <div class="foot"><span class="toast" id="toast" aria-live="polite"></span><span style="display:flex;flex-wrap:wrap;gap:8px;margin-left:auto"><button class="btn ghost" id="link" type="button">Copy link to these settings</button><button class="btn ghost" id="reset" type="button">Reset to default</button></span></div>
-  </section>
+  <div class="bar" id="bar">
+   <div class="chips" id="chips" role="group" aria-label="Filter looks"></div>
+   <span class="pv" id="pv"></span>
+   <div class="chosen" id="chosen" aria-hidden="true" hidden></div>
+  </div>
+  <div class="looks" id="looks" role="radiogroup" aria-label="Looks"></div>
+ </main>
+ <aside class="side" id="side" tabindex="-1" aria-label="Fine-tune">
+  <div class="sidehead"><h2 id="tune-title">Fine-tune <small>optional</small><button class="sheetx" type="button" id="sheet-close" aria-label="Close Fine-tune"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></h2><div class="from" id="from"></div><div class="sterm" id="sterm" aria-hidden="true"></div></div>
+  <nav class="tnav" id="tnav" aria-label="Fine-tune sections"></nav>
+  <div class="scroll" id="tune">
+   <section class="sec" id="s-show" role="group" aria-labelledby="h-show"><h3 id="h-show">What to show</h3><div id="b-show"></div></section>
+   <section class="sec" id="s-colours" role="group" aria-labelledby="h-colours"><h3 id="h-colours">Colours</h3><div id="b-colours"></div></section>
+   <section class="sec" id="s-shape" role="group" aria-labelledby="h-shape"><h3 id="h-shape">Battery style</h3><div id="b-shape"></div></section>
+   <section class="sec" id="s-layout" role="group" aria-labelledby="h-layout"><h3 id="h-layout">Layout</h3><div id="b-layout"></div></section>
+   <details class="sec more" id="s-more"><summary>More settings</summary><div id="b-more"></div></details>
+  </div>
+  <div class="foot">
+   <div class="copyrow"><button class="copy" id="copy" type="button" data-copy="cmd"><span>Copy command</span></button><button class="tunebtn" id="tunebtn" type="button" aria-expanded="false" aria-controls="side">Fine-tune</button></div>
+   <p class="cnote" id="cnote" role="status"></p>
+   <details class="showcmd"><summary>Show command</summary><code id="cmd"></code></details>
+   <div class="footrow"><button class="small" type="button" data-copy="link" aria-label="Copy link to these settings">Copy link</button><button class="small" type="button" data-reset>Reset</button></div>
+  </div>
+ </aside>
+ <div class="scrim" id="scrim" aria-hidden="true"></div>
 </div>
-</main>
-
+<dialog id="install" aria-labelledby="install-title"><div class="dlg">
+ <h2 id="install-title">First time? Install juice<button class="x" type="button" id="install-close" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></h2>
+ <p>Run these four commands once in Claude Code. Needs Node 24 or newer. After that, you only paste your settings command.</p>
+ <div class="cmd"><code id="install1">/plugin marketplace add zdraveski/claude-juice</code><button type="button" data-copy="install1" aria-label="Copy the marketplace command">Copy</button></div>
+ <div class="cmd"><code id="install2">/plugin install juice@juice</code><button type="button" data-copy="install2" aria-label="Copy the install command">Copy</button></div>
+ <div class="cmd"><code id="install3">/reload-plugins</code><button type="button" data-copy="install3" aria-label="Copy the reload command">Copy</button></div>
+ <div class="cmd"><code id="install4">/juice setup</code><button type="button" data-copy="install4" aria-label="Copy the setup command">Copy</button></div>
+ <p id="dnote" role="status"></p>
+ <p>If Claude Code still doesn't know <code class="inline">/juice</code>, restart it and type <code class="inline">/juice setup</code> again. <code class="inline">/juice setup</code> saves a copy of your current status line first, so you can go back.</p>
+ <p class="tell">Or skip all this: type <code class="inline">/juice</code> in Claude Code and say what you want, for example <code class="inline">/juice hide the cost and make it a panel</code>. <code class="inline">/juice customize</code> opens this page with your current settings.</p>
+</div></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

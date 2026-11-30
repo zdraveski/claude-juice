@@ -30,5 +30,4 @@ test('every file the web customizer imports runs in a browser', () => {
   };
   visit(new URL('../web/app.js', import.meta.url));
   assert.ok(seen.size > 5, `followed ${seen.size} files`);
-  visit(new URL('../web/next.js', import.meta.url)); // the page that replaces it
 });
