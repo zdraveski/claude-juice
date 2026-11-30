@@ -47,7 +47,8 @@ const FORMS = {
   }],
 };
 export const isForm = (ctx) => Object.hasOwn(FORMS, ctx.style);
-export function form(ctx, pct, level, small, elapsed) {
+// meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1 }; the pace mark stays hidden until the climbing picture shows its whole fill.
+export function form(ctx, { used, paint, elapsed }, small) {
   const [widths, draw] = FORMS[ctx.style];
-  return draw(ctx, tone(ctx, level), Math.max(0, Math.min(100, climb(ctx, pct || 0, level))) / 100, widths[small ? 1 : 0], paced(ctx, level, elapsed));
+  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, widths[small ? 1 : 0], paced(ctx, paint, elapsed));
 }

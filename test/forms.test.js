@@ -23,12 +23,12 @@ const rgb = (hex, k) => `${k};2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i +
 
 // The forms: shapes instead of a battery, the number after them.
 const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7] };
-const fm = (style, pct, small = false, elapsed, extra) => strip(form(sk(style, 'dark', extra), pct, 'ok', small, elapsed));
+const fm = (style, pct, small = false, elapsed, extra) => strip(form(sk(style, 'dark', extra), { used: pct, paint: 'ok', elapsed }, small));
 
 test('forms: a fixed width at every level, normal and squeezed', () => {
   assert.deepEqual(Object.keys(FORM_W), FORM_IDS);
   for (const id of FORM_IDS) for (const small of [false, true]) for (const pct of [0, 1, 13, 47, 50, 88, 99, 100]) for (const e of [undefined, 0.25, 0.9])
-    assert.equal(vis(form(sk(id), pct, 'warn', small, e)), FORM_W[id][+small], `${id} ${pct}% small=${small}`);
+    assert.equal(vis(form(sk(id), { used: pct, paint: 'warn', elapsed: e }, small)), FORM_W[id][+small], `${id} ${pct}% small=${small}`);
 });
 
 test('forms: the shapes', () => {
@@ -58,10 +58,10 @@ test('forms: without colour they stay, and used differs from left by shape', () 
 });
 
 test('forms: lit in the level colour, the rest in the label grey; every form survives 256 colours', () => {
-  const ctx = sk('dots'), c = cells(form(ctx, 50, 'crit', false));
+  const ctx = sk('dots'), c = cells(form(ctx, { used: 50, paint: 'crit' }, false));
   assert.equal(c[0].fg, rgb(ctx.P.bad, 38));
   assert.equal(c.at(-1).fg, rgb(ctx.P.mute, 38));
-  for (const id of FORM_IDS) assert.ok(!/[34]8;2;/.test(to256(form(sk(id, 'light'), 45, 'warn', false, 0.5))), id);
+  for (const id of FORM_IDS) assert.ok(!/[34]8;2;/.test(to256(form(sk(id, 'light'), { used: 45, paint: 'warn', elapsed: 0.5 }, false))), id);
 });
 
 test('forms: only 100% looks full and only 0% looks empty', () => {
@@ -123,12 +123,12 @@ test('forms: an exact half cell rounds down, so a cell lights only when more tha
 test('forms: a missing percentage draws like 0 at the fixed width and never throws', () => {
   for (const id of FORM_IDS) for (const small of [false, true]) for (const pct of [undefined, NaN, null]) {
     assert.equal(fm(id, pct, small, 0.5), fm(id, 0, small, 0.5), `${id} ${pct}`);
-    assert.equal(vis(form(sk(id), pct, 'ok', small)), FORM_W[id][+small], `${id} ${pct}`);
+    assert.equal(vis(form(sk(id), { used: pct, paint: 'ok' }, small)), FORM_W[id][+small], `${id} ${pct}`);
   }
 });
 
 test('forms: an empty or full run sends no empty colour codes', () => {
-  for (const [id, p] of [['lives', 100], ['dots', 0], ['chevrons', 0], ['dots', 100]]) assert.doesNotMatch(form(sk(id), p, 'ok', false), /m\x1b\[39m/, id);
+  for (const [id, p] of [['lives', 100], ['dots', 0], ['chevrons', 0], ['dots', 100]]) assert.doesNotMatch(form(sk(id), { used: p, paint: 'ok' }, false), /m\x1b\[39m/, id);
 });
 
 test('forms: the unused part stands out from the background in every theme', () => {

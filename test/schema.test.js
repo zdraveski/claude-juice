@@ -169,10 +169,23 @@ test('applySet says when your own colour is hard to read, and takes Dark: as wel
   assert.match(applySet(DEFAULTS, ['colors=dark:#12,#1,#1,#1/light:#1']).warnings[0], /6-digit/);
 });
 
+test('marks is a setting: classic by default, saved, sent and kept by looks', () => {
+  assert.equal(DEFAULTS.marks, 'classic');
+  assert.deepEqual(CHOICES.marks, ['classic']);
+  assert.deepEqual(Object.keys(NAMES.marks), CHOICES.marks, 'one name per id');
+  const old = sanitize({ layout: 'bar' }, { allowBadges: false });
+  assert.equal(old.settings.marks, 'classic', 'a 1.6.x file has no marks');
+  assert.deepEqual(old.warnings, []);
+  assert.equal(sanitize({ marks: 'nope' }, { allowBadges: false }).settings.marks, 'classic');
+  assert.match(toCommand({ ...DEFAULTS }), / battery=glossy marks=classic refills=always$/);
+  assert.equal(applySet(DEFAULTS, ['marks=classic']).settings.marks, 'classic');
+  assert.equal(applySet(DEFAULTS, ['look=retro']).settings.marks, DEFAULTS.marks, 'a look leaves marks alone');
+});
+
 test('toCommand', () => {
   // The public page starts at Automatic: pasting a look from it keeps the person's own terminal colour.
   // Still, too: it starts at Still, and pasting must not undo the "/juice set motion=on" they chose earlier.
-  assert.equal(toCommand(DEFAULTS), '/juice set layout=bar show=model,effort,memory,session,fable,week,budget order=yours cost=auto colors=claude ends=auto battery=glossy refills=always');
+  assert.equal(toCommand(DEFAULTS), '/juice set layout=bar show=model,effort,memory,session,fable,week,budget order=yours cost=auto colors=claude ends=auto battery=glossy marks=classic refills=always');
   const mine = applySet({ ...DEFAULTS, fable: 'on', terminal: 'light', motion: 'on' }, toCommand(DEFAULTS).split(' ').slice(2)).settings;
   assert.deepEqual([mine.fable, mine.terminal, mine.motion], ['on', 'light', 'on'], 'neither their fable, terminal nor motion choice is undone');
   assert.match(toCommand(DEFAULTS, { motionChosen: true }), / motion=off$/, 'choosing Still on the page does say so');
@@ -193,7 +206,7 @@ test('toCommand round-trips through applySet, custom colours too (everything but
   const s = { ...DEFAULTS, layout: 'focus', show: ['week', 'model'], order: 'fullest', cost: 'on', colors: { dark: A, light: custom.light }, ends: 'round', battery: 'pace', terminal: 'light', refills: 'warnings', motion: 'on', fable: 'off' };
   const lower = applySet(DEFAULTS, toCommand(s).split(' ').slice(2)).settings;
   assert.deepEqual(lower, { ...sanitize(s, { allowBadges: true }).settings, fable: DEFAULTS.fable });
-  assert.equal(toCommand(s).split(' ').length, 12);
+  assert.equal(toCommand(s).split(' ').length, 13);
 });
 
 test('a share link never switches on Fable, which reads the login', () => {

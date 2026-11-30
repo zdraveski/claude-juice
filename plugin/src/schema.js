@@ -13,6 +13,7 @@ export const NAMES = {
   ends: { auto: 'Automatic', round: 'Rounded', plain: 'Plain' },
   battery: { glossy: 'Glossy', classic: 'Classic', outline: 'Outline', hot: 'Hot tip', liquid: 'Liquid edge', pace: 'Pace glow',
     pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler' },
+  marks: { classic: '! and !!' },
   refills: { always: 'Always', warnings: 'Only when needed' },
   motion: { off: 'Still', on: 'Animated' },
   terminal: { auto: 'Automatic', dark: 'Dark', light: 'Light' },
@@ -24,6 +25,8 @@ export const PRESET_IDS = Object.keys(PRESETS);
 // The forms draw a shape instead of a battery (see FORMS in render/forms.js).
 export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler'];
 export const BATTERY_IDS = ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', ...FORM_IDS];
+// How an item that needs you is marked beside its number (see render/marks.js).
+export const MARK_IDS = ['classic'];
 export const SHOW_IDS = Object.freeze(['model', 'effort', 'memory', 'session', 'fable', 'week', 'budget']);
 // Said by set, setup and the doctor alike, with the one fix the /juice skill knows.
 export const NOTHING_SHOWN = 'Your juice settings choose nothing to show, so the line stays empty. Type /juice show all the batteries to bring them back.';
@@ -31,7 +34,7 @@ export const CUSTOMIZER_URL = 'https://zdraveski.github.io/claude-juice/web/';
 
 export const DEFAULTS = Object.freeze({
   layout: 'bar', show: SHOW_IDS, order: 'yours', cost: 'auto', colors: 'claude',
-  ends: 'auto', battery: 'glossy', terminal: 'auto', truecolor: 'auto', refills: 'always', fable: 'auto', badges: [],
+  ends: 'auto', battery: 'glossy', marks: 'classic', terminal: 'auto', truecolor: 'auto', refills: 'always', fable: 'auto', badges: [],
   // Off: the line stands at its true fill and refreshes once a minute. On: it climbs, refreshing every second.
   motion: 'off',
 });
@@ -72,6 +75,7 @@ const CHECK = {
   cost: oneOf(['auto', 'on', 'off']),
   ends: oneOf(['auto', 'round', 'plain']),
   battery: oneOf(BATTERY_IDS),
+  marks: oneOf(MARK_IDS),
   terminal: oneOf(['auto', 'dark', 'light']),
   truecolor: oneOf(['auto', 'on', 'off']),
   refills: oneOf(['always', 'warnings']),
@@ -217,7 +221,7 @@ const colorWord = (c) => (typeof c === 'string' ? c
 
 // Everything the customizer has a control for. Not fable: switching it on reads the person's login (from the
 // Keychain on a Mac), which only they should decide, with /juice set, never a pasted command or a shared link.
-const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'terminal', 'refills', 'motion'];
+const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion'];
 
 // terminal=auto and motion=off go in only when the person chose them on the page: the public page starts there,
 // and pasting a look from it must not undo the "/juice set terminal=light" or "motion=on" they chose earlier.
