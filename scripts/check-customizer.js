@@ -223,6 +223,24 @@ test('a screen reader hears the live preview as words, and they follow every red
   assert.notEqual(await name(), before);
 });
 
+// Faces and shapes are drawn with signs the label would strip, which took the warning away from a screen reader.
+test('a screen reader still hears the warning when the marks are faces or shapes', async () => {
+  const { page } = await open();
+  await page.click('#popts summary');
+  const name = () => page.getAttribute('#out', 'aria-label');
+  await page.click('[data-view=state] [data-v=trouble]');
+  for (const marks of ['faces', 'shapes', 'spine']) {
+    await page.click(`[data-key=marks][data-v=${marks}]`);
+    assert.match(await name(), /!!/, `${marks}: a red battery is "!!"`);
+  }
+  await page.click('[data-view=state] [data-v=busy]');
+  await page.click('[data-key=marks][data-v=shapes]');
+  assert.match(await name(), /! Weekly/, 'an amber battery is "!"');
+  assert.doesNotMatch(await name(), /^!+ ?Opus/, "the model's own diamond is not a warning");
+  await page.click('[data-key=marks][data-v=faces]');
+  assert.doesNotMatch(await name(), /^_^|_/, 'a fine face says nothing');
+});
+
 test('each Copy button says what it copies', async () => {
   const { page } = await open();
   const names = await page.$$eval('[data-copy]', (bs) => bs.map((b) => b.getAttribute('aria-label')));

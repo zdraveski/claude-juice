@@ -10,7 +10,7 @@ How to read juice, and every way to change how it looks. New here? [Install juic
 - Green is fine, amber with ! is going fast, red with !! is nearly out.
 - To change anything, type `/juice` and say what you want. [Commands](commands.md) lists them all.
 
-[The batteries](#what-the-batteries-mean) · [Looks](#ready-made-looks) · [Layouts](#six-layouts) · [Colours](#colour-sets) · [Battery style](#battery-style) · [Change how it looks](#change-how-it-looks) · [How the numbers are worked out](#how-the-numbers-and-colours-are-worked-out) · [Motion and refresh](#motion-and-refresh) · [By system](#by-system)
+[The batteries](#what-the-batteries-mean) · [Looks](#ready-made-looks) · [Layouts](#six-layouts) · [Colours](#colour-sets) · [Battery style](#battery-style) · [Warning marks](#warning-marks) · [Change how it looks](#change-how-it-looks) · [How the numbers are worked out](#how-the-numbers-and-colours-are-worked-out) · [Motion and refresh](#motion-and-refresh) · [By system](#by-system)
 
 ## What the batteries mean
 
@@ -177,7 +177,7 @@ When a battery needs you, juice says so beside it. The default is `!` for amber 
 | Shapes | `○` before the name | `◆` | `▲` |
 | Spine | a thick edge `▊` before the name, and a thin `▎` after its words | the edges and `!` | the edges and `!!` |
 
-Pick one in the customizer, or type `/juice set marks=faces` (or classic, shapes, spine). In a narrow window a fine face and the spine's closing edge go first. An amber or red face, a shape and the spine's thick edge stay to the end, because they are the warning.
+Pick one in the customizer, or type `/juice set marks=faces` (or classic, shapes, spine). In a narrow window a fine face and the spine's closing edge go with the spacing. An amber or red face, a shape and the spine's thick edge stay to the end, because they are the warning.
 
 Shapes and Spine need a font with ○ ◆ ▲ ▊ ▎.
 

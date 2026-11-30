@@ -92,7 +92,9 @@ function preview() {
   const { text, dropped, columns: cols, term: shown, previewing, blank } = previewOf(s, view);
   $('out').innerHTML = ansiToHtml(text, NEUTRAL[shown].fg);
   // The glyph bars read as noise to a screen reader, so name the preview by its words only.
-  $('out').setAttribute('aria-label', text.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+│\s+/g, ', ').replace(/[^\p{L}\p{N}%!:.,$\-+\/~ \n]/gu, ' ').split('\n').map((l) => l.replace(/\s+/g, ' ').replace(/ ,/g, ',').trim()).join('. '));
+  // The warning marks are drawn with signs the next step would strip: say each as the ! or !! it stands for, and say nothing for a fine one.
+  // The model's own diamond goes first, so it is not read as an amber battery's.
+  $('out').setAttribute('aria-label', text.replace(/\x1b\[[0-9;]*m/g, '').replace(`◆ ${view.model}`, view.model).replace(/\(-_-;\)|◆/g, '!').replace(/\(@_@\)|▲/g, '!!').replace(/\(\^_\^\)|[○▊▎]/g, '').replace(/\s+│\s+/g, ', ').replace(/[^\p{L}\p{N}%!:.,$\-+\/~ \n]/gu, ' ').split('\n').map((l) => l.replace(/\s+/g, ' ').replace(/ ,/g, ',').trim()).join('. '));
   $('win').classList.toggle('light', shown === 'light');
   $('win').style.maxWidth = view.width === 'wide' ? '100%' : `calc(${cols}ch * 13.5 / 15 + 40px)`;
   $('cols').textContent = view.width === 'wide' ? '' : `${cols} columns`;
