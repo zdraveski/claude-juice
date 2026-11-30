@@ -51,7 +51,7 @@ To undo it, `/juice restore` puts your old status line back. Then remove juice i
 
 [Try it in your browser first, nothing to install.](https://zdraveski.github.io/claude-juice/web/)
 
-[![The live customizer: pick a look, layout and colours and watch the preview change](docs/images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
+[![The live customizer: click a look, fine-tune it, then copy one command](docs/images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
 
 ## What the colours mean
 
@@ -70,7 +70,7 @@ Session, Weekly and Memory come from Claude Code. Fable comes from one extra req
 
 ## Make it yours
 
-Pick one of 15 ready-made looks, then change the layout, colours or battery style. Each card shows its look in its own style, so the reset wording differs.
+Pick one of 15 ready-made looks, then change the layout, colours or battery style. Each look is drawn as a real status line, so the reset wording differs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/looks-grid-dark.png">
