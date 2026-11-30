@@ -558,20 +558,19 @@ test('next: loads with no errors, stays on its own origin, and both fonts load',
   assert.deepEqual(errors, []);
 });
 
-test('next: the content policy keeps default-src none and adds font-src self', async () => {
+test('next: the content policy is exactly the spec string', async () => {
   const { page } = await openNext();
-  const csp = await page.getAttribute('meta[http-equiv=Content-Security-Policy]', 'content');
-  assert.match(csp, /default-src 'none'/);
-  assert.match(csp, /font-src 'self'/);
-  assert.doesNotMatch(csp, /https?:/);
+  assert.equal(await page.getAttribute('meta[http-equiv=Content-Security-Policy]', 'content'),
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'");
 });
 
 for (const scheme of ['dark', 'light']) {
   test(`next: every text pair and graphic meets its contrast bar (${scheme} page)`, async () => {
     const { page } = await openNext(1280, undefined, { colorScheme: scheme });
-    const t = await page.evaluate(() => Object.fromEntries(['page', 'panel', 'panel2', 'ink', 'sub', 'mute', 'accent', 'accent-bg', 'border', 'live', 'cta-a', 'cta-b', 'cta-text', 'done-a', 'done-b', 'done-text']
+    const root = await page.evaluate(() => Object.fromEntries(['page', 'panel', 'panel2', 'ink', 'sub', 'mute', 'accent', 'accent-bg', 'border', 'live', 'termbg', 'cta-a', 'cta-b', 'cta-text', 'done-a', 'done-b', 'done-text']
       .map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim()])));
-    const text = [['ink', 'page'], ['ink', 'panel'], ['sub', 'panel'], ['sub', 'panel2'], ['mute', 'panel'], ['mute', 'panel2'], ['accent', 'panel'], ['accent', 'accent-bg'], ['ink', 'accent-bg'],
+    const t = { ...root, white: '#ffffff' };
+    const text = [['ink', 'page'], ['ink', 'panel'], ['sub', 'panel'], ['sub', 'panel2'], ['mute', 'panel'], ['mute', 'panel2'], ['accent', 'panel'], ['accent', 'page'], ['accent', 'accent-bg'], ['ink', 'accent-bg'],
       ['cta-text', 'cta-a'], ['cta-text', 'cta-b'], ['done-text', 'done-a'], ['done-text', 'done-b']];
     for (const [f, b] of text) assert.ok(ratio(t[f], t[b]) >= 4.5, `${scheme}: ${f} on ${b} is ${ratio(t[f], t[b]).toFixed(2)}`);
     // Graphics: the selected ring and the live dot; in light also the unselected control border.
@@ -579,31 +578,64 @@ for (const scheme of ['dark', 'light']) {
     for (const [f, b] of graphics) assert.ok(ratio(t[f], t[b]) >= 3, `${scheme}: ${f} on ${b} is ${ratio(t[f], t[b]).toFixed(2)}`);
     // And the page really wears its tokens.
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), `rgb(${[1, 3, 5].map((i) => parseInt(t.page.slice(i, i + 2), 16)).join(', ')})`);
+    // The hero's own tokens, for the dark terminal (its default) and the light one, on that terminal's colour.
+    for (const [terminal, bg] of [['dark', t.termbg], ['light', t.white]]) {
+      const h = await page.evaluate((light) => {
+        const hero = document.getElementById('hero'); hero.classList.toggle('light', light);
+        const c = getComputedStyle(hero);
+        return Object.fromEntries(['ink', 'sub', 'hint', 'hero-em', 'live'].map((k) => [k, c.getPropertyValue(`--${k}`).trim()]));
+      }, terminal === 'light');
+      for (const k of ['ink', 'sub', 'hint', 'hero-em']) assert.ok(ratio(h[k], bg) >= 4.5, `${scheme} page, ${terminal} terminal: ${k} is ${ratio(h[k], bg).toFixed(2)}`);
+      assert.ok(ratio(h.live, bg) >= 3, `${scheme} page, ${terminal} terminal: live dot is ${ratio(h.live, bg).toFixed(2)}`);
+    }
+  });
+
+  test(`next: the pink appears only where the spec lists it (${scheme} page)`, async () => {
+    const { page } = await openNext(1280, undefined, { colorScheme: scheme });
+    const found = await page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('*')) for (const pseudo of [null, '::before', '::after']) {
+        const c = getComputedStyle(el, pseudo);
+        if (/255, 79, 158/.test(c.backgroundImage) || /255, 79, 158/.test(c.boxShadow)) out.push(`${el.tagName.toLowerCase()}.${String(el.className.baseVal ?? el.className).split(' ')[0]}${pseudo || ''}`);
+      }
+      return out;
+    });
+    const allowed = (n) => ['i.', 'header.top::after', 'div.space', 'section.hero'].includes(n) || n.startsWith('button.copy');
+    assert.deepEqual(found.filter((n) => !allowed(n)), []);
+    assert.ok(found.includes('header.top::after'), 'the header line is there');
+    assert.ok(found.includes('i.'), 'the brand mark is there');
+  });
+
+  test(`next: reduced motion stills the Orbits, the stars, the nebula, the live dot and the scroll (${scheme} page)`, async () => {
+    const { page } = await openNext(1280, undefined, { reducedMotion: 'reduce', colorScheme: scheme });
+    assert.equal(await page.evaluate(() => document.querySelector('.orbits').animationsPaused()), true);
+    const names = await page.evaluate(() => {
+      const n = (sel, pseudo) => { const el = document.querySelector(sel); return el ? getComputedStyle(el, pseudo).animationName : 'none'; }; // .copy arrives with step 4
+      return [n('.space', '::before'), n('.space', '::after'), n('.space', null), n('.hero .live', null), n('.copy', '::after')];
+    });
+    assert.deepEqual(names, ['none', 'none', 'none', 'none', 'none']);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), 'auto');
+    const moving = await openNext(1280, undefined, { colorScheme: scheme });
+    assert.equal(await moving.page.evaluate(() => document.querySelector('.orbits').animationsPaused()), false);
+    assert.notEqual(await moving.page.evaluate(() => getComputedStyle(document.querySelector('.hero .live')).animationName), 'none');
   });
 }
 
-test('next: the pink gradient appears only on Copy, the brand mark and the header line', async () => {
+test('next: a click inside the dialog stays open, a click on the backdrop closes it, and a repeat copy is announced again', async () => {
   const { page } = await openNext();
-  const found = await page.evaluate(() => {
-    const out = [];
-    for (const el of document.querySelectorAll('*')) for (const pseudo of [null, '::before', '::after']) {
-      if (getComputedStyle(el, pseudo).backgroundImage.includes('rgb(255, 79, 158)')) out.push(`${el.tagName.toLowerCase()}.${String(el.className.baseVal ?? el.className).split(' ')[0]}${pseudo || ''}`);
-    }
-    return out;
-  });
-  const allowed = (n) => n === 'i.' || n === 'header.top::after' || n.startsWith('button.copy');
-  assert.deepEqual(found.filter((n) => !allowed(n)), []);
-  assert.ok(found.includes('header.top::after'), 'the header line is there');
-  assert.ok(found.includes('i.'), 'the brand mark is there');
-});
-
-test('next: reduced motion stills the Orbits, the stars and the smooth scroll', async () => {
-  const { page } = await openNext(1280, undefined, { reducedMotion: 'reduce' });
-  assert.equal(await page.evaluate(() => document.querySelector('.orbits').animationsPaused()), true);
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.space'), '::before').animationName), 'none');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), 'auto');
-  const moving = await openNext();
-  assert.equal(await moving.page.evaluate(() => document.querySelector('.orbits').animationsPaused()), false);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
+  await page.click('#inst');
+  const box = await page.locator('#install').boundingBox();
+  await page.mouse.click(box.x + 10, box.y + 10);
+  assert.equal(await page.evaluate(() => document.getElementById('install').open), true, 'a click in the padding keeps it open');
+  await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push(document.getElementById('dnote').textContent)).observe(document.getElementById('dnote'), { childList: true, characterData: true, subtree: true }); });
+  await page.click('[data-copy=install1]');
+  await page.waitForFunction(() => document.getElementById('dnote').textContent.startsWith('Copied'));
+  await page.click('[data-copy=install1]');
+  await page.waitForFunction(() => window.seen.filter((x) => x.startsWith('Copied')).length >= 2);
+  assert.ok(await page.evaluate(() => window.seen.includes('')), 'the note is cleared between the two, so it is read again');
+  await page.mouse.click(5, 5);
+  assert.equal(await page.evaluate(() => document.getElementById('install').open), false, 'a click on the backdrop closes it');
 });
 
 test('next: Install opens a dialog of four commands, each Copy puts its own command on the clipboard, Esc gives focus back', async () => {

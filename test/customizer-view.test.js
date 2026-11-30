@@ -9,7 +9,8 @@ const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: '
 test("the hero's spoken words give the used percents, the countdowns and Fable", () => {
   const words = spoken(reset().s, view);
   assert.match(words, /Session.*47%.*resets in 2h 10m/);
-  assert.match(words, /Fable/);
+  assert.match(words, /Weekly.*50%/);
+  assert.match(words, /Fable.*41%/);
   assert.doesNotMatch(words, /[─-▟●-◯]/, 'no drawing glyphs are read out');
   assert.doesNotMatch(words, /\x1b/);
 });

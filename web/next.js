@@ -36,12 +36,15 @@ const done = (b) => {
   b.dataset.label ??= b.textContent; b.textContent = 'Copied';
   clearTimeout(b.timer); b.timer = setTimeout(() => { b.textContent = b.dataset.label; b.style.minWidth = ''; }, 1600);
 };
+// The page's live region is inert behind the modal, so the dialog has its own. Cleared first so a repeat is read again.
+let noteTimer;
+const note = (t) => { $('dnote').textContent = ''; clearTimeout(noteTimer); noteTimer = setTimeout(() => { $('dnote').textContent = t; }, 60); };
 const copy = (text, b) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
-  () => { $('dnote').textContent = 'Copied. Paste it into Claude Code and press Enter.'; say('Copied'); done(b); },
-  () => { $('dnote').textContent = 'Could not copy. Select the command and copy it by hand.'; say('Could not copy'); });
+  () => { note('Copied. Paste it into Claude Code and press Enter.'); say('Copied'); done(b); },
+  () => { note('Could not copy. Select the command and copy it by hand.'); say('Could not copy'); });
 
 const dialog = $('install');
-$('inst').addEventListener('click', () => { $('dnote').textContent = ''; dialog.showModal(); });
+$('inst').addEventListener('click', () => { clearTimeout(noteTimer); $('dnote').textContent = ''; dialog.showModal(); });
 $('install-close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // the backdrop
 document.addEventListener('click', (e) => {

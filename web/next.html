@@ -94,7 +94,6 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .lede{color:var(--sub);font-size:16px;max-width:56ch;margin:0 0 4px}
 .fitnote{margin:6px 0 0;font-size:13px;color:var(--sub);min-height:1.5em}
 .fitnote b{color:var(--ink)}
-.cols{margin-left:6px;color:var(--mute)}
 
 /* Hero */
 .hero{position:relative;margin:22px 0 6px;border-radius:14px;padding:1px;background:linear-gradient(120deg,rgba(255,138,61,.75),rgba(255,79,158,.55) 45%,rgba(255,255,255,.08) 80%);box-shadow:0 24px 60px -28px rgba(255,79,158,.45)}
@@ -111,7 +110,7 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .hero.light{background:linear-gradient(120deg,rgba(255,138,61,.75),rgba(255,79,158,.55) 45%,#e2e2ea 80%)}
 .hero.light::before{background:#fff}
 .hero.light .term{--termfg:#3b3b3b}
-.hero.light{--hint:#5a5a6e;--hero-em:#b3470f;--sub:#555;--ink:#111}
+.hero.light{--hint:#5a5a6e;--hero-em:#b3470f;--sub:#555555;--ink:#111111;--live:#16a06a}
 @media (prefers-color-scheme:light){.hero:not(.light){--sub:#a0a0b4;--ink:#f4f4f8}}
 @media (max-width:900px){h1{font-size:30px;max-width:none}.lede{font-size:14px}.hero .hh .hint{display:none}.term{font-size:13px}.main{padding:20px 16px 40px}.app{grid-template-columns:minmax(0,1fr)}}
 
@@ -133,7 +132,8 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 @media (prefers-reduced-motion:reduce){.copy::after{display:none}}
 
 /* Install dialog */
-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px 22px 22px;box-shadow:0 30px 80px -20px rgba(0,0,0,.6)}
+dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;box-shadow:0 30px 80px -20px rgba(0,0,0,.6)}
+.dlg{padding:20px 22px 22px}
 dialog::backdrop{background:rgba(5,5,10,.6);backdrop-filter:blur(3px)}
 dialog h2{margin:0 0 4px;font-size:20px;display:flex;align-items:center;gap:10px}
 dialog .x{margin-left:auto;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--sub)}
@@ -175,7 +175,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
   <div class="sidebody"></div>
  </aside>
 </div>
-<dialog id="install" aria-labelledby="install-title">
+<dialog id="install" aria-labelledby="install-title"><div class="dlg">
  <h2 id="install-title">First time? Install juice<button class="x" type="button" id="install-close" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></h2>
  <p>Run these four commands once in Claude Code. Needs Node 24 or newer. After that, you only paste your settings command.</p>
  <div class="cmd"><code id="install1">/plugin marketplace add zdraveski/claude-juice</code><button type="button" data-copy="install1" aria-label="Copy the marketplace command">Copy</button></div>
@@ -185,7 +185,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  <p id="dnote" role="status"></p>
  <p>If Claude Code still doesn't know <code class="inline">/juice</code>, restart it and type <code class="inline">/juice setup</code> again. <code class="inline">/juice setup</code> saves a copy of your current status line first, so you can go back.</p>
  <p class="tell">Or skip all this: type <code class="inline">/juice</code> in Claude Code and say what you want, for example <code class="inline">/juice hide the cost and make it a panel</code>. <code class="inline">/juice customize</code> opens this page with your current settings.</p>
-</dialog>
+</div></dialog>
 <script type="module" src="next.js"></script>
 </body>
 </html>
