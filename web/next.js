@@ -1,12 +1,12 @@
-// The new customizer page. Step 2: the shell, the Install dialog and the hero. All drawing of the status line is
+// The new customizer page. Steps 2-3: the shell, the Install dialog, the hero and the look list. All drawing of the status line is
 // done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
-import { LOOKS } from '../plugin/src/schema.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
-import { reset, previewOf, termOf, WIDTHS } from './state.js';
-import { spoken, lineHtml } from './view.js';
+import { reset, previewOf, pickRow, termOf } from './state.js';
+import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 let st = reset();
+let start = st, base = 'juice', yours = false, filter = 'all'; // step 4 brings the arrival (Yours row, address)
 const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
 
 // Under reduced motion the Orbits stand still (the CSS stops the stars and the nebula).
@@ -18,14 +18,16 @@ reduce.addEventListener('change', still);
 let sayTimer;
 const say = (t) => { $('live').textContent = ''; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $('live').textContent = t; }, 60); }; // cleared first so a repeat is read again
 
+const a = () => ({ st, start, base, yours, filter, view });
+
 function draw() {
   const s = st.s;
   const { dropped, columns, term: shown, blank } = previewOf(s, view);
   $('hterm').innerHTML = lineHtml(s, view, columns - RESERVE);
   $('hterm').setAttribute('aria-label', spoken(s, view));
   $('hero').classList.toggle('light', shown === 'light');
-  $('hname').textContent = LOOKS.find((l) => l.id === 'juice').name;
-  $('hchg').textContent = '';
+  $('hname').textContent = nameOf(base);
+  $('hchg').textContent = changedOf(a()) ? 'changed' : '';
   $('fitnote').innerHTML = (blank ? 'Nothing is switched on, so the status line would be <b>empty</b>. ' : '')
     + (dropped.length ? `Too narrow for everything, so it drops or shrinks <b>${dropped.join(', ')}</b>.` : view.width === 'wide' ? '' : 'Everything fits at this width.');
 }
@@ -52,4 +54,53 @@ document.addEventListener('click', (e) => {
   if (b) copy($(b.dataset.copy).textContent, b);
 });
 
-draw();
+// ---------- the look list ----------
+// Focus stays on the control you used: a redraw replaces the buttons, so the same data key gets focus back.
+const KEYS = ['look', 'chip', 'term', 'state'];
+const keyOf = (el) => { const k = KEYS.find((x) => el?.dataset && x in el.dataset); return k && `[data-${k}="${el.dataset[k]}"]`; };
+const keeping = (fn) => { const k = keyOf(document.activeElement); fn(); if (k) document.querySelector(k)?.focus({ preventScroll: true }); };
+
+const drawBar = () => { $('chips').innerHTML = chipBar(filter); $('pv').innerHTML = previewToggles(view); };
+const drawRows = () => { $('looks').innerHTML = lookRows(a()); };
+const drawStrip = () => { $('chosen').innerHTML = pickStrip(a()); $('chosen').classList.toggle('light', termOf(st.s, view) === 'light'); };
+
+// The pick strip shows only while both the hero and the chosen row are out of view (the top 200px is the pinned bar).
+const seen = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.bottom > 200 && r.top < innerHeight; };
+const watch = () => { $('chosen').hidden = seen($('hero')) || seen(document.querySelector('.look[aria-checked=true]')); };
+let queued = false;
+const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); }); } };
+addEventListener('scroll', later, { passive: true });
+addEventListener('resize', later);
+
+// Choosing redraws the old and new chosen rows, the hero and the strip.
+function pick(id, { focus = false } = {}) {
+  const old = base;
+  st = pickRow(st, start, id); base = id;
+  keeping(() => {
+    for (const r of new Set([old, id])) document.querySelector(`.look[data-look="${r}"]`)?.replaceWith(Object.assign(document.createElement('template'), { innerHTML: lookRow(a(), r) }).content.firstElementChild);
+  });
+  if (focus) document.querySelector(`.look[data-look="${id}"]`)?.focus();
+  draw(); drawStrip(); watch();
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if ('jump' in d) { document.querySelector('.look[aria-checked=true]')?.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
+  if (d.look) { if (d.look !== base) pick(d.look); return; }
+  if (!(d.chip || d.term || d.state)) return;
+  if (d.chip) filter = d.chip; else if (d.term) view.term = d.term; else view.state = d.state;
+  keeping(() => { drawBar(); drawRows(); });
+  draw(); drawStrip(); watch();
+});
+
+// The look list is one radio group: arrows move and choose, Home and End jump.
+$('looks').addEventListener('keydown', (e) => {
+  const all = [...$('looks').querySelectorAll('.look')], i = all.indexOf(document.activeElement);
+  const n = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+  if (i < 0 || n === undefined) return;
+  e.preventDefault();
+  pick(all[(n + all.length) % all.length].dataset.look, { focus: true });
+});
+
+drawBar(); drawRows(); draw(); drawStrip(); watch();

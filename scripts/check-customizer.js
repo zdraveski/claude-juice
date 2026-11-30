@@ -672,3 +672,138 @@ test('next: the keyboard reaches the hero and sees its focus ring; its name is t
   assert.match(name, /Session.*47%.*resets in 2h 10m/);
   assert.doesNotMatch(name, /[─-▟]/);
 });
+
+// ---- the rebuilt page, step 3: the look list ----
+const checked = (page) => page.evaluate(() => document.querySelector('.look[aria-checked=true]')?.dataset.look);
+const focused = (page) => page.evaluate(() => document.activeElement.dataset.look);
+
+test('next: the looks are one radio group with one Tab stop; arrows, Home and End choose and keep focus', async () => {
+  const { page, errors } = await openNext();
+  assert.equal(await page.locator('[role=radiogroup][aria-label=Looks]').count(), 1);
+  assert.equal(await page.locator('.look[role=radio]').count(), 15);
+  assert.equal(await page.locator('.look[tabindex="0"]').count(), 1);
+  assert.equal(await checked(page), 'juice');
+  await page.focus('[data-look=juice]');
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual([await checked(page), await focused(page)], ['basics', 'basics'], 'ArrowDown chooses the next row and focus follows the redraw');
+  await page.keyboard.press('End');
+  const last = await page.$$eval('.look', (rs) => rs.at(-1).dataset.look);
+  assert.deepEqual([await checked(page), await focused(page)], [last, last]);
+  await page.keyboard.press('Home');
+  assert.deepEqual([await checked(page), await focused(page)], ['juice', 'juice']);
+  assert.equal(await page.locator('.look[tabindex="0"]').count(), 1, 'still one Tab stop');
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(page), undefined, 'Tab leaves the group');
+  assert.deepEqual(errors, []);
+});
+
+test('next: a chip filters the rows and All brings back 15; a chosen row that is filtered out stays chosen and the pick strip shows it', async () => {
+  const { page } = await openNext();
+  await page.click('[data-chip=detail]');
+  assert.deepEqual((await page.$$eval('.look', (rs) => rs.map((r) => r.dataset.look))).sort(), ['costwatch', 'everything']);
+  assert.equal(await page.getAttribute('[data-chip=detail]', 'aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.chip), 'detail', 'focus stays on the chip after the redraw');
+  await page.click('[data-chip=all]');
+  assert.equal(await page.locator('.look').count(), 15);
+  await page.click('[data-look=sand]');
+  await page.click('[data-chip=detail]');
+  assert.equal(await page.locator('.look[aria-checked=true]').count(), 0, 'Sand is not listed');
+  assert.equal(await page.locator('.look[tabindex="0"]').count(), 1, 'the group still has a Tab stop');
+  await page.setViewportSize({ width: 1280, height: 250 }); // short enough that the two rows scroll
+  await page.evaluate(() => scrollTo(0, 600));
+  await page.waitForFunction(() => !document.getElementById('chosen').hidden);
+  assert.match(await page.textContent('#chosen'), /Your pick\s*Sand/);
+  assert.match(await page.textContent('#hname'), /Sand/, 'the hero still shows Sand');
+});
+
+test('next: a row line scrolls sideways at 1100 and fades at the edge (Road trip: Everything is a panel and fits)', async () => {
+  const { page } = await openNext(1100);
+  const r = await page.$eval('[data-look=roadtrip] .term', (t) => ({ sw: t.scrollWidth, cw: t.clientWidth, ox: getComputedStyle(t).overflowX, mask: getComputedStyle(t).maskImage || getComputedStyle(t).webkitMaskImage }));
+  assert.ok(r.sw > r.cw, `scrollWidth ${r.sw} is wider than ${r.cw}`);
+  assert.equal(r.ox, 'auto');
+  assert.match(r.mask, /linear-gradient/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page itself does not scroll sideways');
+});
+
+test('next: a row shows what clicking it gives (Sand, Road trip, Everything)', async () => {
+  const { page } = await openNext();
+  for (const id of ['sand', 'roadtrip', 'everything']) {
+    const before = (await page.textContent(`[data-look=${id}] .term`)).trim();
+    await page.click(`[data-look=${id}]`);
+    assert.equal(await checked(page), id);
+    assert.equal((await page.textContent('#hterm')).trim(), before, id);
+    assert.equal((await page.textContent(`[data-look=${id}] .term`)).trim(), before, `${id} row is unchanged by choosing it`);
+  }
+  assert.equal(await page.textContent('#hname'), 'Everything');
+});
+
+test('next: the pick strip hides while the hero or the chosen row is in view and shows once both are scrolled away', async () => {
+  const { page } = await openNext(1280);
+  assert.equal(await page.evaluate(() => document.getElementById('chosen').hidden), true, 'at the top');
+  assert.equal(await page.getAttribute('#chosen', 'aria-hidden'), 'true');
+  await page.click('[data-look=costwatch]');
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.getElementById('chosen').hidden), true, 'the chosen row is in view');
+  await page.evaluate(() => scrollTo(0, 700));
+  await page.waitForFunction(() => !document.getElementById('chosen').hidden);
+  assert.match(await page.textContent('#chosen'), /Your pick\s*Cost watch/i);
+  await page.click('[data-jump]');
+  await page.waitForFunction(() => document.getElementById('chosen').hidden);
+});
+
+test('next: hovering a row changes nothing', async () => {
+  const { page } = await openNext();
+  const snap = () => page.evaluate(() => [document.getElementById('hterm').innerHTML, document.getElementById('hname').textContent, document.querySelector('.look[aria-checked=true]').dataset.look]);
+  const before = await snap();
+  await page.hover('[data-look=sand]');
+  await page.hover('[data-look=roadtrip]');
+  assert.deepEqual(await snap(), before);
+  assert.equal(await page.locator('.look[aria-checked=true]').count(), 1);
+});
+
+test('next: a row is named by the look and described by its note, and its line is hidden', async () => {
+  const { page } = await openNext();
+  assert.equal(await page.getByRole('radio', { name: 'Sand', exact: true }).count(), 1);
+  const note = await page.$eval('[data-look=sand]', (r) => document.getElementById(r.getAttribute('aria-describedby')).textContent);
+  assert.ok(note.length > 10);
+  assert.equal(await page.locator('[data-look=sand] .term').getAttribute('aria-hidden'), 'true');
+  assert.equal(await page.getByRole('radio', { name: /Session|47%/ }).count(), 0, 'the drawn line is not read out');
+});
+
+test('next: Light terminal redraws every row and the hero on the light terminal colour; the hero words stay legible on both', async () => {
+  const { page } = await openNext();
+  for (const [term, bg] of [['dark', '#0e0e15'], ['light', '#ffffff']]) {
+    await page.click(`[data-term=${term}]`);
+    assert.equal(await page.getAttribute(`[data-term=${term}]`, 'aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.term), term, 'focus stays on the toggle');
+    const rows = await page.$$eval('.look .term', (ts) => ts.map((t) => getComputedStyle(t).backgroundColor));
+    assert.equal(rows.length, 15);
+    assert.deepEqual([...new Set(rows)], [term === 'light' ? 'rgb(255, 255, 255)' : 'rgb(14, 14, 21)']);
+    assert.equal(await page.evaluate(() => document.getElementById('hero').classList.contains('light')), term === 'light');
+    const words = await page.evaluate(() => ['.hh span:nth-child(2)', '.hh b', '.hh .hint'].map((q) => getComputedStyle(document.querySelector(`#hero ${q}`)).color));
+    for (const c of words) {
+      const hex = '#' + c.match(/\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+      assert.ok(ratio(hex, bg) >= 4.5, `${term} terminal: ${hex} on ${bg} is ${ratio(hex, bg).toFixed(2)}`);
+    }
+  }
+  await page.click('[data-term=dark]');
+  await page.click('[data-state=quiet]');
+  assert.equal(await page.getAttribute('[data-state=quiet]', 'aria-pressed'), 'true');
+  assert.match(await page.textContent('#hterm'), /Session.*\d+%/);
+});
+
+test('next: at 901, 1100 and 1300 wide the pinned bar is at most 98 px tall', async () => {
+  for (const w of [901, 1100, 1300]) {
+    const { page } = await openNext(w);
+    const h = await page.$eval('#bar', (b) => b.getBoundingClientRect().height);
+    assert.ok(h <= 98, `${w}: the bar is ${h}px`);
+  }
+});
+
+test('next: no sideways page scroll at 320, 360 and 390', async () => {
+  for (const w of [320, 360, 390]) {
+    const { page } = await openNext(w);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, String(w));
+  }
+});

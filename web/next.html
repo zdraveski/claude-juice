@@ -114,6 +114,51 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 @media (prefers-color-scheme:light){.hero:not(.light){--sub:#a0a0b4;--ink:#f4f4f8}}
 @media (max-width:900px){h1{font-size:30px;max-width:none}.lede{font-size:14px}.hero .hh .hint{display:none}.term{font-size:13px}.main{padding:20px 16px 40px}.app{grid-template-columns:minmax(0,1fr)}}
 
+/* The pinned bar: chips, Preview toggles, Your pick */
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:22px 0 14px;position:sticky;top:56px;z-index:3;padding:10px 0 14px;background:color-mix(in srgb,var(--page) 80%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{flex:none;white-space:nowrap;border:1px solid var(--border);background:var(--panel);border-radius:99px;padding:5px 11px;font-size:13.5px;color:var(--sub)}
+.chip:hover{color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);color:var(--ink);font-weight:600}
+.chip[aria-pressed=true]::before{content:"\2713\00a0";color:var(--accent)}
+.pv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+.plabel{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
+.seg button{background:transparent;border:0;border-radius:6px;padding:4px 9px;font-size:12.5px;white-space:nowrap;color:var(--sub)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+.chosen{flex-basis:100%;min-width:0;background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:8px 12px 10px;box-shadow:0 10px 24px -12px rgba(0,0,0,.6)}
+.chosen[hidden]{display:none}
+.chosen .h{display:flex;gap:10px;align-items:baseline;font-size:13px;color:var(--sub);margin-bottom:6px}
+.chosen .h b{color:var(--ink);font-size:15px}
+.chosen .h em{font-style:normal;color:var(--accent);font-weight:600}
+.chosen .h button{margin-left:auto;background:none;border:0;color:var(--accent);font-size:13px;padding:2px 4px}
+@media (max-width:1300px) and (min-width:901px){.chips{flex:1 1 0;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.plabel{display:none}}
+
+/* The look rows: one radio group */
+.looks{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.look{display:block;width:100%;min-width:0;overflow:hidden;text-align:left;scroll-margin-top:200px;background:linear-gradient(180deg,rgba(255,255,255,.025),transparent 40%),var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 14px 14px;transition:border-color .15s,transform .2s cubic-bezier(.16,1,.3,1),box-shadow .2s}
+.look:hover{border-color:var(--accent);transform:translateY(-1px)}
+.look[aria-checked=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:linear-gradient(180deg,var(--accent-bg),transparent 50%),var(--panel)}
+@media (prefers-reduced-motion:reduce){.look:hover{transform:none}}
+.look .h{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.look .h b{font-size:16px;white-space:nowrap}
+.look .h .note{color:var(--sub);font-size:14px}
+.look .h .tags{display:flex;gap:4px;margin-left:auto}
+.look .h .tags i{font-style:normal;font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:99px;padding:1px 8px;white-space:nowrap}
+.look .h em{font-style:normal;font-size:12px;color:var(--accent);font-weight:600;white-space:nowrap}
+.look .h .tags+em{margin-left:10px}
+.look .h .note+em{margin-left:auto}
+.look.yours{border-style:dashed}
+.look .term,.chosen .term{display:block;border-radius:8px;padding:10px 40px 10px 14px;font-size:13.5px;line-height:1.28;background:var(--termbg);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04);
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.look.light .term,.chosen.light .term{background:#fff;color:#3b3b3b;box-shadow:inset 0 0 0 1px #e2e2ea}
+@media (max-width:900px){.look .h{flex-wrap:wrap;row-gap:2px}.look .h .tags{display:none}.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.seg button,.chip{min-height:40px}.look .h .note+em{margin-left:0}.look{scroll-margin-top:150px}
+  /* On a phone only the Your pick strip stays pinned: the chips and toggles scroll with the page. */
+  .bar{display:contents}.chips{margin:20px 0 10px}.pv{margin:0 0 12px}
+  .chosen{position:sticky;top:56px;z-index:3;margin:0 0 12px}}
+@media (forced-colors:active){.look,.chip,.seg button{forced-color-adjust:auto}.look .term,.chosen .term{forced-color-adjust:none}}
+
 /* Fine-tune frame (the controls arrive in later steps) */
 .side{background:color-mix(in srgb,var(--panel) 90%,transparent);backdrop-filter:blur(16px);border-left:1px solid var(--line);position:sticky;top:56px;height:calc(100vh - 56px);display:flex;flex-direction:column}
 .sidehead{padding:22px 22px 14px;border-bottom:1px solid var(--line);background:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1.4px) 0 0/14px 14px,linear-gradient(180deg,var(--accent-bg),transparent)}
@@ -169,6 +214,12 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
   <p class="lede">Each row below is a real juice status line. Click one, adjust it on the right if you like, then copy one command into Claude Code.</p>
   <section class="hero" id="hero" aria-label="Your status line"><div class="hh"><span class="live" aria-hidden="true"></span><span>Your status line</span><b id="hname"></b><em id="hchg"></em><span class="hint">What Claude Code will show</span></div><div class="term" id="hterm" tabindex="0" role="group"></div></section>
   <p class="fitnote" id="fitnote"></p>
+  <div class="bar" id="bar">
+   <div class="chips" id="chips" role="group" aria-label="Filter looks"></div>
+   <span class="pv" id="pv"></span>
+   <div class="chosen" id="chosen" aria-hidden="true" hidden></div>
+  </div>
+  <div class="looks" id="looks" role="radiogroup" aria-label="Looks"></div>
  </main>
  <aside class="side" id="side" tabindex="-1" aria-label="Fine-tune">
   <div class="sidehead"><h2>Fine-tune <small>optional</small></h2></div>
