@@ -21,7 +21,7 @@ export const NAMES = {
 export const ORDER_IDS = ['yours', 'urgent', 'fullest'];
 export const PRESET_IDS = Object.keys(PRESETS);
 // How the bar and focus batteries are drawn; classic is the flat look juice started with.
-// The forms draw a shape instead of a battery (see FORMS in render/pieces.js).
+// The forms draw a shape instead of a battery (see FORMS in render/forms.js).
 export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler'];
 export const BATTERY_IDS = ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', ...FORM_IDS];
 export const SHOW_IDS = Object.freeze(['model', 'effort', 'memory', 'session', 'fable', 'week', 'budget']);

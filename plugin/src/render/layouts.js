@@ -2,7 +2,8 @@ import { fg, bg, bold, inkOn, readable } from './ansi.js';
 import { assess, memLevel } from './limits.js';
 import { limitNote, memoryNote, saysOut, LABELS, EFFORT } from './words.js';
 import { tone } from './palette.js';
-import { ramp, chip, battery, batteryPct, batterySeg, batteryLow, form, isForm, climb } from './pieces.js';
+import { ramp, chip, battery, batteryPct, batterySeg, batteryLow, climb } from './pieces.js';
+import { form, isForm } from './forms.js';
 
 // The batteries that are plan limits (every battery in LABELS but Memory), in the order they are made.
 const LIMIT_IDS = Object.keys(LABELS).filter((id) => id !== 'memory');

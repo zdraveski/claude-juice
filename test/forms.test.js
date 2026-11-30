@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { strip } from './helpers.js';
+import { vis, contrast, to256 } from '../plugin/src/render/ansi.js';
+import { DEFAULTS, FORM_IDS } from '../plugin/src/schema.js';
+import { NEUTRAL, makeCtx } from '../plugin/src/render/palette.js';
+import { form } from '../plugin/src/render/forms.js';
+import { SAMPLES } from '../plugin/src/samples.js';
+
+const sk = (style, theme = 'dark', extra = {}) => makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: style }, { theme, ends: 'plain', ...extra });
+// Visible characters with the foreground/background in effect at each one.
+function cells(s) {
+  const out = []; let fgc = null, bgc = null;
+  for (const m of s.matchAll(/\[([\d;]*)m|([^])/gu)) {
+    if (m[2] !== undefined) { out.push({ ch: m[2], fg: fgc, bg: bgc }); continue; }
+    const c = m[1];
+    if (c === '39') fgc = null; else if (c === '49') bgc = null;
+    else if (c.startsWith('38;2;')) fgc = c; else if (c.startsWith('48;2;')) bgc = c;
+  }
+  return out;
+}
+const rgb = (hex, k) => `${k};2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(';')}`;
+
+// The forms: shapes instead of a battery, the number after them.
+const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7] };
+const fm = (style, pct, small = false, elapsed, extra) => strip(form(sk(style, 'dark', extra), pct, 'ok', small, elapsed));
+
+test('forms: a fixed width at every level, normal and squeezed', () => {
+  assert.deepEqual(Object.keys(FORM_W), FORM_IDS);
+  for (const id of FORM_IDS) for (const small of [false, true]) for (const pct of [0, 1, 13, 47, 50, 88, 99, 100]) for (const e of [undefined, 0.25, 0.9])
+    assert.equal(vis(form(sk(id), pct, 'warn', small, e)), FORM_W[id][+small], `${id} ${pct}% small=${small}`);
+});
+
+test('forms: the shapes', () => {
+  assert.deepEqual([0, 13, 50, 70, 100].map((p) => fm('pie', p)), ['○', '◔', '◑', '◕', '●']);
+  assert.equal(fm('sand', 50), '⣿⣿⣤⠂⠂');
+  assert.equal(fm('sand', 100), '⣿⣿⣿⣿⣿');
+  assert.equal(fm('slider', 0), '●───────');
+  assert.equal(fm('slider', 50), '━━━●────');
+  assert.equal(fm('slider', 100), '━━━━━━━●');
+  assert.equal(fm('race', 47, false, 0.25), '··│·●····');
+  assert.equal(fm('race', 47), '····●····', 'no window: no pace line');
+  assert.equal(fm('race', 25, false, 0.25), '··●······', 'on pace: you cover the line');
+  assert.deepEqual([0, 50, 99, 100].map((p) => fm('lives', p)), ['♥♥♥♥♥', '♥♥♡♡♡', '♥♡♡♡♡', '♡♡♡♡♡']);
+  assert.equal(fm('dots', 50), '••••····');
+  assert.equal(fm('chevrons', 50), '▸▸▸▹▹▹');
+  assert.equal(fm('ruler', 50, false, 0.25), '┣━╋━━────┫');
+  assert.equal(fm('ruler', 25, false, 0.5), '┣━━─┿────┫');
+  assert.equal(fm('ruler', 50), '┣━━━━────┫');
+});
+
+test('forms: without colour they stay, and used differs from left by shape', () => {
+  assert.equal(sk('slider', 'dark', { colorDepth: 'none' }).style, 'slider');
+  for (const id of FORM_IDS) {
+    const none = { colorDepth: 'none' };
+    assert.notEqual(fm(id, 30, false, undefined, none), fm(id, 70, false, undefined, none), id);
+  }
+});
+
+test('forms: lit in the level colour, the rest in the label grey; every form survives 256 colours', () => {
+  const ctx = sk('dots'), c = cells(form(ctx, 50, 'crit', false));
+  assert.equal(c[0].fg, rgb(ctx.P.bad, 38));
+  assert.equal(c.at(-1).fg, rgb(ctx.P.mute, 38));
+  for (const id of FORM_IDS) assert.ok(!/[34]8;2;/.test(to256(form(sk(id, 'light'), 45, 'warn', false, 0.5))), id);
+});
+
+test('forms: only 100% looks full and only 0% looks empty', () => {
+  for (const id of FORM_IDS) for (const small of [false, true]) for (const e of [undefined, 0.5, 0.9, 0.97]) {
+    assert.notEqual(fm(id, 99, small, e), fm(id, 100, small, e), `${id} 99 vs 100 small=${small} e=${e}`);
+    assert.notEqual(fm(id, 1, small, e), fm(id, 0, small, e), `${id} 1 vs 0 small=${small} e=${e}`);
+  }
+  assert.equal(fm('pie', 88), '◕');
+  assert.equal(fm('pie', 1), '◔');
+  assert.equal(fm('sand', 1), '⣀⠂⠂⠂⠂');
+  assert.equal(fm('sand', 1, true), '⣀⠂⠂');
+  assert.equal(fm('sand', 0), '⠂⠂⠂⠂⠂', 'an empty gauge still shows');
+  // Without colour an empty cell must look lighter than the least use: one dot against two.
+  const dots = (s) => [...s].reduce((n, ch) => n + (ch.codePointAt(0) - 0x2800).toString(2).replace(/0/g, '').length, 0);
+  const mono = (p, small) => fm('sand', p, small, undefined, { colorDepth: 'none' });
+  for (const small of [false, true]) assert.ok(dots(mono(1, small)) - dots(mono(0, small)) >= 1 && mono(1, small)[0] === '⣀', `small=${small}`);
+});
+
+test('ruler and race: on pace, a little ahead and a little behind always look different', () => {
+  for (const small of [false, true]) for (let p = 2; p <= 98; p++) {
+    const e = p / 100, r = (u) => fm('ruler', u, small, e).slice(1, -1), q = (u) => fm('race', u, small, e);
+    const on = r(p), ahead = r(p + 2), behind = r(p - 2);
+    assert.ok(on.includes('╋') && !on.slice(on.indexOf('╋')).includes('━'), `on ${p}% small=${small}: ${on}`);
+    // Below about 18% (30% squeezed) one cell is lit: no room inside the fill for an ahead tick.
+    if (p + 2 > (small ? 30 : 18)) assert.ok(ahead.slice(ahead.indexOf('╋')).includes('━'), `ahead ${p}% small=${small}: ${ahead}`);
+    assert.ok(behind.includes('┿') && !behind.slice(behind.indexOf('┿')).includes('━'), `behind ${p}% small=${small}: ${behind}`);
+    assert.ok(!q(p).includes('│'), `race on ${p}%: ${q(p)}`);
+    assert.ok(q(p + 2).indexOf('│') < q(p + 2).indexOf('●'), `race ahead ${p}%: ${q(p + 2)}`);
+    assert.ok(q(p - 2).indexOf('│') > q(p - 2).indexOf('●'), `race behind ${p}%: ${q(p - 2)}`);
+  }
+});
+
+test('ruler and race: within a point of even use is on pace, more is ahead or behind, every time', () => {
+  for (const small of [false, true]) for (let p = 2; p <= 98; p++) for (const d of [-1.5, -1, -0.5, 0, 0.5, 1, 1.5]) {
+    const e = (p + d) / 100, r = fm('ruler', p, small, e).slice(1, -1), q = fm('race', p, small, e), at = `${p}% e=${e} small=${small}`;
+    const t = r.search(/[╋┿]/), lit = r.split('━').length - 1 + (r[t] === '╋'), on = Math.abs(p - Math.round(p + d)) <= 1;
+    if (on) {
+      assert.equal(t, lit - 1 < 0 ? 0 : lit - 1, `ruler on pace ${at}: ${r}`);
+      assert.ok(!q.includes('│'), `race on pace ${at}: ${q}`);
+    }
+  }
+  // 11 with 12 gone and 12 with 13 gone are both a point behind: same look, no flicker.
+  assert.equal(fm('ruler', 11, false, 0.12), fm('ruler', 11, false, 0.11));
+  assert.equal(fm('ruler', 12, false, 0.13), fm('ruler', 12, false, 0.12));
+  // A half point rounds up even where floating point says 14.4999…: 16% with 14.5% gone is a point ahead, on pace.
+  assert.ok(!fm('race', 16, false, 0.145).includes('│'));
+  // Nothing used just after a reset is on pace: no tick, as ┿ would say behind.
+  for (const small of [false, true]) for (const e of [0.001, 0.01, 0.013]) assert.doesNotMatch(fm('ruler', 0, small, e), /[╋┿]/, `e=${e} small=${small}`);
+  assert.match(fm('ruler', 0, false, 0.05), /┿/, 'behind still shows at 0% once even use is past a point');
+  assert.match(fm('ruler', 0, true, 0.2), /┿/, 'behind still shows at 0% once even use is past a point, squeezed too');
+});
+test('forms: an exact half cell rounds down, so a cell lights only when more than half is used', () => {
+  assert.equal(fm('dots', 50, true), '••···');
+  assert.equal(fm('lives', 50, true), '♥♡♡');
+  assert.equal(fm('chevrons', 50, true), '▸▸▹▹');
+  assert.equal(fm('dots', 51, true), '•••··');
+  assert.equal(fm('dots', 1, true), '•····', 'but any use still lights one');
+});
+test('forms: a missing percentage draws like 0 at the fixed width and never throws', () => {
+  for (const id of FORM_IDS) for (const small of [false, true]) for (const pct of [undefined, NaN, null]) {
+    assert.equal(fm(id, pct, small, 0.5), fm(id, 0, small, 0.5), `${id} ${pct}`);
+    assert.equal(vis(form(sk(id), pct, 'ok', small)), FORM_W[id][+small], `${id} ${pct}`);
+  }
+});
+
+test('forms: an empty or full run sends no empty colour codes', () => {
+  for (const [id, p] of [['lives', 100], ['dots', 0], ['chevrons', 0], ['dots', 100]]) assert.doesNotMatch(form(sk(id), p, 'ok', false), /m\x1b\[39m/, id);
+});
+
+test('forms: the unused part stands out from the background in every theme', () => {
+  for (const theme of ['dark', 'light']) assert.ok(contrast(sk('dots', theme).P.mute, NEUTRAL[theme].bg) >= 3, theme);
+});
