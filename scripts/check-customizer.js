@@ -1015,7 +1015,9 @@ test('on a phone the open sheet keeps only Copy pinned, so the controls have roo
   assert.ok(r.foot <= 100, `the pinned foot is ${r.foot} px`);
   assert.equal(r.tail, true, 'the note, Show command, Copy link and Reset are at the end of the scroll area');
   await page.setViewportSize({ width: 1280, height: 900 });
-  assert.equal(await page.evaluate(() => document.querySelector('.foot').contains(document.getElementById('cnote'))), true, 'back in the foot on a wide screen');
+  // The move back runs on the media query's change event, which can land after setViewportSize returns.
+  await page.waitForFunction(() => document.querySelector('.foot').contains(document.getElementById('cnote')), null, { timeout: 3000 })
+    .catch(() => assert.fail('back in the foot on a wide screen'));
 });
 
 test('after filtering, choosing a row leaves exactly one Tab stop', async () => {
