@@ -268,3 +268,11 @@ test('Fire edge: a solid fill, and when amber or red its last cells burn down to
     }
   }
 });
+
+test('Clock dots: on pace or behind is never ahead of the clock, at any use', () => {
+  for (const windowSec of [18000, 604800]) for (let used = 1; used <= 99; used++) for (const gap of [0, 3]) {
+    if (used + gap > 100) continue;
+    const meter = { used, paint: 'ok', elapsed: (used + gap) / 100, windowSec };
+    assert.ok(!inks('clock', meter).some((k) => k === 'watch' || k === 'bad'), `${used}% used, ${used + gap}% gone, window ${windowSec}: ${text(draw('clock', meter))}`);
+  }
+});

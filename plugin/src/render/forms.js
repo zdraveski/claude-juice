@@ -65,9 +65,11 @@ const FORMS = {
   // A dot per slot; a half dot when the fill ends mid-slot. Dots used ahead of the clock turn amber, then red.
   clock: [slots, (ctx, c, u, w, e, m) => {
     const h = at(u, 2 * w), k = Math.ceil(h / 2), P = ctx.P, clock = e !== undefined && e !== null;
-    return cellKinds(k, clock ? at(e, w) : k, w).map((kind, i) => {
-      if (kind !== 'used' && kind !== 'ahead') return fg(P.mute, CLOCK[2]);
-      const ink = kind === 'ahead' ? (u >= 1 || i >= w - 2 ? P.bad : P.watch) : clock || m.paint !== 'crit' ? P.text : P.bad;
+    // "Now" counts in half slots, like the fill: a dot is ahead only when the fill reaches past the clock.
+    const gh = clock ? at(e, 2 * w) : h;
+    return cellKinds(k, k, w).map((kind, i) => {
+      if (kind !== 'used') return fg(P.mute, CLOCK[2]);
+      const ink = Math.min(h, 2 * i + 2) > gh ? (u >= 1 || i >= w - 2 ? P.bad : P.watch) : clock || m.paint !== 'crit' ? P.text : P.bad;
       return fg(ink, i === h >> 1 ? CLOCK[1] : CLOCK[0]);
     }).join('');
   }],
