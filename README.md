@@ -70,7 +70,7 @@ Session, Weekly and Memory come from Claude Code. Fable comes from one extra req
 
 ## Make it yours
 
-Pick one of 15 ready-made looks, then change the layout, colours or battery style. Each look is drawn as a real status line, so the reset wording differs.
+Pick one of 15 ready-made looks, then change the layout, colours or battery style. Each card is drawn only 53 columns wide, so a look that needs more room shortens its reset wording to fit.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/looks-grid-dark.png">

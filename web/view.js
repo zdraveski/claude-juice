@@ -7,7 +7,7 @@ import { LABELS } from '../plugin/src/render/words.js';
 import { LOOKS, STYLE_LAYOUTS, FORM_IDS, NAMES, CHOICES, DEFAULTS, hidesStyle, readability } from '../plugin/src/schema.js';
 import { previewOf, termOf, terminalOf, sampleOf, rowOf, differs, offered, CHIPS } from './state.js';
 
-// The status line as a screen reader should hear it (moved from app.js; that copy stays until step 9).
+// The status line as a screen reader should hear it.
 // The glyph bars read as noise, so only the words stay. The warning marks are drawn with signs the last step would
 // strip: each is said as the ! or !! it stands for, and a fine one says nothing. The model's own diamond goes first,
 // so it is not read as an amber battery's.
@@ -82,7 +82,7 @@ export const tuneMenu = (current, moreOpen) => {
 };
 
 // ---------- What to show and Colours (step 6) ----------
-// Battery names as the panel layout spells them, so the page and the line never disagree (moved from app.js, which keeps its copy until step 9).
+// Battery names as the panel layout spells them, so the page and the line never disagree.
 const SHOW = {
   model: ['Model', 'Which Claude you are using'],
   effort: ['Effort', 'How hard Claude is thinking, from low to max'],

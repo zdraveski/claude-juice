@@ -1,4 +1,4 @@
-// The new customizer page. Steps 2-8: the shell, the Install dialog, the hero, the look list, Fine-tune and the phone sheet. All drawing of the status line is
+// The customizer page: the shell, the Install dialog, the hero, the look list, Fine-tune and the phone sheet. All drawing of the status line is
 // done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
@@ -14,8 +14,7 @@ const read = (store, key) => { try { return window[store].getItem(key); } catch 
 const put = (store, key, text) => { try { window[store].setItem(key, text); } catch { /* blocked: the page works without it */ } };
 const here = () => arrive({ hash: location.hash, savedText: read('localStorage', SAVED), tabText: read('sessionStorage', TAB) });
 
-let { st, start, base, yours, damaged } = here();
-let mine = yours ? start : null; // what came in, kept for the Yours row even after Reset
+let { st, start, mine, base, yours, damaged } = here(); // mine: what came in, kept for the Yours row even after Reset
 let filter = 'all';
 const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
 
@@ -39,7 +38,7 @@ function write() {
   try { history.replaceState(null, '', `#c=${encodeLink(st.s)}`); } catch { /* the address stays as it was */ }
   lastWrote = location.hash;
   put('localStorage', SAVED, JSON.stringify(st.s));
-  put('sessionStorage', TAB, tabRecord({ prev: read('sessionStorage', TAB), wrote: location.hash, start, st, yours, base }));
+  put('sessionStorage', TAB, tabRecord({ prev: read('sessionStorage', TAB), wrote: location.hash, start, mine, st, yours, base }));
 }
 function save() {
   if (pending) return; // the write already waiting takes the newest settings
@@ -200,14 +199,16 @@ function changed(rows, controls = true) {
   draw(); drawStrip(); watch(); sayLook(); save();
 }
 
+// Choosing the row that is already chosen changes nothing (Home on the first row must not wipe Fine-tune changes).
+// Every row is drawn again, so the one Tab stop follows the choice even while a filter hides the old row.
 function pick(id, { focus = false } = {}) {
-  const old = base;
-  const restart = id === 'yours' && mine && start !== mine; // the Yours row works from what came in
-  if (restart) start = mine;
+  const row = () => document.querySelector(`.look[data-look="${id}"]`);
+  if (id === base) { if (focus) row()?.focus(); return; }
+  if (id === 'yours' && mine && start !== mine) start = mine; // the Yours row works from what came in
   st = pickRow(st, start, id); base = id;
-  if (restart) keeping(drawRows);
-  changed([old, id]);
-  if (focus) document.querySelector(`.look[data-look="${id}"]`)?.focus();
+  keeping(drawRows);
+  changed([]);
+  if (focus) row()?.focus();
 }
 
 // Reset: the defaults, Juice, not changed. The Yours row stays, still holding what came in.
@@ -293,17 +294,19 @@ document.addEventListener('input', (e) => {
 const phone = matchMedia('(max-width:900px)');
 const side = $('side'), tunebtn = $('tunebtn');
 const isOpen = () => side.classList.contains('open');
-function sheet(open, back) {
+function sheet(open) {
   const was = isOpen(), modal = open && phone.matches;
   side.classList.toggle('open', modal);
   document.body.classList.toggle('sheet', modal);
   tunebtn.setAttribute('aria-expanded', modal);
   tunebtn.textContent = modal ? 'Close' : 'Fine-tune';
+  const home = modal ? tune : document.querySelector('.foot'); // the note, Show command, Copy link and Reset end the scroll area while the sheet is open
+  if ($('tail').parentNode !== home) home.append($('tail'));
   if (modal) { side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true'); side.setAttribute('aria-labelledby', 'tune-title'); side.removeAttribute('aria-label'); }
   else { side.removeAttribute('role'); side.removeAttribute('aria-modal'); side.removeAttribute('aria-labelledby'); side.setAttribute('aria-label', 'Fine-tune'); }
   for (const el of [document.querySelector('.main'), document.querySelector('.top'), document.querySelector('.skip')]) el.inert = modal;
   if (modal) { $('sheet-close').focus(); requestAnimationFrame(spy); }
-  else if (was && phone.matches) (back || tunebtn).focus();
+  else if (was && phone.matches) tunebtn.focus();
 }
 phone.addEventListener('change', () => sheet(false)); // across 900 px the sheet closes, so nothing stays inert
 $('scrim').addEventListener('click', () => sheet(false));
@@ -326,7 +329,6 @@ drawAll(); write();
 addEventListener('hashchange', () => {
   if (location.hash === lastWrote) return;
   clearTimeout(pending); pending = 0;
-  ({ st, start, base, yours, damaged } = here());
-  mine = yours ? start : null;
+  ({ st, start, mine, base, yours, damaged } = here());
   showNote(); drawAll(); write();
 });

@@ -2,22 +2,13 @@
 // The page's wiring of each one is checked by scripts/check-customizer.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reset, chooseLook, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
+import { reset, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { toCommand, hidesStyle, readability, applySet, encodeLink, DEFAULTS, LOOKS } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 
 const cmd = (st) => toCommand(st.s, st);
-
-test('a look sets what it sets; another look afterwards undoes Sand, and only Sand', () => {
-  let st = chooseLook(reset(), 'sand');
-  assert.equal(st.s.battery, 'sand');
-  st = chooseLook(st, 'juice');
-  assert.equal(st.s.battery, 'glossy');
-  st = chooseLook(choose(st, 'battery', 'pie'), 'juice');
-  assert.equal(st.s.battery, 'pie', 'a style the person picked stays');
-});
 
 test('the battery-style hint shows only when a picked style is hidden, and agrees with /juice set', () => {
   let st = choose(reset(), 'layout', 'segments');
@@ -60,7 +51,7 @@ test('terminal= and motion= join the command only once chosen, and Reset forgets
   assert.match(cmd(st), / motion=off$/);
   st = choose(st, 'terminal', 'auto');
   assert.match(cmd(st), /terminal=auto/);
-  assert.match(cmd(chooseLook(st, 'juice')), /motion=off/, 'a look keeps what was chosen');
+  assert.match(cmd(pickRow(st, st, 'juice')), /motion=off/, 'a look keeps what was chosen');
   assert.doesNotMatch(cmd(reset()), /motion=|terminal=/);
 });
 
@@ -92,7 +83,6 @@ test('the page starts from a valid link, else the saved settings, else the defau
   assert.deepEqual(start('', null), [DEFAULTS.layout, false], 'nothing saved: the defaults');
   assert.deepEqual(startFrom('', JSON.stringify({ ...saved, badges: [{ command: 'echo hi' }] })).st.s.badges, [], 'saved settings never bring badges');
   // What was chosen stays chosen across an address change.
-  assert.equal(startFrom(hash, null, choose(reset(), 'motion', 'on')).st.motionChosen, true);
 });
 
 // ---------- the preview ----------
@@ -290,6 +280,18 @@ test('the tab record keeps only the last 5 addresses the page wrote', () => {
   assert.equal(Object.keys(JSON.parse(rec)).length, 5);
   assert.equal(arrive({ hash: hashes[0], savedText: null, tabText: rec }).yours, true, 'the oldest is forgotten: a link that came in');
   assert.equal(arrive({ hash: hashes[5], savedText: null, tabText: rec }).yours, false);
+});
+
+test('a reload after Reset still holds what came in, for the Yours row', () => {
+  const L = odd(), hash = linkOf(reset().s);
+  const tabText = tabRecord({ wrote: hash, start: defaults(), yours: true, base: 'juice', mine: fromSettings(L) });
+  const a = arrive({ hash, savedText: null, tabText });
+  assert.deepEqual(a.start.s, defaults().s);
+  assert.deepEqual(a.mine.s, L);
+  assert.equal(a.yours, true);
+  const old = tabRecord({ wrote: hash, start: defaults(), yours: true, base: 'juice' });
+  assert.deepEqual(arrive({ hash, savedText: null, tabText: old }).mine.s, defaults().s, 'a record without it falls back to the start');
+  assert.equal(arrive({ hash: '', savedText: null, tabText: null }).mine, null, 'no link, no Yours');
 });
 
 test('a reload keeps terminal and motion chosen, so the copied command still names them', () => {

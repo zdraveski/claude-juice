@@ -2,7 +2,7 @@
 // back on returns to its place), the colour-picker values per terminal, and whether the command must name terminal=
 // and motion= even at their defaults. Each change returns a new state; every setting goes through schema's applySet,
 // so the page follows the same rules as /juice set. app.js draws it. The preview's own rules are at the end.
-import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, NAMES, sanitize, applySet, toPair, parseLink, toCommand, encodeLink } from '../plugin/src/schema.js';
+import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, sanitize, applySet, toPair, parseLink, toCommand, encodeLink } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
@@ -29,13 +29,13 @@ export const reset = () => fromSettings(sanitize({}, { allowBadges: false }).set
 // Where the page starts, on load and whenever the address changes: a valid shared link wins, then the settings saved
 // last time (savedText, as stored), then the defaults. A link never brings badges. damaged: the address held a
 // settings link that was cut short or mangled, so the page should say why it shows something else.
-export function startFrom(hash, savedText, current) {
+export function startFrom(hash, savedText) {
   let settings, damaged = false;
   try { settings = parseLink(hash); } catch {
     damaged = hash.startsWith('#c=');
     try { settings = sanitize(JSON.parse(savedText), { allowBadges: false }).settings; } catch { settings = sanitize({}, { allowBadges: false }).settings; }
   }
-  return { st: fromSettings(settings, current), damaged };
+  return { st: fromSettings(settings), damaged };
 }
 
 // ---------- the look rows and where the page starts ----------
@@ -58,14 +58,15 @@ export const differs = (a, b) => toCommand(a, ALL_CHOSEN) !== toCommand(b, ALL_C
 export const baseFor = (start) => (LOOKS.find((l) => !differs(rowOf(start, l.id), start.s)) || { id: 'juice' }).id;
 
 // The text for sessionStorage 'juice-tab': a map from each address the page wrote (the last 5) to what it started
-// from there, so a reload or Back can tell the page's own addresses from a link that came in. prev is the earlier
-// text (or null), start is a state, st (optional) is the state written, for its terminalChosen and motionChosen.
+// from there (and what came in, for the Yours row), so a reload or Back can tell the page's own addresses from a link
+// that came in. prev is the earlier text (or null), start and mine (or null) are states, st (optional) is the state
+// written, for its terminalChosen and motionChosen.
 const KEEP = 5;
-export function tabRecord({ prev = null, wrote, start, st = {}, yours, base }) {
+export function tabRecord({ prev = null, wrote, start, mine = null, st = {}, yours, base }) {
   let map = {};
   try { const p = JSON.parse(prev); if (p && typeof p === 'object' && !Array.isArray(p)) map = p; } catch { /* none */ }
   delete map[wrote];
-  map[wrote] = { start: encodeLink(start.s), yours: !!yours, base, terminalChosen: !!st.terminalChosen, motionChosen: !!st.motionChosen };
+  map[wrote] = { start: encodeLink(start.s), mine: mine ? encodeLink(mine.s) : undefined, yours: !!yours, base, terminalChosen: !!st.terminalChosen, motionChosen: !!st.motionChosen };
   for (const k of Object.keys(map).slice(0, -KEEP)) delete map[k];
   return JSON.stringify(map);
 }
@@ -80,22 +81,22 @@ export function arrive({ hash, savedText, tabText }) {
   try { parseLink(hash); linked = true; } catch { /* not a link */ }
   if (!linked) {
     const base = baseFor(st);
-    return { st, start: st, base, yours: false, damaged };
+    return { st, start: st, mine: null, base, yours: false, damaged };
   }
   const rec = map && typeof map === 'object' && Object.hasOwn(map, hash) ? map[hash] : null;
   if (rec && typeof rec === 'object') {
     try {
       const start = fromSettings(parseLink(rec.start));
       const yours = rec.yours === true;
+      let mine = yours ? start : null; // a record from before it was kept falls back to the start
+      if (yours && typeof rec.mine === 'string') { try { mine = fromSettings(parseLink(rec.mine)); } catch { /* the start it is */ } }
       const base = yours && rec.base === 'yours' ? 'yours' : LOOKS.some((l) => l.id === rec.base) ? rec.base : baseFor(start);
-      return { st: fromSettings(st.s, { terminalChosen: rec.terminalChosen === true, motionChosen: rec.motionChosen === true }), start, base, yours, damaged: false };
+      return { st: fromSettings(st.s, { terminalChosen: rec.terminalChosen === true, motionChosen: rec.motionChosen === true }), start, mine, base, yours, damaged: false };
     } catch { /* a bad record is no record */ }
   }
-  return { st, start: fromSettings(st.s), base: 'yours', yours: true, damaged: false };
+  const start = fromSettings(st.s);
+  return { st, start, mine: start, base: 'yours', yours: true, damaged: false };
 }
-
-// A look sets several things at once, and the order and colour pickers follow it; what was chosen stays chosen.
-export const chooseLook = (st, id) => fromSettings(applySet(st.s, [`look=${id}`]).settings, st);
 
 // One of the page's single choices (layout, cost, ends, battery, marks, terminal, motion, order, refills).
 export function choose(st, key, value) {

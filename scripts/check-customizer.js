@@ -65,12 +65,11 @@ async function open(width = 1280, at = url, ctx = {}) {
 const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const cmd = (page) => page.textContent('#cmd');
-const lines = (page) => page.locator('#out .ln').count();
 
 // ---- the customizer page, web/index.html ----
 const NEXT_ORIGIN = () => new URL(url).origin;
 
-test('next: loads with no errors, stays on its own origin, and both fonts load', async () => {
+test('loads with no errors, stays on its own origin, and both fonts load', async () => {
   const { page, errors, requests } = await open();
   await page.evaluate(() => document.fonts.ready);
   assert.ok(await page.evaluate(() => document.fonts.check('700 20px Syne') && document.fonts.check('16px "Instrument Sans"')));
@@ -79,14 +78,14 @@ test('next: loads with no errors, stays on its own origin, and both fonts load',
   assert.deepEqual(errors, []);
 });
 
-test('next: the content policy is exactly the spec string', async () => {
+test('the content policy is exactly the spec string', async () => {
   const { page } = await open();
   assert.equal(await page.getAttribute('meta[http-equiv=Content-Security-Policy]', 'content'),
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'");
 });
 
 for (const scheme of ['dark', 'light']) {
-  test(`next: every text pair and graphic meets its contrast bar (${scheme} page)`, async () => {
+  test(`every text pair and graphic meets its contrast bar (${scheme} page)`, async () => {
     const { page } = await open(1280, undefined, { colorScheme: scheme });
     const root = await page.evaluate(() => Object.fromEntries(['page', 'panel', 'panel2', 'ink', 'sub', 'mute', 'accent', 'accent-bg', 'border', 'live', 'termbg', 'cta-a', 'cta-b', 'cta-text', 'done-a', 'done-b', 'done-text']
       .map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim()])));
@@ -111,7 +110,7 @@ for (const scheme of ['dark', 'light']) {
     }
   });
 
-  test(`next: the pink appears only where the spec lists it (${scheme} page)`, async () => {
+  test(`the pink appears only where the spec lists it (${scheme} page)`, async () => {
     const { page } = await open(1280, undefined, { colorScheme: scheme });
     const found = await page.evaluate(() => {
       const out = [];
@@ -127,7 +126,7 @@ for (const scheme of ['dark', 'light']) {
     assert.ok(found.includes('i.'), 'the brand mark is there');
   });
 
-  test(`next: reduced motion stills the Orbits, the stars, the nebula, the live dot and the scroll (${scheme} page)`, async () => {
+  test(`reduced motion stills the Orbits, the stars, the nebula, the live dot and the scroll (${scheme} page)`, async () => {
     const { page } = await open(1280, undefined, { reducedMotion: 'reduce', colorScheme: scheme });
     assert.equal(await page.evaluate(() => document.querySelector('.orbits').animationsPaused()), true);
     const names = await page.evaluate(() => {
@@ -142,7 +141,7 @@ for (const scheme of ['dark', 'light']) {
   });
 }
 
-test('next: a click inside the dialog stays open, a click on the backdrop closes it, and a repeat copy is announced again', async () => {
+test('a click inside the dialog stays open, a click on the backdrop closes it, and a repeat copy is announced again', async () => {
   const { page } = await open();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
   await page.click('#inst');
@@ -159,7 +158,7 @@ test('next: a click inside the dialog stays open, a click on the backdrop closes
   assert.equal(await page.evaluate(() => document.getElementById('install').open), false, 'a click on the backdrop closes it');
 });
 
-test('next: Install opens a dialog of four commands, each Copy puts its own command on the clipboard, Esc gives focus back', async () => {
+test('Install opens a dialog of four commands, each Copy puts its own command on the clipboard, Esc gives focus back', async () => {
   const { page } = await open();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
   await page.getByRole('button', { name: 'First time? Install juice' }).click();
@@ -177,13 +176,13 @@ test('next: Install opens a dialog of four commands, each Copy puts its own comm
   assert.equal(await page.evaluate(() => document.activeElement.id), 'inst');
 });
 
-test('next: the hero reads like the status line: used %, countdowns, violet Fable', async () => {
+test('the hero reads like the status line: used %, countdowns, violet Fable', async () => {
   const { page } = await open();
   assert.match(await page.textContent('#hterm'), /Session.*47%.*resets in 2h 10m/);
   assert.ok((await page.innerHTML('#hterm')).includes(VIOLET));
 });
 
-test('next: the keyboard reaches the hero and sees its focus ring; its name is the spoken words', async () => {
+test('the keyboard reaches the hero and sees its focus ring; its name is the spoken words', async () => {
   const { page } = await open(390);
   let id = '';
   for (let i = 0; i < 12 && id !== 'hterm'; i++) { await page.keyboard.press('Tab'); id = await page.evaluate(() => document.activeElement.id); }
@@ -198,7 +197,7 @@ test('next: the keyboard reaches the hero and sees its focus ring; its name is t
 const checked = (page) => page.evaluate(() => document.querySelector('.look[aria-checked=true]')?.dataset.look);
 const focused = (page) => page.evaluate(() => document.activeElement.dataset.look);
 
-test('next: the looks are one radio group with one Tab stop; arrows, Home and End choose and keep focus', async () => {
+test('the looks are one radio group with one Tab stop; arrows, Home and End choose and keep focus', async () => {
   const { page, errors } = await open();
   assert.equal(await page.locator('[role=radiogroup][aria-label=Looks]').count(), 1);
   assert.equal(await page.locator('.look[role=radio]').count(), 15);
@@ -218,7 +217,7 @@ test('next: the looks are one radio group with one Tab stop; arrows, Home and En
   assert.deepEqual(errors, []);
 });
 
-test('next: a chip filters the rows and All brings back 15; a chosen row that is filtered out stays chosen and the pick strip shows it', async () => {
+test('a chip filters the rows and All brings back 15; a chosen row that is filtered out stays chosen and the pick strip shows it', async () => {
   const { page } = await open();
   await page.click('[data-chip=detail]');
   assert.deepEqual((await page.$$eval('.look', (rs) => rs.map((r) => r.dataset.look))).sort(), ['costwatch', 'everything']);
@@ -237,7 +236,7 @@ test('next: a chip filters the rows and All brings back 15; a chosen row that is
   assert.match(await page.textContent('#hname'), /Sand/, 'the hero still shows Sand');
 });
 
-test('next: a row line scrolls sideways at 1100 and fades at the edge (Road trip: Everything is a panel and fits)', async () => {
+test('a row line scrolls sideways at 1100 and fades at the edge (Road trip: Everything is a panel and fits)', async () => {
   const { page } = await open(1100);
   const r = await page.$eval('[data-look=roadtrip] .term', (t) => ({ sw: t.scrollWidth, cw: t.clientWidth, ox: getComputedStyle(t).overflowX, mask: getComputedStyle(t).maskImage || getComputedStyle(t).webkitMaskImage }));
   assert.ok(r.sw > r.cw, `scrollWidth ${r.sw} is wider than ${r.cw}`);
@@ -246,7 +245,7 @@ test('next: a row line scrolls sideways at 1100 and fades at the edge (Road trip
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page itself does not scroll sideways');
 });
 
-test('next: a row shows what clicking it gives (Sand, Road trip, Everything)', async () => {
+test('a row shows what clicking it gives (Sand, Road trip, Everything)', async () => {
   const { page } = await open();
   for (const id of ['sand', 'roadtrip', 'everything']) {
     const before = (await page.textContent(`[data-look=${id}] .term`)).trim();
@@ -258,7 +257,7 @@ test('next: a row shows what clicking it gives (Sand, Road trip, Everything)', a
   assert.equal(await page.textContent('#hname'), 'Everything');
 });
 
-test('next: the pick strip hides while the hero or the chosen row is in view and shows once both are scrolled away', async () => {
+test('the pick strip hides while the hero or the chosen row is in view and shows once both are scrolled away', async () => {
   const { page } = await open(1280);
   assert.equal(await page.evaluate(() => document.getElementById('chosen').hidden), true, 'at the top');
   assert.equal(await page.getAttribute('#chosen', 'aria-hidden'), 'true');
@@ -273,7 +272,7 @@ test('next: the pick strip hides while the hero or the chosen row is in view and
   await page.waitForFunction(() => document.getElementById('chosen').hidden);
 });
 
-test('next: hovering a row changes nothing', async () => {
+test('hovering a row changes nothing', async () => {
   const { page } = await open();
   const snap = () => page.evaluate(() => [document.getElementById('hterm').innerHTML, document.getElementById('hname').textContent, document.querySelector('.look[aria-checked=true]').dataset.look]);
   const before = await snap();
@@ -283,7 +282,7 @@ test('next: hovering a row changes nothing', async () => {
   assert.equal(await page.locator('.look[aria-checked=true]').count(), 1);
 });
 
-test('next: a row is named by the look and described by its note, and its line is hidden', async () => {
+test('a row is named by the look and described by its note, and its line is hidden', async () => {
   const { page } = await open();
   assert.equal(await page.getByRole('radio', { name: 'Sand', exact: true }).count(), 1);
   const note = await page.$eval('[data-look=sand]', (r) => document.getElementById(r.getAttribute('aria-describedby')).textContent);
@@ -292,7 +291,7 @@ test('next: a row is named by the look and described by its note, and its line i
   assert.equal(await page.getByRole('radio', { name: /Session|47%/ }).count(), 0, 'the drawn line is not read out');
 });
 
-test('next: Light terminal redraws every row and the hero on the light terminal colour; the hero words stay legible on both', async () => {
+test('Light terminal redraws every row and the hero on the light terminal colour; the hero words stay legible on both', async () => {
   const { page } = await open();
   for (const [term, bg] of [['dark', '#0e0e15'], ['light', '#ffffff']]) {
     await page.click(`[data-term=${term}]`);
@@ -314,7 +313,7 @@ test('next: Light terminal redraws every row and the hero on the light terminal 
   assert.match(await page.textContent('#hterm'), /Session.*\d+%/);
 });
 
-test('next: at 901, 1100 and 1300 wide the pinned bar is at most 98 px tall', async () => {
+test('at 901, 1100 and 1300 wide the pinned bar is at most 98 px tall', async () => {
   for (const w of [901, 1100, 1300]) {
     const { page } = await open(w);
     const h = await page.$eval('#bar', (b) => b.getBoundingClientRect().height);
@@ -322,7 +321,7 @@ test('next: at 901, 1100 and 1300 wide the pinned bar is at most 98 px tall', as
   }
 });
 
-test('next: no sideways page scroll at 320, 360 and 390', async () => {
+test('no sideways page scroll at 320, 360 and 390', async () => {
   for (const w of [320, 360, 390]) {
     const { page } = await open(w);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, String(w));
@@ -339,7 +338,7 @@ const firstRow = (page) => page.evaluate(() => document.querySelector('.look')?.
 const rowCount = (page, id) => page.locator(`.look[data-look="${id}"]`).count();
 const hashChanged = (page, from) => page.waitForFunction((h) => location.hash !== h, from);
 
-test('next: a link that came in is the first row, chosen, named "Your status line now"', async () => {
+test('a link that came in is the first row, chosen, named "Your status line now"', async () => {
   const { page, errors } = await open(1280, nextUrl(YOURS_LINK));
   assert.equal(await firstRow(page), 'yours');
   assert.equal(await checked(page), 'yours');
@@ -349,7 +348,7 @@ test('next: a link that came in is the first row, chosen, named "Your status lin
   assert.deepEqual(errors, []);
 });
 
-test('next: a reload keeps one Yours row, still chosen; after choosing Spotlight both stay', async () => {
+test('a reload keeps one Yours row, still chosen; after choosing Spotlight both stay', async () => {
   const { page } = await open(1280, nextUrl(YOURS_LINK));
   await page.reload();
   assert.equal(await rowCount(page, 'yours'), 1);
@@ -363,7 +362,7 @@ test('next: a reload keeps one Yours row, still chosen; after choosing Spotlight
   assert.match(await page.textContent('#hchg'), /^$/, 'Spotlight on top of the link is its own row, not changed');
 });
 
-test('next: with no link and nothing saved there is no Yours row; Juice is chosen and not changed', async () => {
+test('with no link and nothing saved there is no Yours row; Juice is chosen and not changed', async () => {
   const { page } = await open();
   assert.equal(await rowCount(page, 'yours'), 0);
   assert.equal(await checked(page), 'juice');
@@ -383,7 +382,7 @@ async function openSaved(s, at = nextUrl(), width = 1280) {
   return { page, errors };
 }
 
-test('next: saved settings come back with no Yours row, and the look they match is chosen', async () => {
+test('saved settings come back with no Yours row, and the look they match is chosen', async () => {
   const { page, errors } = await openSaved(settingsOf(['look=sand']));
   assert.equal(await rowCount(page, 'yours'), 0);
   assert.equal(await checked(page), 'sand');
@@ -391,7 +390,7 @@ test('next: saved settings come back with no Yours row, and the look they match 
   assert.deepEqual(errors, []);
 });
 
-test('next: a damaged link says so, loads the saved settings and has no Yours row', async () => {
+test('a damaged link says so, loads the saved settings and has no Yours row', async () => {
   const { page } = await openSaved(settingsOf(['look=sand']), nextUrl('#c=garbage'));
   assert.equal(await page.locator('#linknote').isVisible(), true);
   assert.match(await page.textContent('#linknote'), /damaged/);
@@ -401,7 +400,7 @@ test('next: a damaged link says so, loads the saved settings and has no Yours ro
   assert.equal(await plain.page.locator('#linknote').isVisible(), false, 'no notice without a damaged link');
 });
 
-test('next: a new link pasted into the address becomes a Yours row', async () => {
+test('a new link pasted into the address becomes a Yours row', async () => {
   const { page } = await open();
   assert.equal(await rowCount(page, 'yours'), 0);
   await page.evaluate((h) => { location.hash = h; }, YOURS_LINK);
@@ -410,7 +409,7 @@ test('next: a new link pasted into the address becomes a Yours row', async () =>
   assert.equal(await checked(page), 'yours');
 });
 
-test('next: with storage blocked the page loads with no errors and a link shows as the Yours row', async () => {
+test('with storage blocked the page loads with no errors and a link shows as the Yours row', async () => {
   const page = await (async (c) => (contexts.push(c), c))(await browser.newContext({ viewport: { width: 1280, height: 900 } })).then((c) => c.newPage());
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -424,7 +423,7 @@ test('next: with storage blocked the page loads with no errors and a link shows 
   assert.deepEqual(errors, []);
 });
 
-test('next: the address holds the settings after a link comes in (old #10, first half), and an old link still opens', async () => {
+test('the address holds the settings after a link comes in (old #10, first half), and an old link still opens', async () => {
   const link = settingsOf(['look=sand', 'cost=off']);
   const { page } = await open(1280, nextUrl(hashOf(link)));
   assert.equal(await page.evaluate(() => location.hash), hashOf(parseLink(hashOf(link))));
@@ -440,7 +439,7 @@ const grant = (page) => page.context().grantPermissions(['clipboard-read', 'clip
 const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion'];
 const copyLabel = (page) => page.textContent('#copy');
 
-test('next: Copy command puts exactly the shown command on the clipboard, and says what it copies', async () => {
+test('Copy command puts exactly the shown command on the clipboard, and says what it copies', async () => {
   const { page, errors } = await open();
   await grant(page);
   await page.getByRole('button', { name: 'Copy command' }).click();
@@ -453,7 +452,7 @@ test('next: Copy command puts exactly the shown command on the clipboard, and sa
   assert.deepEqual(errors, []);
 });
 
-test('next: Copy link copies the address, and tapping it twice never lands on Reset', async () => {
+test('Copy link copies the address, and tapping it twice never lands on Reset', async () => {
   const { page } = await open();
   await grant(page);
   await page.click('.look[data-look=spotlight]');
@@ -467,7 +466,7 @@ test('next: Copy link copies the address, and tapping it twice never lands on Re
   assert.equal(await page.evaluate(() => document.activeElement.dataset.copy), 'link');
 });
 
-test('next: Copy command turns green and keeps its width while it says "✓ Copied", then goes back after 2.2 s', async () => {
+test('Copy command turns green and keeps its width while it says "✓ Copied", then goes back after 2.2 s', async () => {
   const { page } = await open();
   await grant(page);
   const w = (await page.locator('#copy').boundingBox()).width;
@@ -490,7 +489,7 @@ test('next: Copy command turns green and keeps its width while it says "✓ Copi
   assert.match(await page.textContent('#cnote'), /^Then paste/, 'the note goes back too');
 });
 
-test('next: when the clipboard is blocked, Copy opens Show command, selects it and says to press Ctrl+C, then the note returns', async () => {
+test('when the clipboard is blocked, Copy opens Show command, selects it and says to press Ctrl+C, then the note returns', async () => {
   const { page } = await open();
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')) }, configurable: true });
@@ -507,7 +506,7 @@ test('next: when the clipboard is blocked, Copy opens Show command, selects it a
   await page.waitForFunction(() => document.getElementById('cnote').textContent.startsWith('Then paste'), null, { timeout: 2500 });
 });
 
-test('next: Reset after choosing Spotlight gives Juice, not changed, and the default command', async () => {
+test('Reset after choosing Spotlight gives Juice, not changed, and the default command', async () => {
   const { page } = await open();
   const first = await page.textContent('#cmd');
   assert.equal(first, toCommand(DEFAULTS, {}));
@@ -519,7 +518,7 @@ test('next: Reset after choosing Spotlight gives Juice, not changed, and the def
   assert.equal(await page.textContent('#cmd'), first);
 });
 
-test('next: choosing Sand and then Juice gives battery=glossy again', async () => {
+test('choosing Sand and then Juice gives battery=glossy again', async () => {
   const { page } = await open();
   await page.click('.look[data-look=sand]');
   assert.match(await page.textContent('#cmd'), /battery=sand/);
@@ -527,7 +526,7 @@ test('next: choosing Sand and then Juice gives battery=glossy again', async () =
   assert.match(await page.textContent('#cmd'), /battery=glossy/);
 });
 
-test('next: Reset keeps the Yours row, still showing what came in, and choosing it again brings its settings back', async () => {
+test('Reset keeps the Yours row, still showing what came in, and choosing it again brings its settings back', async () => {
   const { page } = await open(1280, nextUrl(YOURS_LINK));
   const yours = await page.textContent('#cmd');
   await page.click('[data-reset]');
@@ -539,7 +538,7 @@ test('next: Reset keeps the Yours row, still showing what came in, and choosing 
   assert.equal(await page.textContent('#hchg'), '');
 });
 
-test('next: "Skip to Fine-tune and Copy" moves focus into the panel and leaves the command and history alone', async () => {
+test('"Skip to Fine-tune and Copy" moves focus into the panel and leaves the command and history alone', async () => {
   const { page } = await open(1280, nextUrl(YOURS_LINK));
   const state = () => page.evaluate(() => [history.length, location.hash, document.getElementById('cmd').textContent]);
   const before = await state();
@@ -549,7 +548,7 @@ test('next: "Skip to Fine-tune and Copy" moves focus into the panel and leaves t
   assert.deepEqual(await state(), before);
 });
 
-test('next: the command after opening a link gives back the link\'s settings for every command key (old #10, second half)', async () => {
+test('the command after opening a link gives back the link\'s settings for every command key (old #10, second half)', async () => {
   const link = settingsOf(['look=sand', 'cost=off', 'layout=panel']);
   const { page } = await open(1280, nextUrl(hashOf(link)));
   await grant(page);
@@ -559,7 +558,7 @@ test('next: the command after opening a link gives back the link\'s settings for
   for (const k of COMMAND_KEYS) assert.deepEqual(back[k], link[k], k);
 });
 
-test('next: the menu marks the clicked tab, and More only while More settings is open', async () => {
+test('the menu marks the clicked tab, and More only while More settings is open', async () => {
   const { page } = await open();
   const current = () => page.evaluate(() => [...document.querySelectorAll('#tnav [data-sec]')].filter((b) => b.getAttribute('aria-current') === 'true').map((b) => b.dataset.sec));
   assert.equal(await page.locator('#tnav [data-sec]').count(), 5);
@@ -575,7 +574,7 @@ test('next: the menu marks the clicked tab, and More only while More settings is
   assert.ok(!(await current()).includes('more'), 'More is not marked once closed');
 });
 
-test('next: focus stays on the control you used after a keyboard choice and after a menu tab; the live region speaks', async () => {
+test('focus stays on the control you used after a keyboard choice and after a menu tab; the live region speaks', async () => {
   const { page } = await open();
   await page.focus('.look[aria-checked=true]');
   await page.keyboard.press('ArrowDown');
@@ -590,7 +589,7 @@ test('next: focus stays on the control you used after a keyboard choice and afte
   assert.equal(await page.evaluate(() => document.activeElement.dataset.chip), 'simple');
 });
 
-test('next: the header says Fine-tune optional and Starting from the chosen look', async () => {
+test('the header says Fine-tune optional and Starting from the chosen look', async () => {
   const { page } = await open();
   assert.match(await page.textContent('.sidehead h2'), /Fine-tune\s+optional/);
   assert.equal(await page.textContent('#from'), 'Starting from Juice');
@@ -606,7 +605,7 @@ import { PRESETS } from '../plugin/src/render/palette.js';
 const openMore = (page) => page.click('.more summary');
 const rgbOf = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',')})`;
 
-test('next: dragging a battery row reorders it, and so do the arrow buttons; the command follows (old #12)', async () => {
+test('dragging a battery row reorders it, and so do the arrow buttons; the command follows (old #12)', async () => {
   const { page } = await open();
   const order = () => page.$$eval('[data-bat]', (rows) => rows.map((r) => r.dataset.bat));
   assert.deepEqual(await order(), ['memory', 'session', 'fable', 'week']);
@@ -619,7 +618,7 @@ test('next: dragging a battery row reorders it, and so do the arrow buttons; the
 });
 
 // Safari throws after 100 address changes in 10 s, and dragging a colour picker sends dozens a second.
-test('next: dragging a colour picker changes the address at most 5 times a second, and the link still ends up right (old #27)', async () => {
+test('dragging a colour picker changes the address at most 5 times a second, and the link still ends up right (old #27)', async () => {
   const { page } = await open();
   await page.click('[data-preset=custom]');
   const n = await page.evaluate(async () => {
@@ -641,7 +640,7 @@ test('next: dragging a colour picker changes the address at most 5 times a secon
 });
 
 // Final review (1.4.1): "A little faint" was styled like "Hard to read".
-test('next: a faint colour is marked softly, a hard-to-read one strongly, an easy one not at all (old #31)', async () => {
+test('a faint colour is marked softly, a hard-to-read one strongly, an easy one not at all (old #31)', async () => {
   const { page } = await open();
   await page.click('[data-preset=custom]');
   const mark = async (hex) => {
@@ -653,7 +652,7 @@ test('next: a faint colour is marked softly, a hard-to-read one strongly, an eas
   assert.equal(await mark('#ffffff'), 'ratio Easy to read');
 });
 
-test('next: the Fable row reads as sentences, says it needs /juice set fable=on, and names no plan as the only one (old #32)', async () => {
+test('the Fable row reads as sentences, says it needs /juice set fable=on, and names no plan as the only one (old #32)', async () => {
   const { page } = await open();
   await openMore(page);
   const row = () => page.textContent('#d-fable');
@@ -666,7 +665,7 @@ test('next: the Fable row reads as sentences, says it needs /juice set fable=on,
   assert.equal(await row(), 'The separate weekly limit for Fable · API keys have no Fable limit');
 });
 
-test('next: with nothing switched on the hero note says the status line would be empty (old #37)', async () => {
+test('with nothing switched on the hero note says the status line would be empty (old #37)', async () => {
   const { page } = await open();
   for (const k of ['model', 'effort', 'budget', 'memory', 'session', 'week', 'fable']) {
     if ((await page.getAttribute(`[data-show=${k}]`, 'aria-pressed')) === 'true') await page.click(`[data-show=${k}]`);
@@ -674,14 +673,14 @@ test('next: with nothing switched on the hero note says the status line would be
   assert.match(await page.textContent('#fitnote'), /Nothing is switched on, so the status line would be empty/);
 });
 
-test('next: choosing Sand lights its colour chip (old #38, colour half)', async () => {
+test('choosing Sand lights its colour chip (old #38, colour half)', async () => {
   const { page } = await open();
   await page.click('.look[data-look=sand]');
   assert.equal(await page.getAttribute('[data-preset=bold]', 'aria-pressed'), 'true');
   assert.equal(await page.locator('.cols [aria-pressed=true]').count(), 1);
 });
 
-test('next: a click chooses a row; switching Session off marks it changed; Back to restores its command (old #4); the hero words follow (old #14)', async () => {
+test('a click chooses a row; switching Session off marks it changed; Back to restores its command (old #4); the hero words follow (old #14)', async () => {
   const { page } = await open();
   await page.click('.look[data-look=sand]');
   assert.equal(await page.getAttribute('.look[data-look=sand]', 'aria-checked'), 'true');
@@ -696,7 +695,7 @@ test('next: a click chooses a row; switching Session off marks it changed; Back 
   assert.match(await page.getAttribute('#hterm', 'aria-label'), /Session/);
 });
 
-test('next: the live region says "<name>, changed" once', async () => {
+test('the live region says "<name>, changed" once', async () => {
   const { page } = await open();
   await page.click('.look[data-look=sand]');
   await page.waitForFunction(() => document.getElementById('live').textContent === 'Sand');
@@ -708,7 +707,7 @@ test('next: the live region says "<name>, changed" once', async () => {
   assert.equal(await page.textContent('#live'), '', 'said once, not again for the next change');
 });
 
-test('next: on Pro the Fable pill is disabled and its description is the words that say why', async () => {
+test('on Pro the Fable pill is disabled and its description is the words that say why', async () => {
   const { page } = await open();
   await openMore(page);
   await page.click('[data-pplan=pro]');
@@ -718,7 +717,7 @@ test('next: on Pro the Fable pill is disabled and its description is the words t
   assert.equal(await page.isDisabled('[data-show=session]'), false);
 });
 
-test('next: focus stays on the chip, the pill and the tile you used', async () => {
+test('focus stays on the chip, the pill and the tile you used', async () => {
   const { page } = await open();
   const on = () => page.evaluate(() => { const a = document.activeElement.dataset; return [a.preset, a.show, a.k && `${a.k}=${a.v}`].filter(Boolean).join(); });
   await page.click('[data-preset=bold]');
@@ -730,7 +729,7 @@ test('next: focus stays on the chip, the pill and the tile you used', async () =
 });
 
 // ---- the rebuilt page, step 7: Battery style, Layout and More settings ----
-test('next: loads with no errors: 15 rows, 22 style tiles (6 + 16), 6 layout tiles, 14 colour sets plus your own (old #2)', async () => {
+test('loads with no errors: 15 rows, 22 style tiles (6 + 16), 6 layout tiles, 14 colour sets plus your own (old #2)', async () => {
   const { page, errors } = await open();
   assert.equal(await page.locator('.look').count(), 15);
   assert.equal(await page.locator('[data-k=battery]').count(), 22);
@@ -740,7 +739,7 @@ test('next: loads with no errors: 15 rows, 22 style tiles (6 + 16), 6 layout til
   assert.deepEqual(errors, []);
 });
 
-test('next: in Panel the battery note names Panel, and Switch to Status bar switches the layout and enables the tiles (old #5)', async () => {
+test('in Panel the battery note names Panel, and Switch to Status bar switches the layout and enables the tiles (old #5)', async () => {
   const { page } = await open();
   await page.click('[data-k=layout][data-v=panel]');
   assert.match(await page.textContent('#hint-battery'), /Panel keeps its own shapes/);
@@ -751,7 +750,7 @@ test('next: in Panel the battery note names Panel, and Switch to Status bar swit
   assert.doesNotMatch(await page.textContent('#hint-battery'), /keeps its own/);
 });
 
-test('next: the two style groups, Battery (6) and Shape (16), dim and point at the note outside Status bar and Tightest first (old #6, #7)', async () => {
+test('the two style groups, Battery (6) and Shape (16), dim and point at the note outside Status bar and Tightest first (old #6, #7)', async () => {
   const { page } = await open();
   const group = (label) => page.locator(`[role=group][aria-label="${label}"]:has([data-k=battery])`);
   assert.equal(await group('Battery').locator('button').count(), 6);
@@ -767,7 +766,7 @@ test('next: the two style groups, Battery (6) and Shape (16), dim and point at t
   assert.equal(await group('Shape').getAttribute('aria-describedby'), null);
 });
 
-test('next: picking Faces changes the hero and the command (old #8)', async () => {
+test('picking Faces changes the hero and the command (old #8)', async () => {
   const { page } = await open();
   await openMore(page);
   assert.equal(await page.locator('[data-k=marks]').count(), 4);
@@ -782,7 +781,7 @@ test('next: picking Faces changes the hero and the command (old #8)', async () =
 });
 
 // Faces and shapes are drawn with signs the label would strip, which took the warning away from a screen reader.
-test('next: a screen reader still hears the warning when the marks are faces or shapes (old #15)', async () => {
+test('a screen reader still hears the warning when the marks are faces or shapes (old #15)', async () => {
   const { page } = await open();
   await openMore(page);
   const name = () => page.getAttribute('#hterm', 'aria-label');
@@ -797,7 +796,7 @@ test('next: a screen reader still hears the warning when the marks are faces or 
   assert.doesNotMatch(await name(), /^!+ ?Opus/, "the model's own diamond is not a warning");
 });
 
-test('next: the Motion choice reaches the copied command, once the person makes it (old #33)', async () => {
+test('the Motion choice reaches the copied command, once the person makes it (old #33)', async () => {
   const { page } = await open();
   assert.doesNotMatch(await cmd(page), /motion=/);
   await openMore(page);
@@ -805,7 +804,7 @@ test('next: the Motion choice reaches the copied command, once the person makes 
   assert.match(await cmd(page), / motion=on$/);
 });
 
-test('next: on an API key the Session pill stays put when clicked (old #38, plan half)', async () => {
+test('on an API key the Session pill stays put when clicked (old #38, plan half)', async () => {
   const { page } = await open();
   await openMore(page);
   await page.click('[data-pplan=payg]');
@@ -815,7 +814,7 @@ test('next: on an API key the Session pill stays put when clicked (old #38, plan
   assert.deepEqual(await state(), before);
 });
 
-test('next: More settings stays open and keeps its scroll across a change, and every row has a one-line hint', async () => {
+test('More settings stays open and keeps its scroll across a change, and every row has a one-line hint', async () => {
   const { page } = await open();
   await openMore(page);
   const hints = await page.$$eval('.more .drow small', (els) => els.map((e) => e.textContent.trim()));
@@ -831,7 +830,7 @@ test('next: More settings stays open and keeps its scroll across a change, and e
   assert.equal(await page.getAttribute('[data-k=ends][data-v=plain]', 'aria-pressed'), 'true');
 });
 
-test('next: Almost out draws the hero in the Almost empty colour, with neither top toggle pressed', async () => {
+test('Almost out draws the hero in the Almost empty colour, with neither top toggle pressed', async () => {
   const { page } = await open();
   const red = rgbOf(PRESETS.claude.dark[2]);
   await openMore(page);
@@ -841,7 +840,7 @@ test('next: Almost out draws the hero in the Almost empty colour, with neither t
   assert.equal(await page.getAttribute('[data-pstate=trouble]', 'aria-pressed'), 'true');
 });
 
-test('next: Window width changes the hero and its note only; the rows are unchanged', async () => {
+test('Window width changes the hero and its note only; the rows are unchanged', async () => {
   const { page } = await open();
   await openMore(page);
   const rows = () => page.evaluate(() => [document.getElementById('looks').innerHTML, document.getElementById('b-show').textContent]);
@@ -855,7 +854,7 @@ test('next: Window width changes the hero and its note only; the rows are unchan
 // ---- the rebuilt page, step 8: the phone sheet, pinned bars, taps, forced colours, reduced motion ----
 const noSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-test('next: no sideways page scroll at 320, 360 and 390, with the sheet open and on a light terminal (old #13, #17)', async () => {
+test('no sideways page scroll at 320, 360 and 390, with the sheet open and on a light terminal (old #13, #17)', async () => {
   for (const w of [320, 360, 390]) {
     const { page } = await open(w);
     await page.click('[data-term=light]');
@@ -866,7 +865,7 @@ test('next: no sideways page scroll at 320, 360 and 390, with the sheet open and
   }
 });
 
-test('next: on a phone every control is at least 44 px to tap, on the page and in the sheet (old #19)', async () => {
+test('on a phone every control is at least 44 px to tap, on the page and in the sheet (old #19)', async () => {
   const { page } = await open(390);
   const small = () => page.evaluate(() => [...document.querySelectorAll('button,select,input,summary')]
     .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
@@ -881,7 +880,7 @@ test('next: on a phone every control is at least 44 px to tap, on the page and i
 });
 
 // Site review (1.4.1): in forced colours the chosen buttons lost their outline; focus and "chosen" were both a solid ring.
-test('next: in forced colours every chosen control shows it, focus looks different, and the gradient button is plain (old #22, #24, #25)', async () => {
+test('in forced colours every chosen control shows it, focus looks different, and the gradient button is plain (old #22, #24, #25)', async () => {
   const { page } = await open();
   await openMore(page);
   await page.emulateMedia({ forcedColors: 'active' });
@@ -899,7 +898,7 @@ test('next: in forced colours every chosen control shows it, focus looks differe
   assert.equal(await page.$eval('.copy', (b) => getComputedStyle(b).backgroundImage), 'none', 'Copy is not a gradient');
 });
 
-test('next: the sheet shows a one-line preview that follows a change, and the rows fade at the edge (old #18)', async () => {
+test('the sheet shows a one-line preview that follows a change, and the rows fade at the edge (old #18)', async () => {
   const { page } = await open(390);
   await page.click('#tunebtn');
   assert.equal(await page.locator('#sterm').isVisible(), true);
@@ -911,7 +910,7 @@ test('next: the sheet shows a one-line preview that follows a change, and the ro
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.look .term')).maskImage !== 'none'), true);
 });
 
-test('next: a 16 px gutter at 390; at 1440 x 700 Fine-tune scrolls inside itself and the foot stays in view (old #34)', async () => {
+test('a 16 px gutter at 390; at 1440 x 700 Fine-tune scrolls inside itself and the foot stays in view (old #34)', async () => {
   const { page } = await open(390);
   assert.equal(await page.$eval('.main', (el) => getComputedStyle(el).paddingLeft), '16px');
   await page.setViewportSize({ width: 1440, height: 700 });
@@ -920,7 +919,7 @@ test('next: a 16 px gutter at 390; at 1440 x 700 Fine-tune scrolls inside itself
   assert.ok(r.top >= 0 && r.bottom <= r.h + 1, JSON.stringify(r));
 });
 
-test('next: the sheet is a dialog: modal, the page behind inert, focus on the close button; Esc closes it and focus returns to Fine-tune', async () => {
+test('the sheet is a dialog: modal, the page behind inert, focus on the close button; Esc closes it and focus returns to Fine-tune', async () => {
   const { page } = await open(390);
   const state = () => page.evaluate(() => ({ role: document.getElementById('side').getAttribute('role'), modal: document.getElementById('side').getAttribute('aria-modal'), main: document.querySelector('.main').inert, top: document.querySelector('.top').inert, at: document.activeElement.id }));
   assert.deepEqual(await state(), { role: null, modal: null, main: false, top: false, at: '' });
@@ -934,7 +933,7 @@ test('next: the sheet is a dialog: modal, the page behind inert, focus on the cl
   assert.deepEqual(await page.evaluate(() => [document.querySelector('.main').inert, document.querySelector('.top').inert, document.body.classList.contains('sheet')]), [false, false, false]);
 });
 
-test('next: the bar button reads Close while the sheet is open, and closes it', async () => {
+test('the bar button reads Close while the sheet is open, and closes it', async () => {
   const { page } = await open(390);
   assert.equal(await page.textContent('#tunebtn'), 'Fine-tune');
   await page.click('#tunebtn');
@@ -944,7 +943,7 @@ test('next: the bar button reads Close while the sheet is open, and closes it', 
   assert.equal(await page.evaluate(() => document.getElementById('side').classList.contains('open')), false);
 });
 
-test('next: tapping a look opens the sheet; choosing with an arrow key does not', async () => {
+test('tapping a look opens the sheet; choosing with an arrow key does not', async () => {
   const { page } = await open(390);
   const isOpen = () => page.evaluate(() => document.getElementById('side').classList.contains('open'));
   await page.focus('.look[aria-checked=true]');
@@ -958,7 +957,7 @@ test('next: tapping a look opens the sheet; choosing with an arrow key does not'
   assert.equal(await isOpen(), false, 'the dimmed page closes it');
 });
 
-test('next: under reduced motion a menu tap jumps at once instead of scrolling for 300 ms', async () => {
+test('under reduced motion a menu tap jumps at once instead of scrolling for 300 ms', async () => {
   const { page } = await open(1280, undefined, { reducedMotion: 'reduce' });
   const top = () => page.evaluate(() => document.getElementById('tune').scrollTop);
   await page.click('#tnav [data-sec=layout]');
@@ -967,4 +966,88 @@ test('next: under reduced motion a menu tap jumps at once instead of scrolling f
   await page.waitForTimeout(500);
   assert.equal(await top(), now);
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.copy'), '::after').display), 'none');
+});
+
+// ---- the release review of 1.8.0 ----
+test('Home and End on the row that is already chosen change nothing, so a Fine-tune change stays', async () => {
+  const { page } = await open();
+  await page.click('[data-show=session]');
+  const before = await cmd(page);
+  await page.focus('[data-look=juice]');
+  await page.keyboard.press('Home');
+  assert.equal(await cmd(page), before, 'Home on the first, chosen row');
+  assert.equal(await focused(page), 'juice');
+  const last = await page.$$eval('.look', (rs) => rs.at(-1).dataset.look);
+  await page.click(`.look[data-look=${last}]`);
+  await page.click('[data-show=session]');
+  const mid = await cmd(page);
+  await page.focus(`[data-look=${last}]`);
+  await page.keyboard.press('End');
+  assert.equal(await cmd(page), mid, 'End on the last, chosen row');
+});
+
+test('after Reset and a reload the Yours row still gives back what came in', async () => {
+  const { page } = await open(1280, nextUrl(YOURS_LINK));
+  const yours = await cmd(page);
+  assert.match(yours, /cost=off/);
+  const was = await page.evaluate(() => location.hash);
+  await page.click('[data-reset]');
+  await hashChanged(page, was);
+  await page.reload();
+  assert.equal(await checked(page), 'juice');
+  await page.click('.look[data-look=yours]');
+  const after = await cmd(page);
+  assert.equal(after, yours);
+  assert.match(after, /cost=off/);
+  assert.match(after, /battery=sand/);
+});
+
+test('on a phone the open sheet keeps only Copy pinned, so the controls have room (360 x 640)', async () => {
+  const { page } = await open(360);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.click('#tunebtn');
+  const r = await page.evaluate(() => {
+    const t = document.getElementById('tune'), c = document.getElementById('copy').getBoundingClientRect(), f = document.querySelector('.foot').getBoundingClientRect();
+    return { scroll: t.clientHeight, copyTop: c.top, copyBottom: c.bottom, h: innerHeight, foot: f.height, tail: ['cnote', 'cmd'].every((id) => t.contains(document.getElementById(id))) && !!t.querySelector('[data-reset]') && !!t.querySelector('[data-copy=link]') };
+  });
+  assert.ok(r.scroll >= 300, `the scroll area is ${r.scroll} px`);
+  assert.ok(r.copyTop >= 0 && r.copyBottom <= r.h, 'Copy is in view');
+  assert.ok(r.foot <= 100, `the pinned foot is ${r.foot} px`);
+  assert.equal(r.tail, true, 'the note, Show command, Copy link and Reset are at the end of the scroll area');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await page.evaluate(() => document.querySelector('.foot').contains(document.getElementById('cnote'))), true, 'back in the foot on a wide screen');
+});
+
+test('after filtering, choosing a row leaves exactly one Tab stop', async () => {
+  const { page } = await open();
+  await page.click('[data-chip=detail]');
+  await page.click('.look[data-look=costwatch]');
+  assert.equal(await page.locator('.look[tabindex="0"]').count(), 1);
+  assert.equal(await page.evaluate(() => document.querySelector('.look[tabindex="0"]').dataset.look), 'costwatch');
+});
+
+test('the Fine-tune sheet and the Install dialog are named by their title word alone', async () => {
+  const { page } = await open(390);
+  await page.click('#tunebtn');
+  assert.equal(await page.getByRole('dialog', { name: 'Fine-tune', exact: true }).count(), 1);
+  await page.click('#sheet-close');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.click('#inst');
+  assert.equal(await page.getByRole('dialog', { name: 'First time? Install juice', exact: true }).count(), 1);
+});
+
+test('three Copy clicks in a row never change the button width', async () => {
+  const { page } = await open();
+  await grant(page);
+  await page.click('#inst');
+  for (const q of ['[data-copy=install1]', '#copy']) {
+    if (q === '#copy') await page.click('#install-close');
+    const w = (await page.locator(q).boundingBox()).width;
+    for (let i = 0; i < 3; i++) {
+      await page.click(q);
+      await page.waitForFunction((s) => document.querySelector(s).textContent.includes('Copied'), q);
+      const now = (await page.locator(q).boundingBox()).width;
+      assert.ok(Math.abs(now - w) <= 1, `${q} click ${i + 1}: ${now} against ${w}`);
+    }
+  }
 });
