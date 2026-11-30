@@ -7,7 +7,7 @@ const A = { plentyLeft: '#11AA22', goingFast: '#223344', almostEmpty: '#abcdef',
 const custom = { dark: A, light: { ...A, accent: '#ffffff' } };
 
 test('ids and url', () => {
-  assert.deepEqual(LAYOUT_IDS, ['bar', 'segments', 'focus', 'panel', 'pills', 'tank', 'fuse']);
+  assert.deepEqual(LAYOUT_IDS, ['bar', 'segments', 'focus', 'panel', 'pills', 'tank']);
   assert.deepEqual(PRESET_IDS, ['claude', 'frost', 'calm', 'safe', 'bold', 'ocean', 'midnight', 'vampire', 'candy', 'forest', 'sunset', 'solar', 'rose', 'terminal']);
   assert.match(CUSTOMIZER_URL, /^https:\/\//);
 });
@@ -25,6 +25,15 @@ test('sanitize defaults and unknown keys', () => {
   const r = sanitize({ layout: 'xyz', foo: 1 }, { allowBadges: true });
   assert.equal(r.settings.layout, 'bar');
   assert.ok(!('foo' in r.settings));
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /layout/);
+});
+
+test('a 1.6.0 juice.json with the Fuse layout draws Status bar and keeps the rest', () => {
+  const r = sanitize({ layout: 'fuse', colors: 'ocean', battery: 'pie' }, { allowBadges: true });
+  assert.equal(r.settings.layout, 'bar');
+  assert.equal(r.settings.colors, 'ocean');
+  assert.equal(r.settings.battery, 'pie');
   assert.equal(r.warnings.length, 1);
   assert.match(r.warnings[0], /layout/);
 });
@@ -296,7 +305,7 @@ test('battery setting: default glossy, all fourteen ids accepted, junk falls bac
 
 // A style picked in a layout that draws its own shapes changed nothing on screen, with no word why (1.1.0).
 test('battery set in a layout that keeps its own shapes says so; bar and focus say nothing', () => {
-  for (const layout of ['segments', 'panel', 'pills', 'tank', 'fuse']) {
+  for (const layout of ['segments', 'panel', 'pills', 'tank']) {
     const { warnings, settings } = applySet({ ...DEFAULTS, layout }, ['battery=outline']);
     assert.equal(settings.battery, 'outline', layout);
     assert.equal(warnings.length, 1, layout);

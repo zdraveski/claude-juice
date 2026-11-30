@@ -4,6 +4,14 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code.
 
+## 1.7.0 (unreleased)
+
+[Changes since 1.6.0](https://github.com/zdraveski/claude-juice/compare/v1.6.0...v1.7.0)
+
+### Removed
+
+- The Fuse layout. If you chose it, juice now uses Status bar and keeps the rest of your settings.
+
 ## 1.6.0 (2026-11-27)
 
 [Changes since 1.5.8](https://github.com/zdraveski/claude-juice/compare/v1.5.8...v1.6.0)
