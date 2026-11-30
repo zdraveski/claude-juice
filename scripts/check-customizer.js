@@ -10,7 +10,7 @@ import { join, extname, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = normalize(fileURLToPath(new URL('..', import.meta.url)));
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.css': 'text/css', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const VIOLET = 'rgb(167,139,250)'; // Fable's bar while fine, as the preview writes it
 
 function playwright() {
@@ -56,6 +56,20 @@ async function open(width = 1280, at = url) {
   await page.goto(at);
   return { page, errors };
 }
+// The rebuilt page (web/next.html). ctx: browser context options (colorScheme, reducedMotion); requests: every URL it asked for.
+async function openNext(width = 1280, at = url.replace(/\/web\/$/, '/web/next.html'), ctx = {}) {
+  const page = await (await browser.newContext({ viewport: { width, height: 900 }, ...ctx })).newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [], requests = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('request', (r) => requests.push(r.url()));
+  await page.goto(at);
+  return { page, errors, requests };
+}
+// WCAG 2 contrast of two #rrggbb colours.
+const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const cmd = (page) => page.textContent('#cmd');
 const lines = (page) => page.locator('#out .ln').count();
 
@@ -530,4 +544,99 @@ test('the sticky preview stays small: the options start folded away', async () =
   const { page } = await open(1024);
   const h = await page.evaluate(() => document.querySelector('.stage').getBoundingClientRect().height);
   assert.ok(h < 330, `the sticky preview is ${h}px tall`);
+});
+
+// ---- the rebuilt page, web/next.html (step 2: shell, Install dialog, hero) ----
+const NEXT_ORIGIN = () => new URL(url).origin;
+
+test('next: loads with no errors, stays on its own origin, and both fonts load', async () => {
+  const { page, errors, requests } = await openNext();
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(await page.evaluate(() => document.fonts.check('700 20px Syne') && document.fonts.check('16px "Instrument Sans"')));
+  assert.equal(await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length), 2);
+  assert.deepEqual(requests.filter((u) => !u.startsWith(NEXT_ORIGIN()) && !u.startsWith('data:')), []);
+  assert.deepEqual(errors, []);
+});
+
+test('next: the content policy keeps default-src none and adds font-src self', async () => {
+  const { page } = await openNext();
+  const csp = await page.getAttribute('meta[http-equiv=Content-Security-Policy]', 'content');
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /font-src 'self'/);
+  assert.doesNotMatch(csp, /https?:/);
+});
+
+for (const scheme of ['dark', 'light']) {
+  test(`next: every text pair and graphic meets its contrast bar (${scheme} page)`, async () => {
+    const { page } = await openNext(1280, undefined, { colorScheme: scheme });
+    const t = await page.evaluate(() => Object.fromEntries(['page', 'panel', 'panel2', 'ink', 'sub', 'mute', 'accent', 'accent-bg', 'border', 'live', 'cta-a', 'cta-b', 'cta-text', 'done-a', 'done-b', 'done-text']
+      .map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim()])));
+    const text = [['ink', 'page'], ['ink', 'panel'], ['sub', 'panel'], ['sub', 'panel2'], ['mute', 'panel'], ['mute', 'panel2'], ['accent', 'panel'], ['accent', 'accent-bg'], ['ink', 'accent-bg'],
+      ['cta-text', 'cta-a'], ['cta-text', 'cta-b'], ['done-text', 'done-a'], ['done-text', 'done-b']];
+    for (const [f, b] of text) assert.ok(ratio(t[f], t[b]) >= 4.5, `${scheme}: ${f} on ${b} is ${ratio(t[f], t[b]).toFixed(2)}`);
+    // Graphics: the selected ring and the live dot; in light also the unselected control border.
+    const graphics = [['accent', 'panel'], ['live', 'panel'], ...(scheme === 'light' ? [['border', 'panel']] : [])];
+    for (const [f, b] of graphics) assert.ok(ratio(t[f], t[b]) >= 3, `${scheme}: ${f} on ${b} is ${ratio(t[f], t[b]).toFixed(2)}`);
+    // And the page really wears its tokens.
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), `rgb(${[1, 3, 5].map((i) => parseInt(t.page.slice(i, i + 2), 16)).join(', ')})`);
+  });
+}
+
+test('next: the pink gradient appears only on Copy, the brand mark and the header line', async () => {
+  const { page } = await openNext();
+  const found = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('*')) for (const pseudo of [null, '::before', '::after']) {
+      if (getComputedStyle(el, pseudo).backgroundImage.includes('rgb(255, 79, 158)')) out.push(`${el.tagName.toLowerCase()}.${String(el.className.baseVal ?? el.className).split(' ')[0]}${pseudo || ''}`);
+    }
+    return out;
+  });
+  const allowed = (n) => n === 'i.' || n === 'header.top::after' || n.startsWith('button.copy');
+  assert.deepEqual(found.filter((n) => !allowed(n)), []);
+  assert.ok(found.includes('header.top::after'), 'the header line is there');
+  assert.ok(found.includes('i.'), 'the brand mark is there');
+});
+
+test('next: reduced motion stills the Orbits, the stars and the smooth scroll', async () => {
+  const { page } = await openNext(1280, undefined, { reducedMotion: 'reduce' });
+  assert.equal(await page.evaluate(() => document.querySelector('.orbits').animationsPaused()), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.space'), '::before').animationName), 'none');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), 'auto');
+  const moving = await openNext();
+  assert.equal(await moving.page.evaluate(() => document.querySelector('.orbits').animationsPaused()), false);
+});
+
+test('next: Install opens a dialog of four commands, each Copy puts its own command on the clipboard, Esc gives focus back', async () => {
+  const { page } = await openNext();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
+  await page.getByRole('button', { name: 'First time? Install juice' }).click();
+  assert.equal(await page.evaluate(() => document.getElementById('install').open), true);
+  assert.equal(await page.locator('#install [data-copy]').count(), 4);
+  const names = await page.$$eval('#install [data-copy]', (bs) => bs.map((b) => b.getAttribute('aria-label')));
+  assert.ok(names.every((n) => /^Copy /.test(n || '')), String(names));
+  assert.equal(new Set(names).size, 4, 'no two alike');
+  for (const id of ['install1', 'install2', 'install3', 'install4']) {
+    await page.click(`[data-copy=${id}]`);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.textContent(`#${id}`), id);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.getElementById('install').open), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'inst');
+});
+
+test('next: the hero reads like the status line: used %, countdowns, violet Fable', async () => {
+  const { page } = await openNext();
+  assert.match(await page.textContent('#hterm'), /Session.*47%.*resets in 2h 10m/);
+  assert.ok((await page.innerHTML('#hterm')).includes(VIOLET));
+});
+
+test('next: the keyboard reaches the hero and sees its focus ring; its name is the spoken words', async () => {
+  const { page } = await openNext(390);
+  let id = '';
+  for (let i = 0; i < 12 && id !== 'hterm'; i++) { await page.keyboard.press('Tab'); id = await page.evaluate(() => document.activeElement.id); }
+  assert.equal(id, 'hterm');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('hterm')).outlineStyle), 'none');
+  const name = await page.getAttribute('#hterm', 'aria-label');
+  assert.match(name, /Session.*47%.*resets in 2h 10m/);
+  assert.doesNotMatch(name, /[─-▟]/);
 });
