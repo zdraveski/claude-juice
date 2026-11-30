@@ -136,3 +136,12 @@ test('the preview offers only the batteries its plan has', () => {
   assert.equal(offered({ ...VIEW, plan: 'payg' }, 'session'), false);
   assert.equal(offered({ ...VIEW, plan: 'payg' }, 'memory'), true);
 });
+
+test('marks is a single choice: the preview and the command follow it', () => {
+  const st = choose(reset(), 'marks', 'faces');
+  assert.equal(st.s.marks, 'faces');
+  assert.match(cmd(st), / marks=faces/);
+  const plain = (s) => previewOf(s, VIEW).text.replace(/\x1b\[[0-9;]*m/g, '');
+  assert.match(plain(st.s), /\(\S+\)/, 'a battery that needs you, or a fine one, wears a face');
+  assert.doesNotMatch(plain(reset().s), /\(\S+\)/, 'Classic draws no face');
+});

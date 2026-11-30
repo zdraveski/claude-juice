@@ -66,10 +66,10 @@ test('a screen reader hears each card by its name, not the whole preview drawn i
   assert.equal(await page.locator('.thumb:not([aria-hidden=true]), .chips:not([aria-hidden=true])').count(), 0);
 });
 
-test('loads with no errors: 15 looks, 7 layouts, 14 colour sets plus your own', async () => {
+test('loads with no errors: 15 looks, 6 layouts, 14 colour sets plus your own', async () => {
   const { page, errors } = await open();
   assert.equal(await page.locator('[data-look]').count(), 15);
-  assert.equal(await page.locator('[data-layout]').count(), 7);
+  assert.equal(await page.locator('[data-layout]').count(), 6);
   assert.equal(await page.locator('[data-preset]').count(), 15);
   assert.deepEqual(errors, []);
 });
@@ -97,7 +97,56 @@ test('the battery style says which layouts show it when a picked style is hidden
   assert.doesNotMatch(await hint(), /keeps its own shapes/);
   await page.click('[data-layout=segments]');
   await page.click('[data-key=battery][data-v=pie]');
-  assert.match(await hint(), /Classic segments keeps its own shapes: styles show in Status bar and Tightest first/);
+  assert.match(await hint(), /Classic segments keeps its own shapes. Only Status bar and Tightest first draw these./);
+});
+
+// The groups dim in the layouts that draw their own shapes; the hint says why from the start, and the dimmed groups point at it.
+test('in a layout that ignores the battery style, the hint says so before any style is picked, and the dimmed groups point at it', async () => {
+  const { page } = await open();
+  const hint = () => page.textContent('[data-hint=battery]');
+  const groups = page.locator('.seg:has([data-key=battery])');
+  assert.doesNotMatch(await hint(), /Only Status bar and Tightest first/, 'Status bar draws them: nothing to explain');
+  assert.match(await hint(), /Classic is the old flat look/);
+  for (const g of await groups.all()) assert.equal(await g.getAttribute('aria-describedby'), null);
+  await page.click('[data-layout=panel]');
+  assert.equal(await page.getAttribute('[data-key=battery][data-v=glossy]', 'aria-pressed'), 'true', 'still the default style');
+  assert.match(await hint(), /Only Status bar and Tightest first draw these./);
+  assert.doesNotMatch(await hint(), /Classic is the old flat look/);
+  const id = await page.locator('[data-hint=battery]').getAttribute('id');
+  assert.ok(id);
+  assert.equal(await groups.count(), 2);
+  for (const g of await groups.all()) assert.equal(await g.getAttribute('aria-describedby'), id);
+  await page.click('[data-layout=focus]');
+  for (const g of await groups.all()) assert.equal(await g.getAttribute('aria-describedby'), null);
+  assert.doesNotMatch(await hint(), /Only Status bar/);
+});
+
+test('the battery row is two labelled groups, Battery (6) and Shape (16), and both dim outside Status bar and Tightest first', async () => {
+  const { page } = await open();
+  const group = (label) => page.locator(`[role=group][aria-label="${label}"]:has([data-key=battery])`);
+  assert.equal(await group('Battery').locator('button').count(), 6);
+  assert.equal(await group('Shape').locator('button').count(), 16);
+  const dimmed = () => page.locator('.seg.dim:has([data-key=battery])').count();
+  assert.equal(await dimmed(), 0);
+  await page.click('[data-layout=segments]');
+  assert.equal(await dimmed(), 2);
+  await page.click('[data-layout=bar]');
+  assert.equal(await dimmed(), 0);
+});
+
+test('the marks row: picking Faces changes the preview and the command', async () => {
+  const { page } = await open();
+  assert.equal(await page.locator('[data-key=marks]').count(), 4);
+  assert.equal(await page.textContent('[data-key=marks][data-v=classic]'), 'Classic (! and !!)');
+  assert.equal(await page.locator('.seg.dim:has([data-key=marks])').count(), 0, 'every layout draws marks, so the row never dims');
+  const before = await page.textContent('#out');
+  await page.click('[data-key=marks][data-v=faces]');
+  assert.notEqual(await page.textContent('#out'), before);
+  assert.match(await page.textContent('#out'), /\(\S+\)/);
+  assert.match(await cmd(page), / marks=faces/);
+  await page.click('[data-layout=segments]');
+  assert.match(await page.textContent('#out'), /\(\S+\)/, 'a layout with its own shapes still shows the face');
+  assert.equal(await page.locator('.seg.dim:has([data-key=marks])').count(), 0);
 });
 
 test('hovering a look previews it without choosing it', async () => {
@@ -174,19 +223,22 @@ test('a screen reader hears the live preview as words, and they follow every red
   assert.notEqual(await name(), before);
 });
 
-test('the Fuse layout: its card, and a screen reader hears what its glyphs say', async () => {
+// Faces and shapes are drawn with signs the label would strip, which took the warning away from a screen reader.
+test('a screen reader still hears the warning when the marks are faces or shapes', async () => {
   const { page } = await open();
   await page.click('#popts summary');
-  await page.click('[data-layout=fuse]');
-  assert.equal(await page.getAttribute('[data-layout=fuse]', 'aria-pressed'), 'true');
-  assert.match(await page.textContent('[data-layout=fuse]'), /Fuse.*runs out/s);
-  await page.click('[data-view=width] [data-v=wide]');
+  const name = () => page.getAttribute('#out', 'aria-label');
   await page.click('[data-view=state] [data-v=trouble]');
-  const name = await page.getAttribute('#out', 'aria-label');
-  // GitHub's runners are on UTC, where every clock time says so ("2:44p UTC").
-  assert.match(name, /SESSION 88%!! runs out 2:44p( UTC)? refills 4:25p/);
-  assert.match(name, /WEEKLY 95%!! runs out 9:48p/);
-  assert.doesNotMatch(name, /[━╳┄○►›»◆│]/u);
+  for (const marks of ['faces', 'shapes', 'spine']) {
+    await page.click(`[data-key=marks][data-v=${marks}]`);
+    assert.match(await name(), /!!/, `${marks}: a red battery is "!!"`);
+  }
+  await page.click('[data-view=state] [data-v=busy]');
+  await page.click('[data-key=marks][data-v=shapes]');
+  assert.match(await name(), /! Weekly/, 'an amber battery is "!"');
+  assert.doesNotMatch(await name(), /^!+ ?Opus/, "the model's own diamond is not a warning");
+  await page.click('[data-key=marks][data-v=faces]');
+  assert.doesNotMatch(await name(), /^_^|_/, 'a fine face says nothing');
 });
 
 test('each Copy button says what it copies', async () => {

@@ -41,7 +41,7 @@ export function startFrom(hash, savedText, current) {
 // A look sets several things at once, and the order and colour pickers follow it; what was chosen stays chosen.
 export const chooseLook = (st, id) => fromSettings(applySet(st.s, [`look=${id}`]).settings, st);
 
-// One of the page's single choices (layout, cost, ends, battery, terminal, motion, order, refills).
+// One of the page's single choices (layout, cost, ends, battery, marks, terminal, motion, order, refills).
 export function choose(st, key, value) {
   const next = put(st, key, value);
   if (key === 'motion') next.motionChosen = true; // from now on the command says motion=, even Still

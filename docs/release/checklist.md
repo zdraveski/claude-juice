@@ -85,7 +85,7 @@ Run `node scripts/terminal-check.js` in the terminal and answer its six question
 
 - [x] VS Code on Windows: all five yes (1.0.0); all six yes, dark (1.6.0, 2026-11-27)
 - [ ] VS Code on macOS: dark / light, rounded ends OK / truecolor OK
-- [x] Windows Terminal: all five yes (1.0.0)
+- [x] Windows Terminal: all five yes (1.0.0); all six yes, dark (1.7.0, 2026-11-30)
 - [ ] iTerm2: dark / light, rounded ends OK / truecolor OK
 - [ ] macOS Terminal: dark / light, rounded ends OK / truecolor OK
 - [ ] One Linux terminal (name it here): dark / light, rounded ends OK / truecolor OK

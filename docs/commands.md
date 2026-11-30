@@ -29,14 +29,15 @@ Each row is one `key=value` for `/juice set`. The default is first.
 
 | Key | Values | Example |
 |:---|:---|:---|
-| `layout` | `bar` (default), `segments`, `focus`, `panel`, `pills`, `tank`, `fuse` | `/juice set layout=pills` |
+| `layout` | `bar` (default), `segments`, `focus`, `panel`, `pills`, `tank` | `/juice set layout=pills` |
 | `show` | A comma list, in order, from `model`, `effort`, `memory`, `session`, `fable`, `week`, `budget` | `/juice set show=model,session,week` |
 | `order` | `yours` (default), `urgent`, `fullest` | `/juice set order=urgent` |
 | `cost` | `auto` (default), `on`, `off` | `/juice set cost=off` |
 | `look` | ([pictures and notes](guide.md#ready-made-looks)) `juice`, `basics`, `spotlight`, `everything`, `retro`, `quiet`, `nightowl`, `easy`, `colorblind`, `anywhere`, `costwatch`, `fablefirst`, `capsule`, `roadtrip`, `sand` | `/juice set look=quiet` |
 | `colors` | ([colour sets](guide.md#colour-sets)) `claude` (default), `frost`, `calm`, `safe`, `bold`, `ocean`, `midnight`, `vampire`, `candy`, `forest`, `sunset`, `solar`, `rose`, `terminal`, or your own | `/juice set colors=ocean` |
 | `ends` | `auto` (default), `round`, `plain` | `/juice set ends=plain` |
-| `battery` | `glossy` (default), `classic`, `outline`, `hot`, `liquid`, `pace`, `pie`, `sand`, `slider`, `race`, `lives`, `dots`, `chevrons`, `ruler` | `/juice set battery=outline` |
+| `battery` | `glossy` (default), `classic`, `outline`, `hot`, `liquid`, `pace`, `pie`, `sand`, `slider`, `race`, `lives`, `dots`, `chevrons`, `ruler`, `clock`, `led`, `blocks`, `twin`, `tiers`, `forecast`, `redline`, `fire` | `/juice set battery=outline` |
+| `marks` | `classic` (default), `faces`, `shapes`, `spine` | `/juice set marks=faces` |
 | `terminal` | `auto` (default), `dark`, `light` | `/juice set terminal=light` |
 | `truecolor` | `auto` (default), `on`, `off` | `/juice set truecolor=on` |
 | `refills` | `always` (default), `warnings` (reset times only when something needs you) | `/juice set refills=warnings` |
@@ -46,7 +47,7 @@ Each row is one `key=value` for `/juice set`. The default is first.
 Notes:
 
 - `look` sets layout, show, order, colors, cost, refills and ends in one go. `look=sand` also sets `battery=sand`, and any other look puts `battery=sand` back to `glossy`. Put other keys after it. See the [guide](guide.md#ready-made-looks).
-- `layout` names: `pills` is Capsules, `tank` is Fuel tank, `focus` is Tightest first, `segments` is Classic segments, `fuse` is Fuse.
+- `layout` names: `pills` is Capsules, `tank` is Fuel tank, `focus` is Tightest first, `segments` is Classic segments.
 - `show` uses `week` for Weekly.
 - The setting is spelled `colors`. The text elsewhere says colours.
 - `colors` of your own: `dark:#rrggbb,#rrggbb,#rrggbb,#rrggbb/light:#rrggbb,#rrggbb,#rrggbb,#rrggbb`. The four colours are plenty left, going fast, almost empty, accent. juice saves what you type and warns when one is hard to read.

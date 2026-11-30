@@ -61,8 +61,8 @@ To undo it, `/juice restore` puts your old status line back. Then remove juice i
 </picture>
 
 - Green: plenty left. A thin line on the battery marks an even pace.
-- Amber with `!`: you are going a bit fast. At this pace you will use most of it before it resets.
-- Red with `!!`: nearly empty, or half used and heading for empty before the reset.
+- Amber with `!` (or the face or shape you picked): you are going a bit fast. At this pace you will use most of it before it resets.
+- Red with `!!` (or the face or shape you picked): nearly empty, or half used and heading for empty before the reset.
 
 An amber or red battery also says when it runs out, for example "runs out ~4:04 PM, resets in 2h 10m". The [guide](docs/guide.md#what-the-batteries-mean) has the exact rules.
 

@@ -701,6 +701,21 @@ test('set warns when a battery style won\'t show in the layout, not for the defa
   assert.doesNotMatch((await run(env(), ['set', 'layout=panel', 'battery=glossy'])).out, /keeps its own shapes/);
 });
 
+test('/juice set marks=faces saves and draws', async () => {
+  const { runStatusLine } = await import('../plugin/src/statusline.js');
+  for (const layout of ['bar', 'panel']) {
+    const d = env();
+    await run(d, ['set', 'layout=' + layout]);
+    const r = await run(d, ['set', 'marks=faces']);
+    assert.equal(r.code, 0);
+    assert.match(r.out, /^Changed: marks/, layout);
+    assert.doesNotMatch(r.out, /Warning/, layout);
+    assert.equal(json(join(d, 'juice.json')).marks, 'faces');
+    const line = await runStatusLine({ stdinText: JSON.stringify({ context_window: { used_percentage: 91 } }), env: { CLAUDE_CONFIG_DIR: d }, now: new Date(), platform: 'linux', spawnDetached() {} });
+    assert.match(line.replace(/\x1b\[[\d;]*m/g, ''), /Memory .*91%.* \(@_@\)/, layout + ': the line it draws carries a face');
+  }
+});
+
 test('set, get, and bad set', async () => {
   const d = env();
   const r = await run(d, ['set', 'layout=panel']);

@@ -1,4 +1,5 @@
 import { vis, cut, strip } from './ansi.js';
+import { MARK_PARTS } from './marks.js';
 
 // [ctx.fit flag, label shown to the user], least important first. The batteries are what juice is for,
 // so hiding the ones that are fine is the very last step, after every word and space has given way.
@@ -20,10 +21,6 @@ export const RESERVE = 4;
 // Steps that make things smaller without hiding any of them.
 const SQUEEZES = ['tight', 'small', 'shortWords', 'bare'];
 
-// A limit's name, number and mark, the least the cut keeps of an item. The Fuse layout's one-column marks are
-// built from code points: src/ never holds them as raw characters.
-const HEAD = new RegExp(String.raw`^(?: [│·] | *)(?:\S+ )?\d+%(?: used| left)?(?: ?!!| ?!|[${String.fromCharCode(0x203a, 0xbb)}])?`);
-
 const widest = (t) => Math.max(...t.split('\n').map(vis));
 
 // The last resort cuts between items, never through a number or a time. Items are two or more spaces apart, or
@@ -31,6 +28,8 @@ const widest = (t) => Math.max(...t.split('\n').map(vis));
 // ("Week 95%!!", "Week 5% left!!") if they fit, else it goes; a first item too long for the window keeps the same.
 // Only an item without even that much room is cut mid-way.
 const GAP = / {2,}| [│·] /g;
+// An item's head: an optional lead (a shape or the spine's edge), the name, the number, " used" or " left", then the mark.
+const HEAD = new RegExp(`^(?: [│·] | *)(?:(?:${MARK_PARTS.leads.join('|')}) ?)?(?:\\S+ )?\\d+%(?: used| left)?(?: ?(?:${MARK_PARTS.tails.join('|')}))?`);
 function wholeItems(ln, columns) {
   const plain = strip(ln);
   const gap = Math.max(0, ...[...plain.matchAll(GAP)].map((m) => m.index).filter((i) => i > 0 && i <= columns - 2));
@@ -45,11 +44,9 @@ function wholeItems(ln, columns) {
 const without = (flags, flag) => { const rest = { ...flags }; delete rest[flag]; return rest; };
 
 export function fit(layoutFn, data, ctx, columns) {
-  // A layout may bring its own steps and squeezes (Fuse does); the others share the ones above.
-  const steps = layoutFn.steps ?? FIT_STEPS, squeezes = layoutFn.squeezes ?? SQUEEZES;
   const draw = (flags) => layoutFn(data, { ...ctx, fit: flags });
   let flags = {}, text = draw(flags);
-  for (const [flag] of steps) {
+  for (const [flag] of FIT_STEPS) {
     if (widest(text) <= columns) break;
     flags = { ...flags, [flag]: true };
     text = draw(flags);
@@ -58,8 +55,8 @@ export function fit(layoutFn, data, ctx, columns) {
   // more important is hidden. Squeezing hides nothing, so once a later step has freed room, each squeeze that
   // still fits is undone, most important first.
   if (widest(text) <= columns) {
-    for (const [flag] of [...steps].reverse()) {
-      if (!flags[flag] || !squeezes.includes(flag)) continue;
+    for (const [flag] of [...FIT_STEPS].reverse()) {
+      if (!flags[flag] || !SQUEEZES.includes(flag)) continue;
       const next = draw(without(flags, flag));
       if (widest(next) <= columns) { flags = without(flags, flag); text = next; }
     }
@@ -71,7 +68,7 @@ export function fit(layoutFn, data, ctx, columns) {
   }
   let dropped;
   return { text, get dropped() {
-    dropped ??= steps.filter(([flag]) => flags[flag] && draw(without(flags, flag)) !== fitted).map(([, label]) => label)
+    dropped ??= FIT_STEPS.filter(([flag]) => flags[flag] && draw(without(flags, flag)) !== fitted).map(([, label]) => label)
       .concat(cutEnd ? ['the end of the line'] : []);
     return dropped;
   } };

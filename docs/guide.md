@@ -10,7 +10,7 @@ How to read juice, and every way to change how it looks. New here? [Install juic
 - Green is fine, amber with ! is going fast, red with !! is nearly out.
 - To change anything, type `/juice` and say what you want. [Commands](commands.md) lists them all.
 
-[The batteries](#what-the-batteries-mean) · [Looks](#ready-made-looks) · [Layouts](#seven-layouts) · [Colours](#colour-sets) · [Battery style](#battery-style) · [Change how it looks](#change-how-it-looks) · [How the numbers are worked out](#how-the-numbers-and-colours-are-worked-out) · [Motion and refresh](#motion-and-refresh) · [By system](#by-system)
+[The batteries](#what-the-batteries-mean) · [Looks](#ready-made-looks) · [Layouts](#six-layouts) · [Colours](#colour-sets) · [Battery style](#battery-style) · [Warning marks](#warning-marks) · [Change how it looks](#change-how-it-looks) · [How the numbers are worked out](#how-the-numbers-and-colours-are-worked-out) · [Motion and refresh](#motion-and-refresh) · [By system](#by-system)
 
 ## What the batteries mean
 
@@ -97,7 +97,7 @@ Type `/juice look 7` to switch to number 7. `/juice looks` prints all 15.
 
 </details>
 
-## Seven layouts
+## Six layouts
 
 A look and a layout are different things. A look picks a layout and more. Spotlight, for example, is a look that uses the Tightest first layout.
 
@@ -109,31 +109,8 @@ A look and a layout are different things. A look picks a layout and more. Spotli
 | Panel | Each battery gets its own row, with the most detail. | Everything |
 | Capsules | Each battery is a rounded capsule. A fine one stays dark; one that needs you fills with its colour, and only that one says its times. | Capsule |
 | Fuel tank | Shows what is left instead of what is used, like a fuel gauge: the bar empties as you work. | Road trip |
-| Fuse | Shows when each limit runs out and how long you then wait, instead of how full it is. | No look uses it: type `/juice set layout=fuse` |
 
 The batteries keep the order you chose. To let them move instead, type `/juice put the one that needs me first` (red, then amber, then fine) or `/juice put the fullest first`. `/juice keep my order` puts them back.
-
-### Reading the Fuse layout
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="images/fuse-light.png">
-  <img src="images/fuse-dark.png" alt="The Fuse layout three times: calm, busy, and in trouble. In trouble, Session is at 88% and its fuse burns until it runs out at 2:44, then waits until it refills at 4:25; Weekly is at 95% and runs out at 9:48.">
-</picture>
-
-`SESSION 88%!! ━━╳┄┄┄┄┄┄○ ►2:44p ○4:25p` reads as a fuse burning down:
-
-- `━` is what you still have, `╳` is where it runs out, `┄` is the wait, and `○` is where it refills.
-- `►2:44p` is when it runs out. `○4:25p` is when it refills.
-- Only the limit that needs you most gets the fuse, and only that one says its refill time. The reset-times setting changes nothing here.
-- On the other limits, `│` is an even pace and `◆` is you. `◆` on the right of `│` (`│◆`, `│━◆`) means you are ahead of it, and on the left (`◆│`, `◆┄│`) means you are behind it. The longer the line between them, the further. `◆` alone means you are about on pace.
-- An amber limit that will run out draws a trail of `›` up to its time: `│◆››››►Sat 5:56p` means you are ahead of pace and keep going until Saturday.
-- `►now` means the limit is used up.
-- In a narrow window, `»` stands for `!!` and `›` for `!`: `MEM 91%»`.
-- Capitals mean red, a capital first letter means amber, and lowercase means fine, so it reads without colour.
-- An amber limit's `+10` or `-4` is how many points you are ahead of or behind an even pace. Amber with a minus means it is on track to end close to full.
-- Memory and Budget have no pace, so they show only a name and a number.
-
-It needs a font that has `╳`, `┄` and `━`. The old Windows console fonts (Courier New, Lucida Console) don't have them.
 
 ## Colour sets
 
@@ -148,7 +125,7 @@ Every colour in the 13 fixed sets reads at a contrast of 4.5:1 or more on its te
 
 ## Battery style
 
-The batteries in the Status bar and Tightest first layouts can be drawn six ways, or swapped for one of eight shapes. The other layouts keep their own shapes.
+The batteries in the Status bar and Tightest first layouts can be drawn six ways, or swapped for one of sixteen shapes. The other layouts keep their own shapes.
 
 | Style | What it looks like |
 |:---|:---|
@@ -171,10 +148,38 @@ The shapes put the number after them, and read without colour too.
 | Dots | `••••···· 47%` | A string of beads. |
 | Chevrons | `▸▸▸▹▹▹ 47%` | Arrows that march on as you use it. |
 | Ruler | `┣━━╋━────┫ 47%` | A ruler with even use as a tick. Here the tick is inside the fill, so you are ahead. On pace it sits on the fill's end. Behind, it stands past it as `┿`. |
+| Clock dots | `●●◐○○ 47%` | One dot per hour (Session) or day (Weekly), with a half dot between. Dots used ahead of the clock turn amber, then red. |
+| LED dots | `●●●●●○○○○○ 47%` | White dots that turn red when nearly out. |
+| Time blocks | `▮▮▯▯▯ 47%` | One block per hour or day, filled as you use it. |
+| Twin track | `█████▄···· 47%` | The top half is what you used, the bottom half is the time gone. |
+| Pace tiers | `+++++····· 47%` | `+` up to even pace, `#` past it, `!` near the end. |
+| Forecast | `======xxxx-- 47%` | `x` is what you will use before the reset, at this pace. |
+| Redline | `[-----v--==##] 47%` | A needle (`v`) on a gauge with an amber zone (`=`) and a red one (`#`). |
+| Fire edge | `█████····· 47%` | The fill smoulders at its end when it turns amber or red. |
 
-The Pace race and Ruler examples are 47% used with 40% of the window gone. Pie, Sand, Chevrons, Lives and Ruler need a font that has those signs (Cascadia Code, JetBrains Mono and Menlo do). If you see boxes, pick another.
+The Pace race and Ruler examples are 47% used with 40% of the window gone. The eight newest are Session at 47% with a little over half of the 5 hours gone. Pie, Sand, Chevrons, Lives, Ruler, Clock dots, Time blocks and Fire edge need a font that has the signs `◐ ▮ ▯ ▓ ▒` and the others above (Cascadia Code, JetBrains Mono and Menlo do). If you see boxes, pick another.
 
-Pick one in the customizer, or type `/juice set battery=outline` (or glossy, classic, outline, hot, liquid, pace, pie, sand, slider, race, lives, dots, chevrons, ruler).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/shapes-dark.png">
+  <img src="images/shapes-light.png" alt="The eight newest shapes and the three warning marks, one per row. Each row shows Memory 74% and Session 47% on one line, and Weekly 88% in red with its warning on the next.">
+</picture>
+
+Pick one in the customizer, or type `/juice set battery=outline` (or glossy, classic, outline, hot, liquid, pace, pie, sand, slider, race, lives, dots, chevrons, ruler, clock, led, blocks, twin, tiers, forecast, redline, fire).
+
+## Warning marks
+
+When a battery needs you, juice says so beside it. The default is `!` for amber and `!!` for red. Marks work in every layout, and read without colour.
+
+| Marks | Fine | Amber | Red |
+|:---|:---|:---|:---|
+| ! and !! (the default, `classic`) | nothing | `!` | `!!` |
+| Faces | `(^_^)` after the number | `(-_-;)` | `(@_@)` |
+| Shapes | `○` before the name | `◆` | `▲` |
+| Spine | a thick edge `▊` before the name, and a thin `▎` after its words | the edges and `!` | the edges and `!!` |
+
+Pick one in the customizer, or type `/juice set marks=faces` (or classic, shapes, spine). In a narrow window a fine face and the spine's closing edge go with the spacing. An amber or red face, a shape and the spine's thick edge stay to the end, because they are the warning.
+
+Shapes and Spine need a font with ○ ◆ ▲ ▊ ▎.
 
 ## Change how it looks
 
@@ -233,14 +238,12 @@ In a narrow window juice makes room one step at a time. Whatever it frees gets u
 
 1. Badges, reset times, the effort word and the cost go first.
 2. Then the effort level and the model name.
-3. Then spacing, battery size, an amber battery's run-out time, the reset time beside a run-out time, and shorter warning words.
+3. Then spacing (a fine face and the spine's closing edge go with it), battery size, an amber battery's run-out time, the reset time beside a run-out time, and shorter warning words.
 4. Then every battery shows as words only (`Session 88%!! out ~2:44 PM`).
 5. Then the batteries that are fine go, then the amber ones.
 6. Last goes a red battery's words ("out ~2:44 PM"), so a red battery itself is the last thing to go.
 
 Only in a very small window is the end of the line cut.
-
-The Fuse layout has its own order. Badges, the refill time, the effort word and the cost's word go first, and the fuse gets shorter. Then names shorten (`MEM 91%»`) and the pace marks go. Then the effort level and the model go, then the limits that are fine, then the amber ones. Then the fuse goes, then the run-out times and pace figures, and the cost goes last.
 
 </details>
 

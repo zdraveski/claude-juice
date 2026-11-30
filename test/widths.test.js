@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { vis, cut, strip, fg } from '../plugin/src/render/ansi.js';
 
 // Every glyph juice draws, with the columns terminals give it, written by hand so a Node Unicode update can't move one.
-const ONE = '╳┄►›»·•…─━│┣┫┿╋▀▁▂▃▅▆█▉▊▋▌▍▎▏░▕■▪▰▱▸▹◆○●◑◔◕♡♥✓⠂⡀⣀⣄⣤⣦⣶⣷⣿';
+const ONE = '·•…─━│┣┫┿╋▀▁▂▃▄▅▆█▉▊▋▌▍▎▏░▒▓▕■▪▰▱▸▹◆○●▲◐◑◔◕▮▯♡♥✓⠂⡀⣀⣄⣤⣦⣶⣷⣿';
 const WIDE = { '日': 2, '✅': 2, '🙂': 2, '♥️': 2, '▪️': 2, '️': 0 };
 
 test('widths: every glyph juice draws has its pinned column count', () => {
@@ -22,6 +22,14 @@ test('widths: every non-ASCII character in src/ is in the table, so a new glyph 
   }
   found.delete('﻿'); // the BOM juice strips from files
   assert.deepEqual([...found].filter((ch) => !ONE.includes(ch)), []);
+});
+
+// These glyphs come from code points, so the scan above cannot see them. A raw one in src/ would pass for the wrong reason.
+test("the new looks' glyphs are never typed raw in src/", () => {
+  const NEW = String.fromCharCode(0x25d0, 0x25ae, 0x25af, 0x2584, 0x2592, 0x2593, 0x25b2);
+  for (const f of readdirSync(new URL('../plugin/src', import.meta.url), { recursive: true, withFileTypes: true })) {
+    if (f.isFile() && f.name.endsWith('.js')) for (const ch of NEW) assert.ok(!readFileSync(join(f.parentPath, f.name), 'utf8').includes(ch), `U+${ch.codePointAt(0).toString(16)} raw in ${f.name}`);
+  }
 });
 
 test('vis and cut: a character plus VS16 is two columns, and cut never splits the pair', () => {
@@ -61,14 +69,4 @@ test('text that already fits is never segmented, even with an emoji or an accent
     const { cut, strip, fg } = await import(${JSON.stringify(url)});
     process.stdout.write(strip(cut(fg('#ffffff', '☀️ +12°C café 👍🏽'), 40)));`;
   assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' }), '☀️ +12°C café 👍🏽');
-});
-
-// The glyphs the Fuse layout brought are built from code points (String.fromCharCode), so src/ stays free of them.
-test('widths: the Fuse layout\'s new glyphs are never typed raw in src/', () => {
-  const NEW = '╳┄►›»';
-  for (const f of readdirSync(new URL('../plugin/src', import.meta.url), { recursive: true, withFileTypes: true })) {
-    if (!f.isFile() || !f.name.endsWith('.js')) continue;
-    const text = readFileSync(join(f.parentPath, f.name), 'utf8');
-    for (const ch of NEW) assert.ok(!text.includes(ch), `${f.name} holds a raw U+${ch.codePointAt(0).toString(16)}`);
-  }
 });

@@ -86,3 +86,11 @@ test('running out exactly at the reset is amber, and "runs out" is never the res
 test('memLevel', () => {
   assert.equal(memLevel(69), 'ok'); assert.equal(memLevel(70), 'warn'); assert.equal(memLevel(85), 'crit');
 });
+
+test('projected is the forecast once the early-pace grace is over', () => {
+  assert.equal(Math.round(A(47, 7800, H5).projected), 83, 'the pace so far, carried to the end of the window');
+  assert.equal(A(10, H5 - 20 * 60, H5).projected, undefined, '20 minutes in, inside the 30-minute grace');
+  assert.ok(A(84, H5 - 24 * 60, H5).projected > 100, 'half used counts, as it does for the level');
+  assert.equal(assess({ used: 40, resetsAt: null, windowSec: null }, NOW).projected, undefined, 'a Budget has no window');
+  assert.equal(A(40, -60, H5).projected, undefined, 'a limit whose reset has passed');
+});

@@ -6,12 +6,12 @@ import { pathToFileURL } from 'node:url';
 const REPO = join(import.meta.dirname, '../../');
 const imp = (p) => import(pathToFileURL(REPO + p).href);
 const { render } = await imp('plugin/src/render/index.js');
-const { DEFAULTS, SHOW_IDS, LOOKS } = await imp('plugin/src/schema.js');
+const { DEFAULTS, SHOW_IDS, LOOKS, NAMES } = await imp('plugin/src/schema.js');
 const { NEUTRAL, PRESETS } = await imp('plugin/src/render/palette.js');
 const { SAMPLES } = await imp('plugin/src/samples.js');
 const { ansiToHtml } = await imp('plugin/src/render/html.js');
 
-export { LOOKS, PRESETS, NEUTRAL, SAMPLES };
+export { LOOKS, NAMES, PRESETS, NEUTRAL };
 export const busy = SAMPLES.busy;
 export const THEMES = ['dark', 'light'];
 const settings = (o = {}) => ({ ...DEFAULTS, show: [...SHOW_IDS], badges: [], ...o });

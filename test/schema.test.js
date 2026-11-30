@@ -7,7 +7,7 @@ const A = { plentyLeft: '#11AA22', goingFast: '#223344', almostEmpty: '#abcdef',
 const custom = { dark: A, light: { ...A, accent: '#ffffff' } };
 
 test('ids and url', () => {
-  assert.deepEqual(LAYOUT_IDS, ['bar', 'segments', 'focus', 'panel', 'pills', 'tank', 'fuse']);
+  assert.deepEqual(LAYOUT_IDS, ['bar', 'segments', 'focus', 'panel', 'pills', 'tank']);
   assert.deepEqual(PRESET_IDS, ['claude', 'frost', 'calm', 'safe', 'bold', 'ocean', 'midnight', 'vampire', 'candy', 'forest', 'sunset', 'solar', 'rose', 'terminal']);
   assert.match(CUSTOMIZER_URL, /^https:\/\//);
 });
@@ -27,6 +27,15 @@ test('sanitize defaults and unknown keys', () => {
   assert.ok(!('foo' in r.settings));
   assert.equal(r.warnings.length, 1);
   assert.match(r.warnings[0], /layout/);
+});
+
+test('a 1.6.0 juice.json with the Fuse layout draws Status bar and keeps the rest', () => {
+  const r = sanitize({ layout: 'fuse', colors: 'ocean', battery: 'pie' }, { allowBadges: true });
+  assert.equal(r.settings.layout, 'bar');
+  assert.equal(r.settings.colors, 'ocean');
+  assert.equal(r.settings.battery, 'pie');
+  // Its own sentence: Fuse is gone for good, so no "a newer juice may know it".
+  assert.deepEqual(r.warnings, ['layout: Fuse was removed in 1.7.0, using Status bar. Type /juice set layout=bar to clear this.']);
 });
 
 test('sanitize non-objects give defaults', () => {
@@ -135,6 +144,12 @@ test('applySet bad values and keys keep current value', () => {
   assert.equal(applySet(DEFAULTS, ['colors=dark:#12,#1,#1,#1/light:#1']).settings.colors, 'claude');
 });
 
+test('applySet: an unknown key says to update juice, like a bad value does', () => {
+  const [w] = applySet(DEFAULTS, ['marks2=on']).warnings;
+  assert.match(w, /^marks2=on: not a setting\./);
+  assert.match(w, /update juice: type \/plugin, update juice, restart Claude Code\.$/);
+});
+
 test('applySet colours', () => {
   assert.equal(applySet(DEFAULTS, ['colors=calm']).settings.colors, 'calm');
   const w = 'colors=dark:#11aa22,#223344,#abcdef,#000000/light:#11aa22,#223344,#abcdef,#ffffff';
@@ -160,10 +175,29 @@ test('applySet says when your own colour is hard to read, and takes Dark: as wel
   assert.match(applySet(DEFAULTS, ['colors=dark:#12,#1,#1,#1/light:#1']).warnings[0], /6-digit/);
 });
 
+test('marks is a setting: classic by default, saved, sent and kept by looks', () => {
+  assert.equal(DEFAULTS.marks, 'classic');
+  assert.deepEqual(CHOICES.marks, ['classic', 'faces', 'shapes', 'spine']);
+  assert.deepEqual(Object.keys(NAMES.marks), CHOICES.marks, 'one name per id');
+  assert.deepEqual(Object.values(NAMES.marks), ['! and !!', 'Faces', 'Shapes', 'Spine']);
+  assert.equal(applySet(DEFAULTS, ['marks=faces']).settings.marks, 'faces');
+  assert.deepEqual(applySet(DEFAULTS, ['marks=spine']).warnings, []);
+  assert.equal(applySet(DEFAULTS, ['marks=face']).settings.marks, 'classic', 'a misspelt value keeps the old one');
+  assert.match(applySet(DEFAULTS, ['marks=face']).warnings[0], /^marks: 'face' isn't valid, keeping 'classic'\. Use one of: classic, faces, shapes, spine\. If it's new, update juice: type \/plugin/);
+  assert.match(sanitize({ marks: 'face' }, { allowBadges: false }).warnings[0], /^marks: 'face' isn't valid, using 'classic'\. Use one of: classic, faces, shapes, spine\.$/);
+  const old = sanitize({ layout: 'bar' }, { allowBadges: false });
+  assert.equal(old.settings.marks, 'classic', 'a 1.6.x file has no marks');
+  assert.deepEqual(old.warnings, []);
+  assert.equal(sanitize({ marks: 'nope' }, { allowBadges: false }).settings.marks, 'classic');
+  assert.match(toCommand({ ...DEFAULTS }), / battery=glossy marks=classic refills=always$/);
+  assert.equal(applySet(DEFAULTS, ['marks=classic']).settings.marks, 'classic');
+  assert.equal(applySet(DEFAULTS, ['look=retro']).settings.marks, DEFAULTS.marks, 'a look leaves marks alone');
+});
+
 test('toCommand', () => {
   // The public page starts at Automatic: pasting a look from it keeps the person's own terminal colour.
   // Still, too: it starts at Still, and pasting must not undo the "/juice set motion=on" they chose earlier.
-  assert.equal(toCommand(DEFAULTS), '/juice set layout=bar show=model,effort,memory,session,fable,week,budget order=yours cost=auto colors=claude ends=auto battery=glossy refills=always');
+  assert.equal(toCommand(DEFAULTS), '/juice set layout=bar show=model,effort,memory,session,fable,week,budget order=yours cost=auto colors=claude ends=auto battery=glossy marks=classic refills=always');
   const mine = applySet({ ...DEFAULTS, fable: 'on', terminal: 'light', motion: 'on' }, toCommand(DEFAULTS).split(' ').slice(2)).settings;
   assert.deepEqual([mine.fable, mine.terminal, mine.motion], ['on', 'light', 'on'], 'neither their fable, terminal nor motion choice is undone');
   assert.match(toCommand(DEFAULTS, { motionChosen: true }), / motion=off$/, 'choosing Still on the page does say so');
@@ -184,7 +218,7 @@ test('toCommand round-trips through applySet, custom colours too (everything but
   const s = { ...DEFAULTS, layout: 'focus', show: ['week', 'model'], order: 'fullest', cost: 'on', colors: { dark: A, light: custom.light }, ends: 'round', battery: 'pace', terminal: 'light', refills: 'warnings', motion: 'on', fable: 'off' };
   const lower = applySet(DEFAULTS, toCommand(s).split(' ').slice(2)).settings;
   assert.deepEqual(lower, { ...sanitize(s, { allowBadges: true }).settings, fable: DEFAULTS.fable });
-  assert.equal(toCommand(s).split(' ').length, 12);
+  assert.equal(toCommand(s).split(' ').length, 13);
 });
 
 test('a share link never switches on Fable, which reads the login', () => {
@@ -281,8 +315,8 @@ test('every juice command the /juice skill runs matches its allowed-tools line, 
   assert.ok(ok('Bash', 'node --version') && ok('PowerShell', 'node --version'));
 });
 
-test('battery setting: default glossy, all fourteen ids accepted, junk falls back with a warning', () => {
-  assert.deepEqual(BATTERY_IDS, ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', 'pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler']);
+test('battery setting: default glossy, all twenty-two ids accepted, junk falls back with a warning', () => {
+  assert.deepEqual(BATTERY_IDS, ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', 'pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire']);
   assert.equal(sanitize({}, {}).settings.battery, 'glossy');
   for (const id of BATTERY_IDS) assert.equal(sanitize({ battery: id }, {}).settings.battery, id);
   const bad = sanitize({ battery: 'shiny' }, {});
@@ -296,7 +330,7 @@ test('battery setting: default glossy, all fourteen ids accepted, junk falls bac
 
 // A style picked in a layout that draws its own shapes changed nothing on screen, with no word why (1.1.0).
 test('battery set in a layout that keeps its own shapes says so; bar and focus say nothing', () => {
-  for (const layout of ['segments', 'panel', 'pills', 'tank', 'fuse']) {
+  for (const layout of ['segments', 'panel', 'pills', 'tank']) {
     const { warnings, settings } = applySet({ ...DEFAULTS, layout }, ['battery=outline']);
     assert.equal(settings.battery, 'outline', layout);
     assert.equal(warnings.length, 1, layout);

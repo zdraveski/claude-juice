@@ -1,8 +1,10 @@
 import { fg, bg, bold, inkOn, readable, vis } from './ansi.js';
 import { assess, memLevel } from './limits.js';
-import { limitNote, memoryNote, saysOut, LABELS, EFFORT, SHORT_LABELS, shortClock, paceOf, paceFigure } from './words.js';
+import { limitNote, memoryNote, saysOut, LABELS, EFFORT } from './words.js';
 import { tone } from './palette.js';
-import { ramp, chip, battery, batteryPct, batterySeg, batteryLow, form, isForm, climb, FUSE, ink, fuseTrack, paceGauge } from './pieces.js';
+import { ramp, chip, battery, batteryPct, batterySeg, batteryLow, climb } from './pieces.js';
+import { form, isForm } from './forms.js';
+import { marksFor, paint } from './marks.js';
 
 // The batteries that are plan limits (every battery in LABELS but Memory), in the order they are made.
 const LIMIT_IDS = Object.keys(LABELS).filter((id) => id !== 'memory');
@@ -95,75 +97,31 @@ function say(ctx, i) {
   return n && n.text ? fg(ctx.P[n.tone], n.text) : '';
 }
 const withSay = (ctx, i, sep) => (wants(ctx, i) && say(ctx, i) ? sep + say(ctx, i) : '');
-// Amber and red also get a mark, so the warning never depends on colour alone.
-const MARK = { ok: '', warn: '!', crit: '!!' };
-const mark = (ctx, i) => (MARK[i.level] ? fg(tone(ctx, i.level), MARK[i.level]) : '');
-// Fable is the frontier model: its bar has its own colour while fine, and warns like the rest.
-const paint = (i) => (i.id === 'fable' && i.level === 'ok' ? 'fable' : i.level);
-const spaced = (ctx, i) => (MARK[i.level] ? (ctx.fit.shortWords ? '' : ' ') + mark(ctx, i) : '');
+// What a shape needs of one item: the amount, its paint, and the pace.
+const meter = (i) => ({ used: i.used, paint: paint(i), elapsed: i.assessed?.elapsed, projected: i.assessed?.projected, windowSec: i.assessed?.windowSec });
+// An item with its marks (amber and red get one, so the warning never depends on colour alone): the lead goes before
+// its name and the close after its last part; build gets the tail, which goes after the number.
+const marked = (ctx, i, where, build) => { const m = marksFor(ctx, i, { where }); return m.lead + build(m.tail) + m.close; };
 
 // The last fit step: the battery as words only, so its number, warning and time survive a narrow window.
-const bare = (ctx, i, sep) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + mark(ctx, i) + withSay(ctx, i, sep);
+const bare = (ctx, i, sep) => marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail + withSay(ctx, i, sep));
 
 // The bar's picture: a shape with its number after it, or a battery with the number inside.
 const barPicture = (ctx, i) => (isForm(ctx)
-  ? form(ctx, i.used, paint(i), ctx.fit.small, i.assessed?.elapsed) + ' ' + num(ctx, `${i.used}%`, i.level)
+  ? form(ctx, meter(i), ctx.fit.small) + ' ' + num(ctx, `${i.used}%`, i.level)
   : batteryPct(ctx, i.used, paint(i), ctx.fit.small ? 5 : 7, i.assessed?.elapsed));
-
-// ---------- Fuse: when each limit runs out, and how long the wait is ----------
-// Its own narrow-window steps, least important first (fit.js reads them): names shorten before the model goes,
-// and the cost goes last. 'small' and 'shortWords' only shrink things, so they are undone when room returns.
-const FUSE_STEPS = [['badges', 'badges'], ['noRefills', 'the refill time'], ['noEffortWord', 'the effort word'], ['shortCost', 'the cost word'],
-  ['small', 'the fuse and trail length'], ['shortWords', 'limit names and marks'], ['noGauges', 'pace marks'], ['noEffort', 'the effort level'],
-  ['noModel', 'the model name'], ['onlyTrouble', 'batteries that are fine'], ['onlyRed', 'batteries going a bit fast'],
-  ['bare', 'the fuse'], ['noNotes', 'run-out times and pace figures'], ['noCost', 'cost']];
-// Urgency by letter case, so it reads with no colour: SESSION is red, Weekly is amber, fable is fine.
-const VOICE = { crit: (w) => bold(w.toUpperCase()), warn: (w) => w, ok: (w) => w.toLowerCase() };
-const NARROW_MARK = { ok: '', warn: FUSE.fast, crit: FUSE.faster };
-// Memory and Budget have no window, so no pace: no fuse and no gauge for them.
-const hasPace = (i) => i.assessed?.elapsed !== undefined && !!i.assessed.resetsAt;
-
-function fuse(data, ctx) {
-  const f = ctx.fit, { P, now } = ctx, it = items(data, ctx);
-  // The one limit that gets the fuse: the first by need that is red or runs out. A calm line has none.
-  const focal = it.slice().sort(byNeed).find((i) => hasPace(i) && (i.level === 'crit' || i.runsOut));
-  // Where a run-out falls between now and the focal limit's refill: 0 = used up, null = it lasts.
-  const share = (i) => (i.used >= 100 ? 0 : i.runsOut ? (i.runsOut - now) / (focal.assessed.resetsAt - now) : null);
-  // Another limit that runs out during the focal one's dry wait gets its mark on the same fuse.
-  const next = focal && share(focal) !== null
-    && it.filter((i) => i !== focal && i.runsOut && share(i) > share(focal) && share(i) < 1).sort((a, b) => a.runsOut - b.runsOut)[0];
-  const draw = (i) => {
-    const c = i.level === 'ok' ? null : ink(ctx, i.level);
-    const word = VOICE[i.level](f.shortWords ? SHORT_LABELS[i.id] : LABELS[i.id][0]);
-    const base = fg(c ?? (i.hot ? P.accent : P.mute), word) + ' ' + fg(c ?? P.text, `${i.used}%` + (f.shortWords ? NARROW_MARK : MARK)[i.level]);
-    const out = f.noNotes ? '' : i.used >= 100 ? fg(c, FUSE.at + 'now') : i.runsOut ? fg(c, FUSE.at + shortClock(i.runsOut, now)) : '';
-    if (i === focal) {
-      return base + (f.bare ? '' : ' ' + fuseTrack(ctx, f.small ? 6 : 10, c, share(i), next ? [share(next), ink(ctx, next.level)] : null))
-        + (out && ' ' + out) + (f.noRefills || f.noNotes ? '' : ' ' + fg(P.sub, FUSE.refill + shortClock(i.assessed.resetsAt, now)));
-    }
-    if (!hasPace(i)) return base + (out && ' ' + out);
-    const pace = paceOf(i.assessed), gauge = f.noGauges ? '' : paceGauge(ctx, pace, i.level, ink(ctx, paint(i)));
-    // An amber limit that runs out draws its overshoot: gauge and trail fill six cells up to the time.
-    const trail = gauge && out && i.level === 'warn' && !f.small ? fg(c, FUSE.fast.repeat(6 - vis(gauge))) : '';
-    // Squeezed to one slot, an amber limit says its run-out time or its pace, never both.
-    const figure = i.level === 'warn' && !f.noNotes && !(f.noGauges && out) ? paceFigure(pace) : '';
-    return base + (gauge && ' ' + gauge) + trail + (out && (gauge ? '' : ' ') + out) + (figure && ' ' + fg(c, figure) + ' '.repeat(3 - figure.length));
-  };
-  const spent = !costShown(data, ctx) ? '' : f.shortCost ? fg(P.text, money(data.costUsd)) : cost(data, ctx);
-  return join([badges(data, ctx), head(data, ctx), ...it.map(draw), spent], '  ').replace(/ +$/, '');
-}
 
 export const LAYOUTS = {
   bar: (data, ctx) => join([badges(data, ctx), head(data, ctx),
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
-      : name(ctx, i) + ' ' + barPicture(ctx, i) + spaced(ctx, i) + withSay(ctx, i, ' '))),
+      : marked(ctx, i, 'spaced', (tail) => name(ctx, i) + ' ' + barPicture(ctx, i) + tail + withSay(ctx, i, ' ')))),
     // Once spacing is squeezed the plain gap is back: a divider costs the column a battery picture needs.
     // Without colour a │ divider looks like the pace tick, so no colour means the plain gap too.
     cost(data, ctx)], ctx.fit.tight ? '  ' : ctx.mono ? '    ' : fg(ctx.P.groove, '  │  ')),
 
   segments: (data, ctx) => join([badges(data, ctx), head(data, ctx),
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
-      : name(ctx, i) + ' ' + batterySeg(ctx, i.used, paint(i), ctx.fit.small ? 3 : 5) + ' ' + num(ctx, `${i.used}%`, i.level) + mark(ctx, i) + withSay(ctx, i, lbl(ctx, ' · ')))),
+      : marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + batterySeg(ctx, i.used, paint(i), ctx.fit.small ? 3 : 5) + ' ' + num(ctx, `${i.used}%`, i.level) + tail + withSay(ctx, i, lbl(ctx, ' · '))))),
     cost(data, ctx)], ctx.fit.tight ? '  ' : '   '),
 
   focus: (data, ctx) => {
@@ -171,19 +129,26 @@ export const LAYOUTS = {
     if (!it.length) return join([badges(data, ctx), head(data, ctx), cost(data, ctx)]);
     // Focus shows the others without countdowns, so the big one keeps its own even when it shares a reset.
     const [shown, ...rest] = it, big = { ...shown, sameReset: false }, bigNote = wants(ctx, big) ? say(ctx, big) : '', t = ctx.fit.tight;
-    const picture = ctx.fit.bare ? '' : (isForm(ctx) ? form(ctx, big.used, paint(big), ctx.fit.small, big.assessed?.elapsed)
+    const picture = ctx.fit.bare ? '' : (isForm(ctx) ? form(ctx, meter(big), ctx.fit.small)
       : battery(ctx, big.used, paint(big), ctx.fit.small ? 6 : 12, big.assessed?.elapsed)) + ' ';
     return join([badges(data, ctx), head(data, ctx),
-      name(ctx, big, true) + ' ' + picture + num(ctx, bold(`${big.used}% used`), big.level) + spaced(ctx, big) + (bigNote ? lbl(ctx, ' · ') + bigNote : ''),
-      rest.map((i) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + mark(ctx, i)).join(lbl(ctx, t ? ' · ' : '  ·  ')), cost(data, ctx)],
+      marked(ctx, big, 'spaced', (tail) => name(ctx, big, true) + ' ' + picture + num(ctx, bold(`${big.used}% used`), big.level) + tail + (bigNote ? lbl(ctx, ' · ') + bigNote : '')),
+      rest.map((i) => marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail)).join(lbl(ctx, t ? ' · ' : '  ·  ')), cost(data, ctx)],
     lbl(ctx, t ? ' │ ' : '   │   '));
   },
 
   panel: (data, ctx) => {
     const picture = (i) => (ctx.fit.bare ? '' : batteryLow(ctx, i.used, paint(i), ctx.fit.small ? 8 : 14, i.assessed?.elapsed) + '  ');
     // In a pane too narrow for the columns, each row keeps just its name, number and warning.
-    const row = (i) => ctx.fit.noNotes ? name(ctx, i, true) + ' ' + num(ctx, `${i.used}%`, i.level) + mark(ctx, i) : name(ctx, i, true) + ' '.repeat(Math.max(1, 13 - i.long.length)) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + lbl(ctx, ' used ') + mark(ctx, i) + ' '.repeat(3 - MARK[i.level].length)
-      + (wants(ctx, i) ? say(ctx, i) : i.id === 'memory' && !ctx.fit.noNotes ? lbl(ctx, 'in this chat') : '');
+    const row = (i) => {
+      if (ctx.fit.noNotes) return marked(ctx, i, 'glued', (tail) => name(ctx, i, true) + ' ' + num(ctx, `${i.used}%`, i.level) + tail);
+      // Every row pads its tail to the same room, so the columns line up for any marks.
+      const m = marksFor(ctx, i, { where: 'afterWord' });
+      const note = wants(ctx, i) ? say(ctx, i) : i.id === 'memory' && !ctx.fit.noNotes ? lbl(ctx, 'in this chat') : '';
+      // A closing edge sits right after the last visible part, so with no note it skips the padding.
+      const used = !note && m.close ? lbl(ctx, ' used') + (m.tail ? ' ' + m.tail : '') : lbl(ctx, ' used ') + m.tail + ' '.repeat(m.room - vis(m.tail));
+      return m.lead + name(ctx, i, true) + ' '.repeat(Math.max(1, 13 - i.long.length)) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + used + note + m.close;
+    };
     return [join([badges(data, ctx), head(data, ctx), cost(data, ctx)], lbl(ctx, '     ·     ')), ...items(data, ctx).map(row)].filter(Boolean).join('\n');
   },
 
@@ -191,16 +156,23 @@ export const LAYOUTS = {
   // for the battery that needs you most, so the capsules stay short.
   pills: (data, ctx) => {
     const it = items(data, ctx), P = ctx.P;
-    const pill = (i) => {
-      if (ctx.fit.bare) return name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + mark(ctx, i);
-      const c = tone(ctx, paint(i)), fill = i.level === 'ok' ? P.casing : c, pad = ctx.fit.tight ? '' : ' ';
-      const body = bg(fill, fg(readable(i.level === 'ok' ? c : inkOn(c), fill), bold(`${pad}${i.short} ${i.used}%${MARK[i.level] ? pad + MARK[i.level] : ''}${pad}`)));
+    // The capsule holds a shape and a face in its own ink; the spine's edges sit outside it.
+    const capsule = (i, m, pad) => {
+      const c = tone(ctx, paint(i)), fill = i.level === 'ok' ? P.casing : c;
+      const body = bg(fill, fg(readable(i.level === 'ok' ? c : inkOn(c), fill), bold(`${pad}${m.lead}${i.short} ${i.used}%${m.tail ? pad + m.tail : ''}${pad}`)));
       return ctx.round ? fg(fill, '') + body + fg(fill, '') : body;
+    };
+    // The spine's edges wrap the item and its time, so the close comes after the last visible part.
+    const pill = (i, time) => {
+      if (ctx.fit.bare) return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail + time);
+      // Each set of marks once: the capsule's own (plain ink) and the edge outside it.
+      const pad = ctx.fit.tight ? '' : ' ', inside = marksFor(ctx, i, { plain: true, where: pad ? 'afterWord' : 'glued' }), edge = marksFor(ctx, i, { outside: true });
+      return edge.lead + capsule(i, inside, pad) + time + edge.close;
     };
     // The time sits right after its own capsule, so it needs no name.
     const told = it.slice().sort(byNeed).find((i) => wants(ctx, { ...i, sameReset: false }) && say(ctx, { ...i, sameReset: false }));
     return join([badges(data, ctx), head(data, ctx),
-      ...it.map((i) => pill(i) + (i === told ? ' ' + say(ctx, { ...i, sameReset: false }) : '')), cost(data, ctx)], '  ');
+      ...it.map((i) => pill(i, i === told ? ' ' + say(ctx, { ...i, sameReset: false }) : '')), cost(data, ctx)], '  ');
   },
 
   // A fuel gauge: what is left, not what is used, so the bar empties as you work. ▰ and ▱ differ by shape too.
@@ -211,9 +183,8 @@ export const LAYOUTS = {
       ...it.map((i) => {
         const w = ctx.fit.small ? 3 : 4, left = 100 - i.used, shown = climb(ctx, left, i.level), n = shown > 0 ? Math.max(1, Math.round((shown / 100) * w)) : 0;
         const gauge = ctx.fit.bare ? '' : fg(tone(ctx, paint(i)), '▰'.repeat(n)) + fg(ctx.P.segOff, '▱'.repeat(w - n)) + ' ';
-        return name(ctx, i) + ' ' + gauge + num(ctx, `${left}% left`, i.level) + mark(ctx, i) + (!ctx.fit.shortWords || i === told ? withSay(ctx, i, ' ') : '');
+        return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + gauge + num(ctx, `${left}% left`, i.level) + tail + (!ctx.fit.shortWords || i === told ? withSay(ctx, i, ' ') : ''));
       }),
       cost(data, ctx)], ctx.fit.tight ? '  ' : '   ');
   },
-  fuse: Object.assign(fuse, { steps: FUSE_STEPS, squeezes: ['small', 'shortWords'] }),
 };

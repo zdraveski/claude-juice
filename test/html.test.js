@@ -8,7 +8,7 @@ import { SAMPLES } from '../plugin/src/samples.js';
 // The visible text: what sits between the tags.
 const text = (html) => [...html.matchAll(/>([^<]*)</g)].map((m) => m[1]).join('');
 // Block cells, the pace tick and the round ends: the customizer draws these itself, never with the browser's font.
-const DRAWN = /[▁-▏│]/;
+const DRAWN = /[▀-▏│]/;
 
 test('html: every look draws with no escape code left and every battery glyph as a cell', () => {
   for (const l of LOOKS) for (const theme of ['dark', 'light']) for (const colors of [l.set.colors, 'terminal']) {
@@ -20,6 +20,12 @@ test('html: every look draws with no escape code left and every battery glyph as
     assert.doesNotMatch(seen, DRAWN, `${l.id} ${theme} ${colors}`);
     assert.equal((html.match(/class="ln"/g) ?? []).length, t.split('\n').length);
   }
+});
+
+test('html: the top half block is drawn as a top-half cell', () => {
+  const html = ansiToHtml('\x1b[38;2;255;0;0m\u2580', '#cccccc');
+  assert.match(html, /<span class="cell" style="background:linear-gradient\(180deg,rgb\(255,0,0\) 50%,transparent 50%\)"><\/span>/);
+  assert.doesNotMatch(text(html), /\u2580/);
 });
 
 test('html: words are escaped, and the 16 colours, bold and a reset carry over', () => {

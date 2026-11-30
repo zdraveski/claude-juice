@@ -7,7 +7,7 @@ import { LAYOUTS } from '../plugin/src/render/layouts.js';
 import { FIT_STEPS, fit } from '../plugin/src/render/fit.js';
 import { makeCtx } from '../plugin/src/render/palette.js';
 import { vis } from '../plugin/src/render/ansi.js';
-import { DEFAULTS, LOOKS, applySet, BATTERY_IDS, FORM_IDS } from '../plugin/src/schema.js';
+import { DEFAULTS, LOOKS, applySet, BATTERY_IDS, FORM_IDS, MARK_IDS } from '../plugin/src/schema.js';
 import { SAMPLES, withAccount } from '../plugin/src/samples.js';
 
 const term = (columns, extra = {}) => ({ columns, theme: 'dark', ends: 'round', colorDepth: 'truecolor', ...extra });
@@ -130,9 +130,9 @@ test('nothing is ever wider than 20 columns', () => {
 });
 
 test('steps run in order and are all tried before a cut', () => {
+  const labels = FIT_STEPS.map(([, label]) => label);
   let cuts = 0;
   for (const id of Object.keys(LAYOUTS)) for (const [n, d] of Object.entries(SAMPLES)) for (const w of [20, 30, 60, 80, 120, 200]) {
-    const steps = LAYOUTS[id].steps ?? FIT_STEPS, labels = steps.map(([, label]) => label);
     const r = go(d, id, w), at = `${id}/${n}/${w}`;
     const idx = r.dropped.filter((x) => x !== 'the end of the line').map((x) => labels.indexOf(x));
     assert.ok(idx.every((i) => i >= 0) && idx.every((v, i) => !i || v > idx[i - 1]), at);
@@ -140,7 +140,7 @@ test('steps run in order and are all tried before a cut', () => {
       cuts++;
       const ctx = makeCtx(d, { ...DEFAULTS, layout: id }, term(w));
       let allTried = false;
-      const probe = fit(Object.assign((x, c) => { allTried ||= steps.every(([f]) => c.fit[f]); return LAYOUTS[id](x, c); }, LAYOUTS[id]), d, ctx, w);
+      const probe = fit((x, c) => { allTried ||= FIT_STEPS.every(([f]) => c.fit[f]); return LAYOUTS[id](x, c); }, d, ctx, w);
       assert.ok(allTried, at);
       assert.equal(probe.dropped.at(-1), 'the end of the line', at);
     }
@@ -234,15 +234,39 @@ test('the shared weekly reset time stays on the line while Weekly says when it r
   }
 });
 
-test('a layout can bring its own steps and squeezes', () => {
-  const own = Object.assign((d, c) => (c.fit.short ? 'abcd' : 'abcdef') + (c.fit.gone ? '' : '  xyz'), { steps: [['short', 'the long word'], ['gone', 'the tail']], squeezes: ['short'] });
-  const at = (w) => fit(own, SAMPLES.busy, makeCtx(SAMPLES.busy, DEFAULTS, term(w)), w);
-  assert.equal(at(11).text, 'abcdef  xyz'); assert.deepEqual(at(11).dropped, []);
-  assert.equal(at(9).text, 'abcd  xyz'); assert.deepEqual(at(9).dropped, ['the long word']);
-  assert.equal(at(8).text, 'abcdef'); assert.deepEqual(at(8).dropped, ['the tail']); // the squeeze is undone once the tail is gone
+// The last-resort cut once dropped a whole red item when a shape stood before its name, or cut a face off its number.
+test('the last-resort cut keeps a shape mark and a face with their number', () => {
+  const WANT = { shapes: /^▲ Session 88%(  ▲ Week 95%)? …$/, faces: /^Session 88% \(@_@\)(  Week 95% \(@_@\))? …$/, spine: /^▊Session 88%!!(  ▊Week 95%!!)? …$/ };
+  for (const [marks, want] of Object.entries(WANT)) {
+    let cuts = 0, both = 0;
+    for (let w = 20; w <= 40; w++) {
+      const r = render(SAMPLES.trouble, { ...DEFAULTS, layout: 'bar', marks }, term(w));
+      if (!r.dropped.includes('the end of the line')) continue;
+      const line = strip(r.text);
+      assert.match(line, want, `${marks}@${w}`);
+      cuts++; both += line.includes('Week') ? 1 : 0;
+    }
+    assert.ok(cuts > 5 && both > 5, `${marks}: the cut ran ${cuts} times, with both items ${both}`);
+  }
 });
 
-test('the cut keeps a one-column mark with its number', () => {
-  const marks = Object.assign(() => 'SES 88%» ►2:44p  WK 95%» ►9:48p', { steps: [] });
-  assert.equal(strip(fit(marks, SAMPLES.busy, makeCtx(SAMPLES.busy, DEFAULTS, term(26)), 26).text), 'SES 88%» ►2:44p  WK 95%» …');
+test('every mark in every layout fits 30-160, never splits a number, and never loses a red battery\'s warning', () => {
+  const RED = new Set(['91', '88', '95', '9', '12', '5']); // what trouble's red batteries read; the tank counts what is left
+  const MARK = { classic: '!!', faces: '(@_@)', spine: '!!', shapes: null };
+  for (const marks of MARK_IDS) for (const layout of Object.keys(LAYOUTS)) for (let w = 30; w <= 160; w++) {
+    const r = render(SAMPLES.trouble, { ...DEFAULTS, layout, marks }, term(w)), where = `${marks}/${layout}@${w}`;
+    assert.ok(widest(r.text) <= w, where);
+    for (const ln of strip(r.text).split('\n')) {
+      assert.doesNotMatch(ln, /\d…$| \d+$/, `${where}: splits a number: ${ln}`);
+      const nums = [...ln.matchAll(/(\d+)%/g)], reds = nums.filter((m) => RED.has(m[1]));
+      // Per number, so a red item that lost its mark can't hide behind another's: the text since the number before it
+      // holds this item's lead, and its last shape must be the red one.
+      for (const m of reds) {
+        const k = nums.indexOf(m), since = ln.slice(k ? nums[k - 1].index + nums[k - 1][0].length : 0, m.index);
+        if (marks === 'shapes') assert.equal([...since.matchAll(/[○◆▲]/g)].pop()?.[0], '▲', `${where}: no red shape before ${m[0]}: ${ln}`);
+        if (marks === 'spine') assert.ok(since.includes('▊'), `${where}: no spine edge before ${m[0]}: ${ln}`);
+      }
+      if (MARK[marks]) for (const m of reds) assert.ok(ln.slice(m.index + m[0].length, m.index + m[0].length + 16).includes(MARK[marks]), `${where}: no ${MARK[marks]} after ${m[0]}: ${ln}`);
+    }
+  }
 });

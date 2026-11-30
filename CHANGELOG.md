@@ -4,13 +4,31 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code.
 
+## 1.7.0 (2026-11-30)
+
+[Changes since 1.6.0](https://github.com/zdraveski/claude-juice/compare/v1.6.0...v1.7.0)
+
+### Added
+
+- Eight new battery shapes for Status bar and Tightest first. Clock dots shows one dot per hour or day, and dots used ahead of the clock turn amber, then red: `●●●●●●○ 88%`. Also LED dots, Time blocks, Twin track, Pace tiers, Forecast, Redline and Fire edge. Type `/juice set battery=clock`, or pick one in the customizer.
+- A new setting, marks: faces `(@_@)` or shapes `▲` in place of ! and !!, or a coloured edge around each battery. Type `/juice set marks=faces`.
+- In the customizer, the Battery style row is now two groups, Battery and Shape, and a new Warning marks row picks the marks. In the layouts that draw their own shapes (every one but Status bar and Tightest first) the two groups grey out, and a note says why.
+
+### Changed
+
+- `/juice set` with a setting juice doesn't know now says to update juice.
+
+### Removed
+
+- The Fuse layout. If you chose it, juice now uses Status bar and keeps the rest of your settings.
+
 ## 1.6.0 (2026-11-27)
 
 [Changes since 1.5.8](https://github.com/zdraveski/claude-juice/compare/v1.5.8...v1.6.0)
 
 ### Added
 
-- A seventh layout, Fuse. Type `/juice set layout=fuse`, or pick it in the customizer. It shows when a limit runs out and how long you then wait, instead of how full it is: `SESSION 88%!! ━━╳┄┄┄┄┄┄○ ►2:44p ○4:25p` burns until 2:44, then waits until the refill at 4:25. Capitals mean red, a capital first letter means amber, lowercase means fine, so it reads without colour. The [guide](docs/guide.md#reading-the-fuse-layout) explains every mark.
+- A seventh layout, Fuse. Type `/juice set layout=fuse`, or pick it in the customizer. It shows when a limit runs out and how long you then wait, instead of how full it is: `SESSION 88%!! ━━╳┄┄┄┄┄┄○ ►2:44p ○4:25p` burns until 2:44, then waits until the refill at 4:25. Capitals mean red, a capital first letter means amber, lowercase means fine, so it reads without colour. The [guide](https://github.com/zdraveski/claude-juice/blob/v1.6.0/docs/guide.md#reading-the-fuse-layout) explains every mark.
 
 ## 1.5.8 (2026-11-25)
 

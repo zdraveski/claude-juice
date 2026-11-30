@@ -2,17 +2,19 @@
 import { PRESETS, NEUTRAL } from './render/palette.js';
 import { contrast } from './render/ansi.js';
 import { LABELS } from './render/words.js';
-export const LAYOUT_IDS = ['bar', 'segments', 'focus', 'panel', 'pills', 'tank', 'fuse'];
+export const LAYOUT_IDS = ['bar', 'segments', 'focus', 'panel', 'pills', 'tank'];
 // The layouts that draw the battery style; the others keep their own shapes.
 export const STYLE_LAYOUTS = ['bar', 'focus'];
 // What each choice is called, on the customizer's buttons and in juice's own messages (one name per id in CHOICES).
 export const NAMES = {
-  layout: { bar: 'Status bar', segments: 'Classic segments', focus: 'Tightest first', panel: 'Panel', pills: 'Capsules', tank: 'Fuel tank', fuse: 'Fuse' },
+  layout: { bar: 'Status bar', segments: 'Classic segments', focus: 'Tightest first', panel: 'Panel', pills: 'Capsules', tank: 'Fuel tank' },
   order: { yours: 'As above', urgent: 'Needs you first', fullest: 'Fullest first' },
   cost: { auto: 'Auto', on: 'On', off: 'Off' },
   ends: { auto: 'Automatic', round: 'Rounded', plain: 'Plain' },
   battery: { glossy: 'Glossy', classic: 'Classic', outline: 'Outline', hot: 'Hot tip', liquid: 'Liquid edge', pace: 'Pace glow',
-    pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler' },
+    pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler',
+    clock: 'Clock dots', led: 'LED dots', blocks: 'Time blocks', twin: 'Twin track', tiers: 'Pace tiers', forecast: 'Forecast', redline: 'Redline', fire: 'Fire edge' },
+  marks: { classic: '! and !!', faces: 'Faces', shapes: 'Shapes', spine: 'Spine' },
   refills: { always: 'Always', warnings: 'Only when needed' },
   motion: { off: 'Still', on: 'Animated' },
   terminal: { auto: 'Automatic', dark: 'Dark', light: 'Light' },
@@ -21,9 +23,11 @@ export const NAMES = {
 export const ORDER_IDS = ['yours', 'urgent', 'fullest'];
 export const PRESET_IDS = Object.keys(PRESETS);
 // How the bar and focus batteries are drawn; classic is the flat look juice started with.
-// The forms draw a shape instead of a battery (see FORMS in render/pieces.js).
-export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler'];
+// The forms draw a shape instead of a battery (see FORMS in render/forms.js).
+export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire'];
 export const BATTERY_IDS = ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', ...FORM_IDS];
+// How an item that needs you is marked beside its number (see render/marks.js).
+export const MARK_IDS = ['classic', 'faces', 'shapes', 'spine'];
 export const SHOW_IDS = Object.freeze(['model', 'effort', 'memory', 'session', 'fable', 'week', 'budget']);
 // Said by set, setup and the doctor alike, with the one fix the /juice skill knows.
 export const NOTHING_SHOWN = 'Your juice settings choose nothing to show, so the line stays empty. Type /juice show all the batteries to bring them back.';
@@ -31,7 +35,7 @@ export const CUSTOMIZER_URL = 'https://zdraveski.github.io/claude-juice/web/';
 
 export const DEFAULTS = Object.freeze({
   layout: 'bar', show: SHOW_IDS, order: 'yours', cost: 'auto', colors: 'claude',
-  ends: 'auto', battery: 'glossy', terminal: 'auto', truecolor: 'auto', refills: 'always', fable: 'auto', badges: [],
+  ends: 'auto', battery: 'glossy', marks: 'classic', terminal: 'auto', truecolor: 'auto', refills: 'always', fable: 'auto', badges: [],
   // Off: the line stands at its true fill and refreshes once a minute. On: it climbs, refreshing every second.
   motion: 'off',
 });
@@ -72,6 +76,7 @@ const CHECK = {
   cost: oneOf(['auto', 'on', 'off']),
   ends: oneOf(['auto', 'round', 'plain']),
   battery: oneOf(BATTERY_IDS),
+  marks: oneOf(MARK_IDS),
   terminal: oneOf(['auto', 'dark', 'light']),
   truecolor: oneOf(['auto', 'on', 'off']),
   refills: oneOf(['always', 'warnings']),
@@ -116,7 +121,9 @@ export function sanitize(x, { allowBadges }) {
     const v = CHECK[k](src[k]);
     // A mistyped fable was most likely a no: auto could read the login on a guess.
     if (v === undefined && k === 'fable') settings.fable = 'off';
-    if (v === undefined) warnings.push(`${k}: ${show(src[k])} isn't valid, using ${show(settings[k])}${k === 'show' ? '' : `. ${valid(k)}`}`);
+    // Fuse (1.6.0) is gone for good, so a saved one gets its own sentence, not "a newer juice may know it".
+    if (v === undefined && k === 'layout' && src[k] === 'fuse') warnings.push(`layout: Fuse was removed in 1.7.0, using ${NAMES.layout[settings.layout]}. Type /juice set layout=${settings.layout} to clear this.`);
+    else if (v === undefined) warnings.push(`${k}: ${show(src[k])} isn't valid, using ${show(settings[k])}${k === 'show' ? '' : `. ${valid(k)}`}`);
     else settings[k] = v;
     if (k === 'show' && v !== undefined && unknownShow(src.show).length) warnings.push(showWarning(unknownShow(src.show)));
   }
@@ -176,7 +183,7 @@ export function applySet(settings, pairs) {
       else warnings.push(`look: ${show(typed)} isn't a look. Use one of: ${LOOKS.map((x) => x.id).join(', ')}.`);
       continue;
     }
-    if (!Object.hasOwn(CHECK, key)) { warnings.push(`${pair}: not a setting`); continue; }
+    if (!Object.hasOwn(CHECK, key)) { warnings.push(`${pair}: not a setting.${NEWER}`); continue; }
     const parsed = (Object.hasOwn(PARSE, key) ? PARSE[key] : (t) => t)(text);
     const v = CHECK[key](parsed);
     if (v === undefined) {
@@ -217,7 +224,7 @@ const colorWord = (c) => (typeof c === 'string' ? c
 
 // Everything the customizer has a control for. Not fable: switching it on reads the person's login (from the
 // Keychain on a Mac), which only they should decide, with /juice set, never a pasted command or a shared link.
-const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'terminal', 'refills', 'motion'];
+const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion'];
 
 // terminal=auto and motion=off go in only when the person chose them on the page: the public page starts there,
 // and pasting a look from it must not undo the "/juice set terminal=light" or "motion=on" they chose earlier.

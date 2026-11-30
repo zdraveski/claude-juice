@@ -2,13 +2,14 @@
 // Block and round-end glyphs are drawn per cell like VS Code, so a browser font's own shapes never show. No node: imports.
 const seq = (from, n, step) => Array.from({ length: n }, (_, i) => String.fromCharCode(from + i * step)).join('');
 const LEFTS = seq(0x258f, 8, -1), LOWERS = seq(0x2581, 7, 1); // one eighth to full, from the left / from the bottom
-const TICK = String.fromCharCode(0x2502), CAP_L = String.fromCharCode(0xe0b6), CAP_R = String.fromCharCode(0xe0b4);
+const UPPER = String.fromCharCode(0x2580), TICK = String.fromCharCode(0x2502), CAP_L = String.fromCharCode(0xe0b6), CAP_R = String.fromCharCode(0xe0b4);
 function glyph(ch, f, b0) {
   const b = b0 || 'transparent';
   let i = LEFTS.indexOf(ch);
   if (i >= 0) { const p = ((i + 1) / 8) * 100; return `linear-gradient(90deg,${f} ${p}%,${b} ${p}%)`; }
   i = LOWERS.indexOf(ch);
   if (i >= 0) { const p = ((i + 1) / 8) * 100; return `linear-gradient(0deg,${f} ${p}%,${b} ${p}%)`; }
+  if (ch === UPPER) return `linear-gradient(180deg,${f} 50%,${b} 50%)`;
   // At least 1.5px wide, so the even-pace tick stays visible at normal zoom.
   if (ch === TICK) return `linear-gradient(90deg,${b} calc(50% - .75px),${f} calc(50% - .75px),${f} calc(50% + .75px),${b} calc(50% + .75px))`;
   if (ch === CAP_L) return `radial-gradient(ellipse 100% 50% at 100% 50%,${f} 97%,transparent 100%) ${b}`;

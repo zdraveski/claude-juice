@@ -335,3 +335,84 @@ test('cost is written without a locale formatter', () => {
     }
   } finally { Number.prototype.toLocaleString = was; }
 });
+
+// Where the background is, at a place in the raw text: null outside every capsule.
+const bgAt = (raw, i) => {
+  let b = null;
+  for (const m of raw.slice(0, i).matchAll(/\x1b\[([\d;]*)m/g)) {
+    if (m[1] === '' || m[1] === '0' || m[1] === '49') b = null;
+    else if (m[1].startsWith('48;')) b = m[1];
+  }
+  return b;
+};
+
+test('every layout draws every mark', () => {
+  for (const layout of LAYOUT_IDS) for (const marks of ['faces', 'shapes', 'spine']) {
+    const s = text(SAMPLES.trouble, { layout, marks }), where = `${layout}/${marks}: ${s}`;
+    if (marks === 'faces') assert.ok(s.includes('(@_@)') && !s.includes('!!'), where);
+    if (marks === 'shapes') assert.ok(s.includes('▲ ') && !s.includes('!!'), where);
+    if (marks === 'spine') assert.ok(s.includes('▊') && s.includes('▎') && s.includes('!!'), where);
+  }
+  const bar = (marks) => text(SAMPLES.trouble, { marks });
+  assert.match(bar('shapes'), /▲ Weekly \S+ runs out/);
+  assert.match(bar('faces'), /Weekly \S+ \(@_@\) runs out/);
+  assert.match(bar('spine'), /▊Weekly \S+ !! .*▎$/);
+  assert.match(text(SAMPLES.busy, { marks: 'faces' }), /Weekly \S+ \(-_-;\) resets Sat 7:20 PM/, 'amber');
+  assert.match(text(SAMPLES.busy, { marks: 'faces' }), /Session \S+ \(\^_\^\) /, 'fine');
+  assert.match(text(SAMPLES.busy, { marks: 'shapes' }), /○ Session .*◆ Weekly/, 'fine and amber');
+});
+
+test('tightest first: the big battery and each small one get their marks', () => {
+  assert.match(text(SAMPLES.trouble, { layout: 'focus', marks: 'shapes' }), /▲ Session .*88% used .*▲ Weekly 95%  ·  ▲ Memory 91%/);
+  assert.match(text(SAMPLES.trouble, { layout: 'focus', marks: 'faces' }), /88% used \(@_@\).*Weekly 95% \(@_@\)/);
+  assert.match(text(SAMPLES.trouble, { layout: 'focus', marks: 'spine' }), /▊Session .*88% used !! .*▎.*▊Weekly 95%!!▎/);
+});
+
+test('capsules: a face or shape sits inside the capsule, the spine outside it', () => {
+  const find = (marks, glyph) => {
+    const raw = run(SAMPLES.trouble, { layout: 'pills', marks });
+    const i = raw.indexOf(glyph);
+    assert.ok(i >= 0, `${marks}: no ${glyph}`);
+    return bgAt(raw, i);
+  };
+  assert.ok(find('faces', '(@_@)'), 'face inside');
+  assert.ok(find('shapes', '▲'), 'shape inside');
+  assert.equal(find('spine', '▊'), null, 'the spine edge is outside');
+  assert.equal(find('spine', '▎'), null);
+  assert.match(text(SAMPLES.trouble, { layout: 'pills', marks: 'faces' }), /Weekly 95% \(@_@\)/);
+  assert.match(text(SAMPLES.trouble, { layout: 'pills', marks: 'spine' }), /▊.{0,2}Weekly 95% !!.{0,2}▎/);
+});
+
+test('capsules with spine: the told item ends with its time, then the closing edge', () => {
+  const wide = text(SAMPLES.trouble, { layout: 'pills', marks: 'spine' });
+  assert.match(wide, /▊.{0,2}Session 88% !!.{0,4}runs out ~2:44 PM · resets in 2h 5m▎/, wide);
+  const words = text(SAMPLES.trouble, { layout: 'pills', marks: 'spine' }, { columns: 60 });
+  assert.match(words, /▊Session 88%!! out ~2:44 PM▎/, words);
+  for (const s of [wide, words]) assert.doesNotMatch(s, /▎ +(runs out|resets|out ~)/, 'the close never comes before the time');
+});
+
+test('Panel with spine closes a row with no note right after its number', () => {
+  const rows = text(SAMPLES.busy, { layout: 'panel', marks: 'spine' }).split('\n');
+  const fine = rows.find((l) => l.includes('Fable weekly'));
+  assert.match(fine, /41% used▎$/, fine);
+  assert.match(rows.find((l) => l.includes('Memory')), /in this chat▎$/, 'a row with a note is as before');
+  assert.match(rows.find((l) => l.startsWith('▊Weekly')), /resets Sat 7:20 PM▎$/);
+});
+
+test('Panel columns line up with any marks', () => {
+  const ROOM = { classic: 3, faces: 7, shapes: 1, spine: 3 };
+  // 200 columns, and 45 where the battery pictures are gone (bare); the first line there is the row of badges, so skip by the first row's own marks.
+  for (const columns of [200, 45]) for (const marks of Object.keys(ROOM)) for (const sample of ['trouble', 'busy']) {
+    const rows = text(SAMPLES[sample], { layout: 'panel', marks }, { columns }).split('\n').filter((l) => l.includes('% used')).map((l) => l.replace(/▎$/, '')); // the close sits after the columns
+    assert.ok(rows.length >= 3, `${columns}/${marks}/${sample}: rows`);
+    const used = rows.map((l) => l.indexOf('% used'));
+    assert.equal(new Set(used).size, 1, `${columns}/${marks}/${sample}: numbers line up\n${rows.join('\n')}`);
+    for (const l of rows) {
+      const after = l.slice(used[0] + '% used '.length), tail = after.slice(0, ROOM[marks]), rest = after.slice(ROOM[marks]);
+      assert.match(tail, /^(\(\S+\)|!!?)? *$/, `${marks}: tail column\n${l}`);
+      assert.ok(rest === '' || /^\S/.test(rest), `${marks}: words start right after the room\n${l}`);
+    }
+    const starts = new Set(rows.map((l) => l.slice(used[0] + '% used '.length + ROOM[marks]).search(/\S/)).filter((n) => n >= 0));
+    assert.deepEqual([...starts], [0], `${marks}/${sample}: every row's words start in the same column`);
+  }
+});
