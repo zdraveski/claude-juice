@@ -105,3 +105,21 @@ test('a failed check keeps the last good reading on show while it still counts',
   assert.equal(f.failed.why, 'busy');
   assert.equal(f.due, false);
 });
+
+test('L21: out-of-range finite fetchedAt returns checkedAt: null instead of Invalid Date', () => {
+  const f = readFetched(folder({ fetchedAt: 1e20, used: 10, resetsAt: '2026-11-01T00:00:00.000Z' }), 'on', 'linux', NOW);
+  assert.equal(f.checkedAt, null);
+  assert.equal(f.reading, null);
+  assert.equal(f.due, true);
+});
+
+test('L13: readFetched honors busy retryAfterMs up to 12h while still rejecting clock-skewed waits', () => {
+  const ok = readFetched(folder({ backoffUntil: T + 2 * HOUR, why: 'busy', retryAfterMs: 2 * HOUR }), 'on', 'linux', NOW);
+  assert.equal(ok.failed?.why, 'busy');
+  assert.equal(ok.due, false);
+  const skewed = readFetched(folder({ backoffUntil: T + 4 * HOUR, why: 'busy', retryAfterMs: 2 * HOUR }), 'on', 'linux', NOW);
+  assert.equal(skewed.failed, null);
+  assert.equal(skewed.due, true);
+  const excessive = readFetched(folder({ backoffUntil: T + 20 * HOUR, why: 'busy', retryAfterMs: 20 * HOUR }), 'on', 'linux', NOW);
+  assert.equal(excessive.failed, null);
+});

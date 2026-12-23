@@ -126,7 +126,7 @@ test('the menu marks one tab, and More only when it is open', () => {
 });
 
 // ---- What to show and Colours (step 6) ----
-import { showSection, colourSection, styleSection, layoutSection, moreSection, NOT_ON, DETAILS } from '../web/view.js';
+import { showSection, colourSection, ownSwatch, styleSection, layoutSection, moreSection, NOT_ON, DETAILS } from '../web/view.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { STYLE_LAYOUTS, FORM_IDS } from '../plugin/src/schema.js';
 import { choose } from '../web/state.js';
@@ -161,6 +161,18 @@ test('the colour grid has the 14 sets and Make your own, with the chosen one pre
   assert.match(own, /data-preset="custom" aria-pressed="true"/);
   assert.equal((own.match(/data-custom="\d"/g) || []).length, 4);
   assert.equal((own.match(/data-ratio="\d"/g) || []).length, 4);
+});
+
+test('ownSwatch and colourSection escape unsafe characters in custom colour values', () => {
+  const payload = '#111111"><script>alert(1)</script>';
+  const custom = choosePreset(start, 'custom');
+  const tainted = { ...custom, customs: { ...custom.customs, dark: [payload, ...custom.customs.dark.slice(1)] } };
+  const sw = ownSwatch(tainted, 'dark');
+  assert.doesNotMatch(sw, /<script>/);
+  assert.ok(sw.includes('style="background:#111111&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
+  const html = colourSection(A({ st: tainted }));
+  assert.doesNotMatch(html, /<script>/);
+  assert.ok(html.includes('value="#111111&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
 });
 
 // ---- Battery style, Layout and More settings (step 7) ----

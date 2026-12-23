@@ -19,8 +19,26 @@ export const strip = (s) => s.replace(ESCAPES, '');
 
 // ♥, ♡ and ▪ are pictographic (♡ only in older Node) but draw one column (text presentation by default); lives and outline use them bare.
 // A character plus VS16 (U+FE0F) draws as a 2-column emoji; a lone VS16 draws nothing.
-const width = (ch) => (ch === '\ufe0f' ? 0 : ch.endsWith('\ufe0f') ? 2 : !'♥♡▪'.includes(ch) && WIDE.test(ch) ? 2 : 1);
-export const vis = (s) => { let n = 0; for (const m of strip(s).matchAll(/[\s\S]\ufe0f?/gu)) n += width(m[0]); return n; };
+// Combining marks, joiners, Hangul medial/final jamo and skin-tone modifiers add 0 columns;
+// keycaps, flag pairs and ZWJ emoji clusters each draw 2 columns, without building an Intl.Segmenter.
+const ASCII = /^[\x20-\x7e]*$/;
+const ZERO = /^[\p{Mn}\p{Me}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u200c\u200d\ufe0e\ufe0f]$/u;
+const RI_PAIR = /^\p{RI}\p{RI}$/u;
+const CLUSTER = /[0-9#*]\ufe0f?\u20e3|\p{RI}\p{RI}|\p{Extended_Pictographic}(?:[\ufe0e\ufe0f\p{Emoji_Modifier}\p{Mn}\p{Me}]|\u200d\p{Extended_Pictographic})*|[\p{Mn}\p{Me}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u200c\u200d\ufe0e\ufe0f]|[\s\S]\ufe0f?/gu;
+const width = (ch) => {
+  if (ch.length === 1 && ch >= ' ' && ch <= '~') return 1;
+  if (ZERO.test(ch)) return 0;
+  if (ch.endsWith('\u20e3') || ch.includes('\u200d') || ch.includes('\ufe0f') || RI_PAIR.test(ch)) return 2;
+  return !'♥♡▪'.includes(ch[0]) && WIDE.test(ch) ? 2 : 1;
+};
+export const vis = (s) => {
+  if (ASCII.test(s)) return s.length;
+  const plain = strip(s);
+  if (ASCII.test(plain)) return plain.length;
+  let n = 0;
+  for (const m of plain.matchAll(CLUSTER)) n += width(m[0]);
+  return n;
+};
 
 // Cut a coloured line to n visible columns without breaking its escape codes, or what draws as one character
 // (a flag, a joined emoji, a skin tone, a letter and its accent): the cut goes between whole characters.
@@ -28,11 +46,13 @@ export const vis = (s) => { let n = 0; for (const m of strip(s).matchAll(/[\s\S]
 // Hangul part, Thai or Lao sara am) steps by code point and the segmenter is made only for text that needs it.
 let SEG;
 const JOINS = /[\p{M}\p{Cf}\p{RI}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u0e33\u0eb3]/u;
+const NON_SGR = /\x1b\[[0-9;]*m|(\x1b\[[0-?]*[ -\/]*[@-~]?|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)|\x1b[\s\S]?)/g;
 const chars = (t) => (JOINS.test(t) ? Array.from((SEG ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(t), (g) => g.segment) : Array.from(t));
 export function cut(s, n) {
-  if (vis(s) <= n) return s + `${E}0m`; // what fits is never segmented: a badge is cut on every refresh
+  const clean = s.includes('\x1b') ? s.replace(NON_SGR, (m, bad) => (bad ? '' : m)) : s;
+  if (vis(clean) <= n) return clean + `${E}0m`; // what fits is never segmented: a badge is cut on every refresh
   let out = '', seen = 0;
-  for (const m of s.matchAll(/\x1b\[[0-9;]*m|[^\x1b]+|\x1b/g)) {
+  for (const m of clean.matchAll(/\x1b\[[0-9;]*m|[^\x1b]+/g)) {
     if (/^\x1b\[[0-9;]*m$/.test(m[0])) { out += m[0]; continue; }
     for (const segment of chars(m[0])) {
       const w = vis(segment);
@@ -117,13 +137,16 @@ export const to256 = (s, bg) => {
         if (bg && p[i] === '48') under = xterm()[n - 16].y;
         out.push(p[i], '5', n); i += 4;
       }
-      else if ((p[i] === '38' || p[i] === '48') && p[i + 1] === '5') { out.push(p[i], '5', p[i + 2]); i += 2; } // its colour number is not a code
+      else if ((p[i] === '38' || p[i] === '48') && p[i + 1] === '5') {
+        if (i + 2 < p.length && p[i + 2] !== '') out.push(p[i], '5', Math.min(255, Math.max(0, +p[i + 2] || 0)));
+        i += 2;
+      } // its colour number is not a code
       else {
         if (p[i] === '0' || p[i] === '' || p[i] === '49') under = back; // the fill ends
         out.push(p[i]);
       }
     }
-    return `${E}${out.join(';')}m`;
+    return out.length ? `${E}${out.join(';')}m` : '';
   });
 };
 

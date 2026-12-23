@@ -424,3 +424,10 @@ test('batterySeg: with the terminal colour set, an unlit segment differs from th
     assert.equal(strip(to16(batterySeg(ctx, 20, 'ok'), theme === 'dark')).replace(/[ ■]/g, ''), '▊░░░░', theme);
   }
 });
+
+test('batteryPct does not throw RangeError when width is narrower than the percentage label', () => {
+  const ctx = mk();
+  assert.doesNotThrow(() => batteryPct(ctx, 100, 'ok', 3, 0.5));
+  assert.doesNotThrow(() => batteryPct(ctx, 1000, 'ok', 4, 0.5));
+  assert.equal(vis(batteryPct(ctx, 100, 'ok', 3, 0.5)), 4); // 3 body cells + nub
+});

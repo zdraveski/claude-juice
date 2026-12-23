@@ -95,14 +95,14 @@ export function battery(ctx, pct, level, w = 8, elapsed) {
 }
 
 export function batteryPct(ctx, pct, level, w = 7, elapsed) {
-  const c = tone(ctx, level), text = `${pct}%`, cells = (pct / 100) * w, full = Math.round(cells), n = text.length, mid = Math.floor((w - n) / 2);
+  const c = tone(ctx, level), text = `${pct}%`, cells = (pct / 100) * w, full = Math.round(cells), n = text.length, mid = Math.max(0, Math.floor((w - n) / 2));
   // The digits stay where the real fill and tick put them; only the fill around them climbs.
   const shown = climb(ctx, pct, level), k = skin(ctx, c, level, (shown / 100) * w, w, paced(ctx, level, elapsed));
   // Keep the digits together: centre them unless the fill edge would cut through.
   let t0 = full >= mid + n || full <= mid ? mid : w - full >= n ? full : 0, t = k.ticks ? tickAt(elapsed, w) : -1;
   // The tick never covers a digit: the digits move to the nearest spot clear of it and the fill edge, else the tick goes.
   if (t >= t0 && t < t0 + n) {
-    const free = [...Array(w - n + 1).keys()].filter((x) => (x + n <= full || x >= full) && !(t >= x && t < x + n));
+    const free = w >= n ? [...Array(Math.max(0, w - n) + 1).keys()].filter((x) => (x + n <= full || x >= full) && !(t >= x && t < x + n)) : [];
     if (free.length) t0 = free.sort((a, b) => Math.abs(a - t0) - Math.abs(b - t0))[0]; else t = -1;
   }
   if (paced(ctx, level, elapsed) === undefined) t = -1;

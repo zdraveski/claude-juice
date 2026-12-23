@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, statSync, unlinkSync, utimesSync, existsSync, symlinkSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { paths } from '../plugin/src/paths.js';
-import { readJson, writeJsonAtomic, takeLock, holdLock, removeOld, sweepTemp, HOT_WRITE } from '../plugin/src/cache.js';
+import { readJson, readOwnJson, writeJsonAtomic, writeJsonThroughLink, takeLock, holdLock, removeOld, sweepTemp, withFileLock, HOT_WRITE } from '../plugin/src/cache.js';
 import { loadSettings, updateSettings } from '../plugin/src/settings.js';
 const saveSettings = (p, changes) => updateSettings(p, () => ({ changes }));
 import { DEFAULTS } from '../plugin/src/schema.js';
@@ -236,4 +238,98 @@ test('sweepTemp removes temp files an hour old, and leaves newer ones another wi
   utimesSync(old, hourAgo, hourAgo); utimesSync(kept, hourAgo, hourAgo);
   sweepTemp(p);
   assert.deepEqual([old, fresh, kept].map(existsSync), [false, true, true]);
+});
+
+test('sweepTemp also cleans stale juice temp files in p.config, leaving fresh and unrelated files alone', () => {
+  const p = paths({ CLAUDE_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'juice-sweep-cfg-')) });
+  mkdirSync(p.config, { recursive: true });
+  const staleJuice = [
+    join(p.config, 'settings.json.1.a.tmp'),
+    join(p.config, 'juice.json.2.b.tmp'),
+    join(p.config, 'juice-statusline.mjs.3.c.tmp'),
+    join(p.config, 'juice-backup.json.4.d.tmp'),
+  ];
+  const freshJuice = join(p.config, 'juice.json.5.e.tmp');
+  const unrelatedOld = join(p.config, 'other-tool.1.tmp');
+  for (const f of [...staleJuice, freshJuice, unrelatedOld]) writeFileSync(f, '{}');
+  const hourAgo = (Date.now() - 3700000) / 1000;
+  for (const f of [...staleJuice, unrelatedOld]) utimesSync(f, hourAgo, hourAgo);
+  sweepTemp(p);
+  assert.deepEqual(staleJuice.map(existsSync), [false, false, false, false]);
+  assert.equal(existsSync(freshJuice), true);
+  assert.equal(existsSync(unrelatedOld), true);
+});
+
+test('writeJsonThroughLink preserves dangling and chained symlinks and creates their target', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'juice-dangling-'));
+  const targetDir = mkdtempSync(join(tmpdir(), 'juice-dot-'));
+  const target = join(targetDir, 'sub', 'juice.json');
+  const link = join(dir, 'juice.json');
+  try { symlinkSync(target, link, 'file'); } catch (e) { if (process.env.CI) throw e; return t.skip('cannot create a symlink here'); }
+  assert.equal(existsSync(target), false);
+  writeJsonThroughLink(link, { layout: 'tank' });
+  assert.equal(lstatSync(link).isSymbolicLink(), true);
+  assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { layout: 'tank' });
+
+  // Chained dangling symlink: linkA -> linkB -> target2
+  const target2 = join(targetDir, 'chained.json');
+  const linkB = join(dir, 'linkB.json');
+  const linkA = join(dir, 'linkA.json');
+  symlinkSync(target2, linkB, 'file');
+  symlinkSync(linkB, linkA, 'file');
+  writeJsonThroughLink(linkA, { motion: 'on' });
+  assert.equal(lstatSync(linkA).isSymbolicLink(), true);
+  assert.equal(lstatSync(linkB).isSymbolicLink(), true);
+  assert.deepEqual(JSON.parse(readFileSync(target2, 'utf8')), { motion: 'on' });
+});
+
+test('readJson and readOwnJson retry transient Windows read locks', { skip: process.platform !== 'win32' && 'Windows-only read retry' }, (t) => {
+  const f = join(tmp(), 'retry.json');
+  writeFileSync(f, '{"layout":"panel"}');
+  const real = fs.readFileSync;
+  let tries = 0;
+  t.mock.method(fs, 'readFileSync', function (file, ...rest) {
+    if (String(file) === f && ++tries <= 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return real.call(this, file, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(readJson(f), { layout: 'panel' });
+    assert.equal(tries, 3);
+    tries = 0;
+    assert.deepEqual(readOwnJson(f), { state: 'ok', value: { layout: 'panel' } });
+    assert.equal(tries, 3);
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+});
+
+test('takeLock clamps corrupt huge holdMs so refreshes cannot permanently deadlock', () => {
+  const p = paths({ CLAUDE_CONFIG_DIR: tmp() });
+  holdLock(p, 'u', NOW, 1e15);
+  assert.equal(takeLock(p, 'u', at(60)), false, 'still held within 12h ceiling');
+  assert.equal(takeLock(p, 'u', at(12 * 3600 + 1)), true, 'expires after 12h ceiling');
+});
+
+test('concurrent updateSettings across processes never lose updates and leave no lock behind', async () => {
+  const p = paths({ CLAUDE_CONFIG_DIR: tmp() });
+  const url = new URL('../plugin/src/settings.js', import.meta.url).href;
+  const go = Date.now() + 800;
+  const runChild = (i) => new Promise((res, rej) => {
+    const code = `import(${JSON.stringify(url)}).then(m=>{while(Date.now()<${go});m.updateSettings(${JSON.stringify(p)},()=>({changes:{['k'+${i}]:${i}}}))})`;
+    const c = spawn(process.execPath, ['-e', code], { stdio: 'inherit' });
+    c.on('exit', (st) => (st ? rej(new Error('child exit ' + st)) : res()));
+  });
+  await Promise.all(Array.from({ length: 6 }, (_, i) => runChild(i)));
+  const saved = readJson(p.settingsFile);
+  for (let i = 0; i < 6; i++) assert.equal(saved[`k${i}`], i, `missing k${i}`);
+  assert.equal(existsSync(`${p.settingsFile}.lock`), false);
+});
+
+test('withFileLock evicts a stale lock file', () => {
+  const d = tmp(), lock = join(d, 'x.lock');
+  writeFileSync(lock, '999999');
+  utimesSync(lock, new Date(0), new Date(0));
+  let ran = false;
+  withFileLock(lock, () => { ran = true; }, { waitMs: 500, staleMs: 1000 });
+  assert.equal(ran, true);
+  assert.equal(existsSync(lock), false);
 });

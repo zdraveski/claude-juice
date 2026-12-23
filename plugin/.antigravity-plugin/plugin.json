@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "juice",
+  "displayName": "Juice",
+  "version": "1.8.0",
+  "description": "Status line showing usage limits as batteries: 5-hour session, weekly limits, and context fullness, with reset times and pace warnings.",
+  "logo": "assets/icon.png",
+  "suggestedPrompts": [
+    "/juice setup",
+    "/juice looks",
+    "/juice doctor"
+  ],
+  "author": {
+    "name": "zdraveski",
+    "url": "https://github.com/zdraveski"
+  },
+  "homepage": "https://zdraveski.github.io/claude-juice/web/",
+  "repository": "https://github.com/zdraveski/claude-juice",
+  "license": "MIT",
+  "keywords": [
+    "statusline",
+    "usage",
+    "quota",
+    "limits",
+    "battery",
+    "context"
+  ]
+}

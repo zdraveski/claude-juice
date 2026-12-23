@@ -65,6 +65,18 @@ test('colour sets fill the pickers; a picker changes one colour of one terminal'
   assert.equal(choosePreset(st, 'custom').s.colors.dark.plentyLeft, '#111111', 'Your own brings the pickers back');
 });
 
+test('setCustom ignores invalid hex values and never retains them in customs', () => {
+  const base = choosePreset(reset(), 'custom');
+  for (const bad of ['', '#fff', '#12345g', 'red', '#111111" onclick="alert(1)', null, undefined, 123456]) {
+    const next = setCustom(base, 'dark', 0, bad);
+    assert.equal(next, base, `invalid hex ${JSON.stringify(bad)} returns state unchanged`);
+    assert.equal(next.customs.dark[0], base.customs.dark[0]);
+  }
+  const ok = setCustom(base, 'dark', 0, '#AbCdEf');
+  assert.equal(ok.customs.dark[0], '#AbCdEf');
+  assert.equal(ok.s.colors.dark.plentyLeft, '#AbCdEf');
+});
+
 test('readability: the same bar the page marks and /juice set warns at', () => {
   assert.equal(readability('#707070', 'dark').level, 'faint');
   assert.equal(readability('#404040', 'dark').level, 'hard');

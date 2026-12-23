@@ -119,7 +119,7 @@ export function showSection(a) {
 }
 
 export const COLOR_NAMES = ['Plenty left', 'Going fast', 'Almost empty', 'Accent'];
-const swatch = (set) => set.map((c) => `<i style="background:${c}"></i>`).join('');
+const swatch = (set) => set.map((c) => `<i style="background:${esc(c)}"></i>`).join('');
 // How easy a colour is to read on the shown terminal: the same bar juice holds its own colours to.
 export function ratioMark(hex, term) {
   const { ratio, level } = readability(hex, term);
@@ -134,7 +134,7 @@ export function colourSection({ st, view }) {
   const mine = `<button class="own" type="button" data-preset="custom" aria-pressed="${own}"><span class="wheel" aria-hidden="true"></span><span class="ot"><b>Make your own colours</b><small>Pick each of the four colours yourself</small></span><span class="sw big" data-ownsw>${ownSwatch(st, t)}</span></button>`;
   const pickers = own ? `<div class="custom"><p class="note" id="customfor">Your own colours for the ${t} terminal</p>${COLOR_NAMES.map((name, i) => {
     const hex = st.customs[t][i], m = ratioMark(hex, t);
-    return `<label class="cp"><input type="color" data-custom="${i}" value="${hex}"><span class="cl">${name}<span class="ratio${m.cls}" data-ratio="${i}">${m.text}</span></span></label>`;
+    return `<label class="cp"><input type="color" data-custom="${i}" value="${esc(hex)}"><span class="cl">${name}<span class="ratio${m.cls}" data-ratio="${i}">${m.text}</span></span></label>`;
   }).join('')}</div>` : '';
   return `<div class="cols" role="group" aria-labelledby="h-colours">${sets}</div>${mine}${pickers}`;
 }

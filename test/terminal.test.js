@@ -220,3 +220,57 @@ test('Claude Code settings are read only when the theme needs them', () => {
   for (const terminal of ['dark', 'light']) detectTerminal({ env: {}, settings: { ...DEFAULTS, terminal }, claudeTheme: boom });
   assert.equal(detectTerminal({ env: {}, settings: { ...DEFAULTS, terminal: 'auto' }, claudeTheme: () => 'light' }).theme, 'light');
 });
+
+test('L20: TERM=dumb disables colour and rounded ends; COLORFGBG trims whitespace and trailing semicolons', () => {
+  assert.equal(det({ TERM: 'dumb', COLORTERM: 'truecolor' }, { ...DEFAULTS, truecolor: 'on' }).colorDepth, 'none');
+  assert.equal(det({ TERM: 'dumb', TERM_PROGRAM: 'vscode' }).ends, 'plain');
+  assert.equal(det({ COLORFGBG: '0;15 ' }, DEFAULTS, 'auto').theme, 'light');
+  assert.equal(det({ COLORFGBG: '0;15;' }, DEFAULTS, 'auto').theme, 'light');
+  assert.equal(det({ COLORFGBG: '0;7 ; ' }, DEFAULTS, null).theme, 'light');
+});
+
+test('H4 & M3 & L6 & M6: lastseen rejects resets_at<=0, clears stale agy bucket on null reset, rejects expired, protects against idle window, throttles reset_in_seconds jitter', () => {
+  // H4: limit() requires resets_at > 0
+  const p0 = tmpPaths();
+  remember({ rate_limits: { five_hour: { used_percentage: 40, resets_at: 0 } } }, p0, NOW);
+  assert.equal(recall(p0), null);
+  remember({ rate_limits: { five_hour: { used_percentage: 40, resets_at: -5 } } }, p0, NOW);
+  assert.equal(recall(p0), null);
+
+  // M6: p.host='antigravity' routes to updateAgy even without stdin.product
+  const agyDir = mkdtempSync(join(tmpdir(), 'juice-agy-ls-'));
+  const p = paths({ AGY_CONFIG_DIR: agyDir });
+  const futureIso = new Date(NOW.getTime() + 7200e3).toISOString();
+  const pastIso = new Date(NOW.getTime() - 60e3).toISOString();
+  const agy = (session_id, rem, opts = {}) => ({
+    session_id,
+    model: { id: 'Gemini 4 Neon', display_name: 'Gemini 4 Neon' },
+    quota: { 'gemini-5h': { remaining_fraction: rem, ...opts } },
+  });
+
+  // M3: expired bucket is never saved or allowed to overwrite live quota
+  remember(agy('s1', 0.2, { reset_time: pastIso }), p, NOW);
+  assert.equal(recall(p)?.groups?.gemini?.session?.saved, undefined);
+
+  // Save live 30% from s1, then 60% from s2; idle s1 repeating 30% must not overwrite 60%.
+  remember(agy('s1', 0.7, { reset_time: futureIso }), p, NOW);
+  assert.equal(Math.round(recall(p).groups.gemini.session.saved.used), 30);
+  remember(agy('s2', 0.4, { reset_time: futureIso }), p, at(10));
+  assert.equal(Math.round(recall(p).groups.gemini.session.saved.used), 60);
+  remember(agy('s1', 0.7, { reset_time: futureIso }), p, at(20));
+  assert.equal(Math.round(recall(p).groups.gemini.session.saved.used), 60, 'idle window cannot lower newer reading');
+  remember(agy('s2', 0.1, { reset_time: pastIso }), p, at(25));
+  assert.equal(Math.round(recall(p).groups.gemini.session.saved.used), 60, 'expired bucket cannot overwrite live quota');
+
+  // L6: reset_in_seconds redraw jitter within 60s respects the 1-hour write throttle
+  const p2 = paths({ AGY_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'juice-agy-throttle-')) });
+  remember(agy('s1', 0.7, { reset_in_seconds: 7200 }), p2, NOW);
+  const lsFile = join(p2.cacheDir, 'lastseen.json');
+  const mtime = statSync(lsFile).mtimeMs;
+  remember(agy('s1', 0.7, { reset_in_seconds: 7192 }), p2, at(10));
+  assert.equal(statSync(lsFile).mtimeMs, mtime, 'jitter within 60s must not rewrite lastseen.json');
+
+  // H4: fresh reading arriving with resetsAt === null clears stale prev.fiveHour
+  remember(agy('s1', 1), p2, at(20));
+  assert.equal(recall(p2).groups.gemini.session.saved, undefined);
+});

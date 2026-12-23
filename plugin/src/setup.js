@@ -6,6 +6,7 @@ import { NOTHING_SHOWN } from './schema.js';
 import { loadSettings } from './settings.js';
 import { fwd, launcherTarget, launcherFor } from './launcher-file.js';
 import { inspectInstall, isJuice, samePath } from './install.js';
+import { hostInfo } from './paths.js';
 
 // Keys in another order (a hand edit, another tool) are the same status line.
 const sorted = (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
@@ -30,12 +31,13 @@ const writeSettings = (p, v, opts) => writeJsonThroughLink(p.claudeSettings, v, 
 // backtick inside the quoted path, cmd a %, and a " would end the quotes, so such a path can't be set up safely.
 // (On Windows backslashes never reach the shell: the command is written with forward slashes. On Linux and macOS a
 // backslash is part of the name, and inside double quotes the shell keeps a single one (shortcut: a doubled one would be halved).)
-const SHELL_UNSAFE = /[$`%"]/;
+const SHELL_UNSAFE = /[$`%"!\r\n\0]/;
 
 // Settings that beat the person's own: a project's .claude/settings(.local).json in this folder or any folder
 // above it, and disableAllHooks, which turns status lines off too. juice can't change those, but it can say so
 // instead of claiming success.
 export function overrides(p, settings, cwd, platform) {
+  if (p?.host === 'antigravity') return [];
   const out = [];
   if (settings.disableAllHooks === true) out.push("Your Claude Code settings turn hooks off (disableAllHooks), which hides status lines too, so juice won't show until that is turned back on.");
   // The person's own settings folders are not a project's: the config folder, and the home folder's .claude.
@@ -61,6 +63,7 @@ export class NeedsConfirm extends Error {}
 // the person's own time stays, or null when there was nothing to change.
 // write: HOT_WRITE from a refresh, which must not wait on a file another program holds open.
 export function matchRefresh(p, { platform = process.platform, write } = {}) {
+  if (p?.host === 'antigravity') return null;
   const { settings, line, owner } = look(p, { platform });
   if (owner !== 'here') return null;
   const want = refreshFor(line, loadSettings(p).settings.motion);
@@ -71,9 +74,13 @@ export function matchRefresh(p, { platform = process.platform, write } = {}) {
 }
 
 export function install(p, { pluginRoot, yes = false, platform = process.platform, env = process.env, cwd = process.cwd() }) {
+  const h = hostInfo(p);
   const s = look(p, { platform, env }), { settings, command } = s;
   if (SHELL_UNSAFE.test(p.launcherFile)) {
-    throw new Error(`Your Claude Code folder (${fwd(p.config)}) has a $, \`, % or " in its path, which would break the status line, so juice changed nothing. Point CLAUDE_CONFIG_DIR at a folder without them and run setup again.`);
+    const why = /[$`%"]/.test(p.launcherFile)
+      ? 'has a $, `, % or " in its path, which would break the status line'
+      : 'has a character in its path that would break the status line';
+    throw new Error(`Your ${h.name} folder (${fwd(p.config)}) ${why}, so juice changed nothing. Point ${h.envVar} at a folder without them and run setup again.`);
   }
   const ours = s.owner === 'here' || s.owner === 'elsewhere';
   const lines = [];
@@ -86,52 +93,90 @@ export function install(p, { pluginRoot, yes = false, platform = process.platfor
   const stale = usable && !same(settings.statusLine, old.statusLine);
   if (stale && !yes) throw new NeedsConfirm('Your status line has changed since juice saved a copy of the old one, so juice changed nothing. Run setup again with --yes to save your current status line too (the earlier copy is kept under a new name) and switch to juice.');
 
-  const launcher = launcherFor(pluginRoot);
+  const launcher = launcherFor(pluginRoot, platform, p.host, p.globalConfig);
   // Said in every case below: what the launcher runs really changed, or it was missing or from an older juice.
   const before = s.launcher.text;
-  const fix = before === null || !launcherTarget(before) ? 'Its launcher file was missing or from an older juice, so juice put it back.'
-    : launcherTarget(before) !== launcherTarget(launcher) ? 'It now uses the juice you just ran setup from.' : '';
+  const beforeTarget = before !== null ? launcherTarget(before) : null, afterTarget = launcherTarget(launcher);
+  const sameTarget = beforeTarget === afterTarget || (platform === 'win32' && !!beforeTarget && !!afterTarget && beforeTarget.toLowerCase() === afterTarget.toLowerCase());
+  const fix = before === null || !beforeTarget ? 'Its launcher file was missing or from an older juice, so juice put it back.'
+    : !sameTarget ? 'It now uses the juice you just ran setup from.' : '';
+  let aside = null;
   if (stale || damaged) {
-    const aside = p.backupFile.replace(/\.json$/, `-${Date.now()}.json`);
+    aside = p.backupFile.replace(/\.json$/, `-${Date.now()}.json`);
     renameSync(p.backupFile, aside);
-    lines.push(damaged ? `juice's saved copy of your old status line was damaged, so juice set it aside as ${basename(aside)} in your Claude folder.`
-      : `Kept the earlier saved copy as ${basename(aside)} in your Claude folder.`);
+    lines.push(damaged ? `juice's saved copy of your old status line was damaged, so juice set it aside as ${basename(aside)} in your ${h.folder}.`
+      : `Kept the earlier saved copy as ${basename(aside)} in your ${h.folder}.`);
   }
-  if (!ours && (stale || damaged || !backupThere)) {
+  const wroteBackup = !ours && (stale || damaged || !backupThere);
+  if (wroteBackup) {
     // As private as settings.json itself: the old status line command can hold a key.
-    writeJsonAtomic(p.backupFile, { statusLine: settings.statusLine ?? null, savedAt: new Date().toISOString() }, { modeFrom: p.claudeSettings });
+    try {
+      writeJsonAtomic(p.backupFile, { statusLine: settings.statusLine ?? null, savedAt: new Date().toISOString() }, { modeFrom: p.claudeSettings });
+    } catch (e) {
+      if (aside) try { renameSync(aside, p.backupFile); } catch {}
+      throw e;
+    }
     lines.push(!settings.statusLine ? 'You had no status line, so there is nothing to save.'
       : s.restorable ? 'Saved your current status line so you can get it back.'
       // Kept all the same: restore never writes such a line back, so it can't be promised.
-      : "Your status line wasn't valid for Claude Code, so /juice restore won't put it back. It is kept in juice-backup.json in your Claude folder.");
+      : `Your status line wasn't valid for ${h.name}, so /juice restore won't put it back. It is kept in juice-backup.json in your ${h.folder}.`);
   }
+  const rollbackBackup = () => {
+    if (wroteBackup) try { unlinkSync(p.backupFile); } catch {}
+    if (aside) try { renameSync(aside, p.backupFile); } catch {}
+  };
   // Written only once the old line is saved. A settings.json juice can't save must not leave the launcher pointing
   // at this copy of juice either.
-  writeAtomic(p.launcherFile, launcher);
+  try {
+    writeAtomic(p.launcherFile, launcher);
+  } catch (e) {
+    rollbackBackup();
+    throw e;
+  }
   const save = (s) => {
     try { writeSettings(p, s); } catch (e) {
       try { if (before === null) unlinkSync(p.launcherFile); else writeAtomic(p.launcherFile, before); } catch {}
+      rollbackBackup();
       throw e;
     }
   };
   const current = s.current;
-  // Another tool's refresh time was chosen for that tool, so a first setup starts from juice's own.
-  const want = refreshFor(ours ? settings.statusLine : null, loadSettings(p).settings.motion);
-  if (current && settings.statusLine.refreshInterval === want) lines.push(fix ? 'juice is already your status line.' : 'juice is already your status line. Nothing changed.');
-  else if (current) {
-    save({ ...settings, statusLine: { ...settings.statusLine, refreshInterval: want } });
-    lines.push(want === 1 ? 'juice now refreshes every second, so its pictures climb and its numbers stay current.'
-      : 'juice now refreshes once a minute, so its numbers and reset times stay current while Claude Code is idle.');
-  } else if (ours) {
-    // A juice line pointing elsewhere (settings copied from another machine, a renamed user folder) draws nothing;
-    // one with the right launcher but an older way of finding Node just gets the current one.
-    const sameLauncher = s.owner === 'here';
-    save({ ...settings, statusLine: { ...settings.statusLine, command, refreshInterval: want } });
-    lines.push(sameLauncher ? 'juice is your status line, now set up to find Node even when Claude Code starts from an app.'
-      : 'juice was your status line but pointed somewhere else, so it now points at this copy of juice.');
+  if (h.isAgy) {
+    const disabled = settings.statusLine?.enabled === false;
+    const hasRefresh = 'refreshInterval' in (settings.statusLine ?? {});
+    const cleanLine = (line) => { const { enabled: _e, refreshInterval: _r, ...rest } = line; return rest; };
+    if (current && !disabled && !hasRefresh) lines.push(fix ? 'juice is already your status line.' : 'juice is already your status line. Nothing changed.');
+    else if (current && (disabled || hasRefresh)) {
+      save({ ...settings, statusLine: cleanLine(settings.statusLine) });
+      lines.push(disabled ? 'juice is now enabled as your status line.' : 'juice is your status line, updated for Antigravity.');
+    } else if (ours) {
+      const sameLauncher = s.owner === 'here';
+      save({ ...settings, statusLine: { ...cleanLine(settings.statusLine), command } });
+      lines.push(sameLauncher ? 'juice is your status line, now set up to find Node even when Antigravity starts from an app.'
+        : 'juice was your status line but pointed somewhere else, so it now points at this copy of juice.');
+    } else {
+      save({ ...settings, statusLine: { type: 'command', command, padding: 0 } });
+      lines.push('juice is now your status line. It shows up the next time Antigravity redraws it.');
+    }
   } else {
-    save({ ...settings, statusLine: { type: 'command', command, padding: 0, refreshInterval: want } });
-    lines.push("juice is now your status line. It shows up the next time Claude Code redraws it, and the batteries fill in after Claude's first reply.");
+    // Another tool's refresh time was chosen for that tool, so a first setup starts from juice's own.
+    const want = refreshFor(ours ? settings.statusLine : null, loadSettings(p).settings.motion);
+    if (current && settings.statusLine.refreshInterval === want) lines.push(fix ? 'juice is already your status line.' : 'juice is already your status line. Nothing changed.');
+    else if (current) {
+      save({ ...settings, statusLine: { ...settings.statusLine, refreshInterval: want } });
+      lines.push(want === 1 ? 'juice now refreshes every second, so its pictures climb and its numbers stay current.'
+        : 'juice now refreshes once a minute, so its numbers and reset times stay current while Claude Code is idle.');
+    } else if (ours) {
+      // A juice line pointing elsewhere (settings copied from another machine, a renamed user folder) draws nothing;
+      // one with the right launcher but an older way of finding Node just gets the current one.
+      const sameLauncher = s.owner === 'here';
+      save({ ...settings, statusLine: { ...settings.statusLine, command, refreshInterval: want } });
+      lines.push(sameLauncher ? 'juice is your status line, now set up to find Node even when Claude Code starts from an app.'
+        : 'juice was your status line but pointed somewhere else, so it now points at this copy of juice.');
+    } else {
+      save({ ...settings, statusLine: { type: 'command', command, padding: 0, refreshInterval: want } });
+      lines.push("juice is now your status line. It shows up the next time Claude Code redraws it, and the batteries fill in after Claude's first reply.");
+    }
   }
   if (fix && ours) lines.push(fix); // a first setup has no launcher yet: nothing to say about putting it back
   // Setup is where people go when the line looks empty, so it says why when juice was told to show nothing.

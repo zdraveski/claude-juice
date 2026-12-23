@@ -1,12 +1,26 @@
 // Badges: user-added shell commands whose first output line is shown before the batteries.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, chmodSync, statSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { cut, strip, ESCAPES } from './render/ansi.js';
-import { readJson, writeJsonAtomic, removeOld, holdLock } from './cache.js';
+import { cut, ESCAPES } from './render/ansi.js';
+import { readJson, readText, writeAtomic, writeJsonAtomic, withFileLock, removeOld, holdLock } from './cache.js';
 import { loadSettings, updateSettings } from './settings.js';
 import { sanitize, ENV_NAME, MAX_ENV } from './schema.js';
+
+// Escapes control chars, BiDi overrides, and invisible/zero-width marks into visible tokens
+// so reviewing or listing a badge command can never hide payloads or emit terminal escapes.
+const UNSAFE_DISPLAY = /[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u2029\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
+const NAMED_ESCAPE = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
+export function showCommand(c) {
+  return String(c).replace(UNSAFE_DISPLAY, (ch) => {
+    if (NAMED_ESCAPE[ch]) return NAMED_ESCAPE[ch];
+    const cp = ch.codePointAt(0);
+    if (cp <= 0xff) return `\\x${cp.toString(16).padStart(2, '0')}`;
+    if (cp <= 0xffff) return `\\u${cp.toString(16).padStart(4, '0')}`;
+    return `\\u{${cp.toString(16)}}`;
+  });
+}
 
 const TIMEOUT_MS = 2000;
 // How long a badge's output counts as current; Claude Code redraws on every tool call, so this caps how often commands run.
@@ -19,7 +33,7 @@ const KEEP_MS = 7 * 86400000;
 // What a shell and everyday tools (git, node, cmd, ccusage) need to run; keys and tokens stay out unless a badge names
 // them. Certificate paths are in, so HTTPS works on networks that inspect it; proxy URLs can hold a password, so they
 // are opt-in. Case-blind: Windows spells them Path, SystemRoot and so on.
-const BASIC_ENV = /^(PATH|PATHEXT|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|OS|COMPUTERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|TEMP|TMP|TMPDIR|USER|USERNAME|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|NO_COLOR|COLUMNS|XDG_[A-Z_]+|CLAUDE_CONFIG_DIR|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|NO_PROXY)$/i;
+const BASIC_ENV = /^(PATH|PATHEXT|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|OS|COMPUTERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|TEMP|TMP|TMPDIR|USER|USERNAME|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|NO_COLOR|COLUMNS|XDG_[A-Z_]+|CLAUDE_CONFIG_DIR|AGY_CONFIG_DIR|AGY_GLOBAL_CONFIG_DIR|JUICE_HOST|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|NO_PROXY)$/i;
 export function badgeEnv(env, extra = [], platform = process.platform) {
   const more = new Set(extra.map((n) => n.toUpperCase()));
   const kept = Object.fromEntries(Object.entries(env).filter(([k]) => BASIC_ENV.test(k) || more.has(k.toUpperCase())));
@@ -106,19 +120,40 @@ export function run(command, { input, timeoutMs, cwd, env }) {
 // signature, so its commands never run.
 const secretFile = (p) => join(p.cacheDir, 'badge-secret');
 const SECRET = /^[0-9a-f]{64}$/;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function readSecret(p) {
-  try { const s = readFileSync(secretFile(p), 'utf8').trim(); return SECRET.test(s) ? s : null; } catch { return null; }
+  try { const s = readText(secretFile(p)).trim(); return SECRET.test(s) ? s : null; } catch { return null; }
 }
-// An empty or half-written secret (a crash, a full disk) counts as none and is replaced; it is written whole,
-// by rename, so another process never reads half of it. If two make one at once, the one left on disk is used.
+// Created exclusively (wx) so two concurrent creators never overwrite each other's secret and orphan signatures.
+// If an existing file is empty or half-written (a crash, a full disk), it is replaced atomically under a lock.
 function secret(p, create) {
   const s = readSecret(p);
   if (s || !create) return s;
   mkdirSync(p.cacheDir, { recursive: true, mode: 0o700 });
-  const tmp = `${secretFile(p)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  writeFileSync(tmp, randomBytes(32).toString('hex'), { mode: 0o600 });
-  renameSync(tmp, secretFile(p));
-  return readSecret(p);
+  const f = secretFile(p);
+  const key = randomBytes(32).toString('hex');
+  try {
+    writeFileSync(f, key, { flag: 'wx', mode: 0o600 });
+    return key;
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+  }
+  // Another process won the exclusive create; wait briefly in case it is still writing its 64 bytes.
+  const waitUntil = Date.now() + 100;
+  for (;;) {
+    const existing = readSecret(p);
+    if (existing) return existing;
+    if (Date.now() >= waitUntil) break;
+    pause(5);
+  }
+  return withFileLock(`${f}.lock`, () => {
+    const existing = readSecret(p);
+    if (existing) return existing;
+    const replacement = randomBytes(32).toString('hex');
+    writeAtomic(f, replacement);
+    if (process.platform !== 'win32') { try { chmodSync(f, 0o600); } catch {} }
+    return replacement;
+  });
 }
 const sign = (key, command) => createHmac('sha256', key).update(command).digest('hex');
 
@@ -136,7 +171,10 @@ export async function refreshBadges({ p, settings, key, stdinText, runImpl = run
     const ok = approved(p, settings.badges), commands = ok.map((b) => b.command);
     // The old text of a failing command is kept only briefly after its last success: an old branch name is not current.
     const okAtFor = (c) => prev?.okAt?.[prev.commands?.indexOf(c)];
-    const keep = (c) => (now - okAtFor(c) <= GRACE_MS ? [textFor(prev, c) ?? '', okAtFor(c)] : ['', undefined]);
+    const keep = (c) => {
+      const okAt = okAtFor(c);
+      return typeof okAt === 'number' && now - okAt >= 0 && now - okAt <= GRACE_MS ? [textFor(prev, c) ?? '', okAt] : ['', undefined];
+    };
     // Claude's current folder, which the cache key already uses: a command like git branch must see that repo.
     let cwd;
     try { const d = JSON.parse(stdinText)?.workspace?.current_dir; if (typeof d === 'string' && statSync(d).isDirectory()) cwd = d; } catch {}
@@ -165,7 +203,7 @@ function sweep(p) {
 // Throws with a message for the person when the names can't be used.
 export function checkEnv(env) {
   const bad = env.find((n) => !ENV_NAME.test(n));
-  if (bad !== undefined) throw new Error(`${strip(bad)} isn't a variable name: use letters, digits and _.`);
+  if (bad !== undefined) throw new Error(`${showCommand(bad)} isn't a variable name: use letters, digits and _.`);
   if (env.length > MAX_ENV) throw new Error(`A badge can see at most ${MAX_ENV} extra variables.`);
 }
 

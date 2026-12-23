@@ -32,7 +32,7 @@ const GAP = / {2,}| [│·] /g;
 const HEAD = new RegExp(`^(?: [│·] | *)(?:(?:${MARK_PARTS.leads.join('|')}) ?)?(?:\\S+ )?\\d+%(?: used| left)?(?: ?(?:${MARK_PARTS.tails.join('|')}))?`);
 function wholeItems(ln, columns) {
   const plain = strip(ln);
-  const gap = Math.max(0, ...[...plain.matchAll(GAP)].map((m) => m.index).filter((i) => i > 0 && i <= columns - 2));
+  const gap = Math.max(0, ...[...plain.matchAll(GAP)].map((m) => m.index).filter((i) => i > 0 && vis(plain.slice(0, i)) <= columns - 2));
   // The name may sit before the gap (the panel pads between "Session" and "88% used !!"), so it is optional.
   // " left" stays with its number (the tank layout): "12%" alone would read as used.
   const head = HEAD.exec(plain.slice(gap))?.[0];

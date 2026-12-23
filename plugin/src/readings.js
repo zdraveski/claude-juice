@@ -11,9 +11,18 @@ export const toMs = (t) => (t > 1e11 ? t : t * 1000);
 
 const DAY = 86400000;
 const TOLERANCE = 60000; // sources disagree on a reset time by a few seconds
-const time = (r) => (typeof r.resetsAt === 'number' ? r.resetsAt : r.resetsAt?.getTime() ?? 0);
-const sameWindow = (a, b) => Math.abs(time(a) - time(b)) <= TOLERANCE;
-const ended = (r, now) => time(r) <= now.getTime();
+const time = (r) => {
+  const t = typeof r.resetsAt === 'number' ? r.resetsAt : r.resetsAt?.getTime();
+  return Number.isFinite(t) && t > 0 ? t : null;
+};
+const sameWindow = (a, b) => {
+  const ta = time(a), tb = time(b);
+  return ta !== null && tb !== null && Math.abs(ta - tb) <= TOLERANCE;
+};
+const ended = (r, now) => {
+  const t = time(r);
+  return t !== null && t <= now.getTime();
+};
 
 // What to save after a session sends `seen`. `news`: a session juice knows sent something different from last
 // time, so it is really new and wins even when lower (a new plan, another account). Anything else (an idle window
@@ -29,7 +38,8 @@ export function toSave(kept, seen, { known, news }, now) {
   // which must win even when lower; a fresh Fable reading still shows the higher one. Fix if people report it.
   if (news) return seen;
   if (sameWindow(seen, kept)) return known || seen.used <= kept.used ? kept : seen;
-  return time(seen) > time(kept) && ended(kept, now) ? seen : kept;
+  const ts = time(seen), tk = time(kept);
+  return ended(kept, now) && (ts === null || (tk !== null && ts > tk)) ? seen : kept;
 }
 
 // What to show. The saved number already counts this window's own, so it wins unless this window has not ended and its
@@ -51,7 +61,9 @@ export function toShow({ own, saved, fetched, sent = [] }, now) {
     // They disagree on the reset by a few seconds: until both have passed it, the window still runs.
     return ended(high, now) && !ended(low, now) ? { ...high, resetsAt: low.resetsAt } : high;
   }
-  const [early, late] = time(ours) < time(fetched) ? [ours, fetched] : [fetched, ours];
+  const to = time(ours), tf = time(fetched);
+  if (to === null || tf === null) return ended(ours, now) && !ended(fetched, now) ? fetched : ours;
+  const [early, late] = to < tf ? [ours, fetched] : [fetched, ours];
   return ended(early, now) ? late : ours;
 }
 
@@ -71,6 +83,7 @@ export function sendsPromptCache(version) {
 // someone who switched to an API key, and old batteries are less alarming than a "spent $" they never paid.
 export function accountOf({ input, hasLimits, subscriberSeenAt, spendLimit }, now) {
   const replied = sendsPromptCache(input.version) && Object.hasOwn(input, 'prompt_cache');
-  const recent = !replied && subscriberSeenAt !== null && now.getTime() - subscriberSeenAt <= 30 * DAY;
+  const age = subscriberSeenAt !== null ? now.getTime() - subscriberSeenAt : Infinity;
+  const recent = !replied && age >= 0 && age <= 30 * DAY;
   return hasLimits || recent ? 'subscriber' : spendLimit ? 'gateway' : 'payg';
 }

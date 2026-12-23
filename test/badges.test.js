@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, utimesSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 import { paths } from '../plugin/src/paths.js';
 import { runStatusLine } from '../plugin/src/statusline.js';
 import { fixture } from './helpers.js';
@@ -13,7 +14,7 @@ const saveSettings = (p, changes) => updateSettings(p, () => ({ changes }));
 
 const busyText = JSON.stringify(fixture('busy'));
 import { strip, at, NOW } from './helpers.js';
-import { cleanBadge, badgeKey, isBadgeKey, readBadges, refreshBadges, addBadge, badgeList, removeBadge, run, approve, approved, badgeEnv } from '../plugin/src/badges.js';
+import { cleanBadge, badgeKey, isBadgeKey, readBadges, refreshBadges, addBadge, badgeList, removeBadge, run, approve, approved, badgeEnv, checkEnv, showCommand } from '../plugin/src/badges.js';
 
 // process.getBuiltinModule came in Node 22.3 and 20.16. On an older Node the line still draws, so its badges must still run.
 test('a badge runs on a Node without process.getBuiltinModule', async () => {
@@ -340,4 +341,41 @@ test('killTree runs taskkill from System32, never found by bare name in the proj
   const src = readFileSync(new URL('../plugin/src/badges.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /spawn\('taskkill'/);
   assert.match(src, /System32', 'taskkill\.exe'/);
+});
+
+test('showCommand visibly escapes control, BiDi, and invisible characters while keeping normal commands intact', () => {
+  assert.equal(showCommand('echo hi'), 'echo hi');
+  assert.equal(showCommand('git branch --show-current'), 'git branch --show-current');
+  assert.equal(showCommand('echo \x1b]0;evil\x07; rm -rf /'), 'echo \\x1b]0;evil\\x07; rm -rf /');
+  assert.equal(showCommand('a\rb\nc\td\x00e\x9bf'), 'a\\rb\\nc\\td\\x00e\\x9bf');
+  assert.equal(showCommand('a\u202eb\u200bc\ufeffd'), 'a\\u202eb\\u200bc\\ufeffd');
+  assert.throws(() => checkEnv(['BAD\x1b]0;hidden']), /BAD\\x1b\]0;hidden isn't a variable name/);
+});
+
+test('a future okAt timestamp does not bypass the failure grace window', async () => {
+  const p = tmp();
+  const settings = { badges: [approve(p, 'a')] };
+  const t0 = NOW.getTime();
+  writeJsonAtomic(join(p.cacheDir, 'badges', 'k.json'), {
+    texts: ['stale-future'], commands: ['a'], okAt: [t0 + 60000], at: t0,
+  });
+  await refreshBadges({ p, settings, key: 'k', stdinText: '', runImpl: async () => ({ ok: false, stdout: '' }), now: t0 });
+  assert.deepEqual(readBadges(p, 'k', NOW, ['a']).texts, ['']);
+});
+
+test('10 trials x 6 concurrent addBadge on a fresh dir never leave an unapproved or lost badge', async () => {
+  const url = new URL('../plugin/src/badges.js', import.meta.url).href;
+  for (let trial = 0; trial < 10; trial++) {
+    const p = tmp();
+    const go = Date.now() + 250;
+    const runChild = (i) => new Promise((res, rej) => {
+      const code = `import(${JSON.stringify(url)}).then(m=>{while(Date.now()<${go});m.addBadge(${JSON.stringify(p)},'echo b'+${i})})`;
+      const c = spawn(process.execPath, ['-e', code], { stdio: 'inherit' });
+      c.on('exit', (st) => (st ? rej(new Error(`trial ${trial} child ${i} exit ${st}`)) : res()));
+    });
+    await Promise.all(Array.from({ length: 6 }, (_, i) => runChild(i)));
+    const list = badgeList(p);
+    assert.equal(list.length, 6, `trial ${trial}: expected 6 badges, got ${list.length}`);
+    assert.equal(list.filter((b) => b.approved).length, 6, `trial ${trial}: unapproved badge found: ${JSON.stringify(list)}`);
+  }
 });

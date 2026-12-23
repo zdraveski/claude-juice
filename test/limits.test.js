@@ -94,3 +94,24 @@ test('projected is the forecast once the early-pace grace is over', () => {
   assert.equal(assess({ used: 40, resetsAt: null, windowSec: null }, NOW).projected, undefined, 'a Budget has no window');
   assert.equal(A(40, -60, H5).projected, undefined, 'a limit whose reset has passed');
 });
+
+test('assess and memLevel guard non-finite used, Invalid Date resetsAt, and bad windowSec', () => {
+  for (const used of [NaN, Infinity, -Infinity, undefined]) {
+    const a = assess({ used, resetsAt: at(3600), windowSec: H5 }, NOW);
+    assert.equal(a.used, 0);
+    assert.equal(a.level, 'ok');
+    assert.equal(a.outAt, undefined);
+    assert.equal(memLevel(used), 'ok');
+  }
+  assert.equal(assess({ used: 64.6, resetsAt: at(3600), windowSec: H5 }, NOW).used, 65);
+  assert.equal(assess({ used: -5, resetsAt: at(3600), windowSec: H5 }, NOW).used, 0);
+  const badDate = assess({ used: 60, resetsAt: new Date('invalid'), windowSec: H5 }, NOW);
+  assert.equal(badDate.resetsAt, null);
+  assert.equal(badDate.elapsed, undefined);
+  assert.equal(badDate.projected, undefined);
+  assert.equal(badDate.outAt, undefined);
+  assert.equal(badDate.level, 'ok');
+  const badWin = assess({ used: 60, resetsAt: at(3600), windowSec: NaN }, NOW);
+  assert.equal(badWin.elapsed, undefined);
+  assert.equal(badWin.outAt, undefined);
+});

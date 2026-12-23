@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { normalize } from '../plugin/src/data.js';
+import { normalize, agyGroupOf } from '../plugin/src/data.js';
 import { remember } from '../plugin/src/lastseen.js';
-import { sendsPromptCache } from '../plugin/src/readings.js';
+import { sendsPromptCache, toSave, toShow } from '../plugin/src/readings.js';
 
 const nowS = Math.floor(NOW / 1000);
 // Last seen as lastseen.js answers it: the saved Session and Weekly readings, no other chats.
@@ -285,4 +285,87 @@ test('a reset time of zero or below is unknown, not a window that already ended'
     assert.equal(lim(r).resetsAt, null, String(r));
     assert.equal(lim(r).used, 95, String(r));
   }
+});
+
+test('H4: unknown reset time (null) is never treated as ended in 1970 or sameWindow as another null', () => {
+  // Live own with resetsAt: null beats a running saved reading.
+  const running = seen(undefined, { used: 20, resetsAt: nowS + 3600 });
+  const d1 = normalize({ rate_limits: { five_hour: { used_percentage: 80, resets_at: 0 } } }, { lastSeen: running }, NOW);
+  assert.equal(d1.limits.session.used, 80);
+  assert.equal(d1.limits.session.resetsAt, null);
+
+  // Own with resetsAt: null is never replaced by a fetched reading as if own had ended in 1970.
+  const d2 = normalize(
+    { rate_limits: { five_hour: { used_percentage: 80, resets_at: 0 } } },
+    { fetched: live({ used: 15, resetsAt: iso(7200) }) },
+    NOW,
+  );
+  assert.equal(d2.limits.session.used, 80);
+  assert.equal(d2.limits.session.resetsAt, null);
+
+  // Two null-reset readings in own and sent are not sameWindow.
+  const shown = toShow({ own: { used: 10, resetsAt: null }, sent: [{ used: 90, resetsAt: null }] }, NOW);
+  assert.equal(shown.used, 10);
+
+  // toSave: seen with null resetsAt replaces an ended kept reading, and is not treated as ended or sameWindow with null.
+  const past = { used: 50, resetsAt: NOW.getTime() - 60000 };
+  const unknown = { used: 0, resetsAt: null };
+  assert.deepEqual(toSave(past, unknown, { known: false, news: false }, NOW), unknown);
+  assert.deepEqual(toSave({ used: 10, resetsAt: null }, { used: 90, resetsAt: null }, { known: false, news: false }, NOW), { used: 10, resetsAt: null });
+  assert.deepEqual(toSave({ used: 10, resetsAt: null }, { used: 90, resetsAt: null }, { known: true, news: true }, NOW), { used: 90, resetsAt: null });
+});
+
+test('M5: agyGroupOf classifies underscored/compact 3p model IDs and Fable as 3p without falsely matching Gemini', () => {
+  for (const id of [
+    'MODEL_CLAUDE_4_5_SONNET', 'claude_opus_4_6', 'gpt4o', 'gpt5', 'openai_o3',
+    'o3_pro', 'o4-mini', 'o1_preview', 'fable-5-1', 'Fable 5.1', 'haiku-4.5',
+  ]) {
+    assert.equal(agyGroupOf({ id, display_name: '' }), '3p', id);
+  }
+  for (const id of [
+    'gemini-2.5-pro', 'gemini-3-flash', 'Gemini 4 Neon', 'MODEL_GEMINI_2_5_PRO',
+    'pro1', 'neo3', 'v2o4', 'o30', 'octopus', 'fabled',
+  ]) {
+    assert.equal(agyGroupOf({ id, display_name: '' }), 'gemini', id);
+  }
+});
+
+test('M6 & L27: extras.host=antigravity, Extra High suffix, and word-bounded payg/api plan_tier', () => {
+  const base = {
+    model: { id: 'Gemini 4 Neon', display_name: 'Gemini 4 Neon (Extra High)', effort: 'xhigh' },
+    quota: { 'gemini-5h': { remaining_fraction: 0.75, reset_in_seconds: 3600 } },
+    cost: { total_usd: 1.5 },
+  };
+  const d = normalize(base, { host: 'antigravity', fetched: { fable: { used: 50, resetsAt: iso(86400) } } }, NOW);
+  assert.equal(d.host, 'antigravity');
+  assert.equal(d.model.name, 'Gemini 4 Neon');
+  assert.equal(d.limits.session.used, 25);
+  assert.equal(d.limits.fable, undefined);
+  assert.equal(d.costUsd, 1.5);
+
+  for (const tier of ['Rapid', 'Capital', 'Pro']) {
+    const r = normalize({ product: 'antigravity', plan_tier: tier }, { lastSeen: seen() }, NOW);
+    assert.equal(r.account, 'subscriber', tier);
+  }
+  for (const tier of ['PAYG', 'API', 'API Key']) {
+    const r = normalize({ product: 'antigravity', plan_tier: tier }, { lastSeen: seen() }, NOW);
+    assert.equal(r.account, 'payg', tier);
+  }
+});
+
+test('M9: agyBucket falls back to reset_in_seconds when reset_time is unparseable or epoch-0', () => {
+  for (const bad of ['not-a-date', '1970-01-01T00:00:00Z', '1969-01-01T00:00:00Z']) {
+    const d = normalize({
+      product: 'antigravity',
+      quota: { 'gemini-5h': { remaining_fraction: 0.6, reset_time: bad, reset_in_seconds: 1800 } },
+    }, {}, NOW);
+    assert.equal(d.limits.session.used, 40, bad);
+    assert.equal(d.limits.session.resetsAt.getTime(), NOW.getTime() + 1800e3, bad);
+  }
+});
+
+test('L12: future subscriberSeenAt (clock ahead) does not grant subscriber status', () => {
+  const futureSeen = seen(-60000); // 1 minute in the future
+  assert.equal(normalize(newChat(), { lastSeen: futureSeen }, NOW).account, 'payg');
+  assert.equal(normalize({ product: 'antigravity', plan_tier: 'Pro' }, { lastSeen: futureSeen }, NOW).account, 'payg');
 });

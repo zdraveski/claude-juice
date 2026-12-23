@@ -134,6 +134,7 @@ export function choosePreset(st, id) {
 }
 // One colour picker (i: plentyLeft, goingFast, almostEmpty, accent) for one terminal's background.
 export function setCustom(st, term, i, hex) {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return st;
   const customs = { ...st.customs, [term]: st.customs[term].map((c, n) => (n === i ? hex : c)) };
   return put({ ...st, customs }, 'colors', asColors(customs));
 }

@@ -14,6 +14,7 @@ const COUNTS_MS = 3600000;
 //   is asked: an idle window's login stays expired, and each look starts a process.
 // denied: macOS refused the Keychain read; asking again would show its dialog again.
 export const WAIT_MS = Object.freeze({ expired: FRESH_MS, denied: 12 * 3600000, login: 900000, busy: 900000, changed: 900000, offline: 900000 });
+export const MAX_RETRY_AFTER_MS = 12 * 3600000;
 // A reason this juice doesn't know (a file from another version) waits like a failed fetch.
 export const waitAfter = (why) => (Object.hasOwn(WAIT_MS, why) ? WAIT_MS[why] : WAIT_MS.offline);
 
@@ -41,11 +42,14 @@ export function readFetched(p, setting, platform, now) {
   // A fetch time in the future (clock skew) is never trusted.
   const age = fetchedAt !== null && fetchedAt <= t ? t - fetchedAt : Infinity;
   // A wait longer than its reason's can only come from a clock that was ahead, so it is ignored.
-  const backedOff = c?.backoffUntil > t && c.backoffUntil - t <= waitAfter(c.why);
+  const maxWait = c?.why === 'busy' && Number.isFinite(c?.retryAfterMs) && c.retryAfterMs >= WAIT_MS.busy && c.retryAfterMs <= MAX_RETRY_AFTER_MS
+    ? c.retryAfterMs : waitAfter(c?.why);
+  const backedOff = c?.backoffUntil > t && c.backoffUntil - t <= maxWait;
+  const checkedAt = fetchedAt !== null && fetchedAt > 0 ? new Date(fetchedAt) : null;
   return {
     on: true,
     reading: age <= COUNTS_MS ? { fable: { used: c.used, resetsAt: c.resetsAt }, session: c.session, week: c.week } : null,
-    checkedAt: fetchedAt !== null && fetchedAt > 0 ? new Date(fetchedAt) : null,
+    checkedAt: checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt : null,
     due: (!c || age > FRESH_MS) && !backedOff,
     failed: backedOff ? { why: c.why, retryAt: new Date(c.backoffUntil) } : null,
   };

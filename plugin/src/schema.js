@@ -106,7 +106,7 @@ const valid = (key) => key === 'colors' ? `Use one of: ${PRESET_IDS.join(', ')}.
 // A misspelt battery name is dropped, but never silently: "sesion" would otherwise just make Session vanish.
 const unknownShow = (v) => (Array.isArray(v) ? v.filter((id) => !SHOW_IDS.includes(id)) : []);
 // A value from a newer juice looks invalid to an older one.
-const NEWER = " If it's new, update juice: type /plugin, update juice, restart Claude Code.";
+const newerMsg = (hostName) => ` If it's new, update juice: type /plugin, update juice, restart ${hostName}.`;
 const showWarning = (bad, then = 'so it was left out') => `show: ${bad.map(show).join(', ')} isn't a battery name (they are ${SHOW_IDS.join(', ')}; ${LABELS.week[0]} is "week"), ${then}`;
 
 // The name of an extra environment variable a badge may see (badges.js).
@@ -157,7 +157,8 @@ const PARSE = { show: (t) => t.split(',').filter(Boolean), colors: parseColors }
 export const hidesStyle = (s) => s.battery !== DEFAULTS.battery && !STYLE_LAYOUTS.includes(s.layout);
 export const STYLE_WHERE = `styles show in ${STYLE_LAYOUTS.map((id) => NAMES.layout[id]).join(' and ')}`;
 
-export function applySet(settings, pairs) {
+export function applySet(settings, pairs, { hostName = 'Claude Code' } = {}) {
+  const newer = newerMsg(hostName);
   const next = { ...settings };
   const warnings = [];
   const chosen = []; // every setting given a valid value, changed or not (a file may hold another value for it)
@@ -183,12 +184,12 @@ export function applySet(settings, pairs) {
       else warnings.push(`look: ${show(typed)} isn't a look. Use one of: ${LOOKS.map((x) => x.id).join(', ')}.`);
       continue;
     }
-    if (!Object.hasOwn(CHECK, key)) { warnings.push(`${pair}: not a setting.${NEWER}`); continue; }
+    if (!Object.hasOwn(CHECK, key)) { warnings.push(`${pair}: not a setting.${newer}`); continue; }
     const parsed = (Object.hasOwn(PARSE, key) ? PARSE[key] : (t) => t)(text);
     const v = CHECK[key](parsed);
     if (v === undefined) {
       // Plain words, not JSON: "sesion,weekly" gets the list of right names (Weekly is "week").
-      warnings.push(key === 'show' ? showWarning(unknownShow(parsed), 'so nothing changed') : `${key}: ${show(typed)} isn't valid, keeping ${show(next[key])}. ${valid(key)}${key === 'colors' && text.includes(':') ? '' : NEWER}`);
+      warnings.push(key === 'show' ? showWarning(unknownShow(parsed), 'so nothing changed') : `${key}: ${show(typed)} isn't valid, keeping ${show(next[key])}. ${valid(key)}${key === 'colors' && text.includes(':') ? '' : newer}`);
       continue;
     }
     if (key === 'show' && unknownShow(parsed).length) warnings.push(showWarning(unknownShow(parsed)));

@@ -270,3 +270,12 @@ test('every mark in every layout fits 30-160, never splits a number, and never l
     }
   }
 });
+
+test('wholeItems last-resort cut measures CJK wide prefixes by columns, never overflowing', () => {
+  const ctx = makeCtx(SAMPLES.trouble, DEFAULTS, term(12));
+  const layout = () => '日本語のバッジ  Session 88%!!';
+  for (let w = 6; w <= 26; w++) {
+    const r = fit(layout, SAMPLES.trouble, ctx, w);
+    assert.ok(widest(r.text) <= w, `@${w}: ${widest(r.text)} cols: ${strip(r.text)}`);
+  }
+});
