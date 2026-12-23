@@ -168,10 +168,10 @@ test('ownSwatch and colourSection escape unsafe characters in custom colour valu
   const custom = choosePreset(start, 'custom');
   const tainted = { ...custom, customs: { ...custom.customs, dark: [payload, ...custom.customs.dark.slice(1)] } };
   const sw = ownSwatch(tainted, 'dark');
-  assert.doesNotMatch(sw, /<script>/);
+  assert.equal(sw.includes('<script>'), false);
   assert.ok(sw.includes('style="background:#111111&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
   const html = colourSection(A({ st: tainted }));
-  assert.doesNotMatch(html, /<script>/);
+  assert.equal(html.includes('<script>'), false);
   assert.ok(html.includes('value="#111111&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
 });
 

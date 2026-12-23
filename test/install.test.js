@@ -195,11 +195,10 @@ test('isJuice rejects shell metacharacters and triggers overrides() and non-here
     `PATH="$(echo side_effect):$PATH" node "${launcher}"`,
     `PATH="\`id\`:$PATH" node "${launcher}"`,
     `PATH="/bin;evil:$PATH" node "${launcher}"`,
-    `PATH="/bin&evil:$PATH" node "${launcher}"`,
     `PATH="/bin|evil:$PATH" node "${launcher}"`,
     `PATH="/bin<x:$PATH" node "${launcher}"`,
     `PATH="/bin>x:$PATH" node "${launcher}"`,
-    `PATH="/bin'x:$PATH" node "${launcher}"`,
+    `PATH="/bin\\x:$PATH" node "${launcher}"`,
     `PATH="/bin%x:$PATH" node "${launcher}"`,
     `PATH="/bin!x:$PATH" node "${launcher}"`,
     `x;echo;/node "${launcher}"`,
@@ -407,9 +406,10 @@ test('install passes the platform option to launcherFor', () => {
   assert.equal(constant(readFileSync(pLin.launcherFile, 'utf8'), 'PINNED'), '/home/a/we\\ird/juice');
 });
 
-test('isJuice accepts real quoted Windows paths with apostrophes and parentheses while rejecting metacharacters', () => {
+test('isJuice accepts real quoted Windows and POSIX paths with apostrophes, ampersands, and parentheses while rejecting metacharacters', () => {
   assert.equal(isJuice({ command: 'node "C:/Users/O\'Brien/.claude/juice-statusline.mjs"' }), true);
   assert.equal(isJuice({ command: '"C:/Program Files (x86)/nodejs/node.exe" "C:/Users/me (work)/.claude/juice-statusline.mjs"' }), true);
+  assert.equal(isJuice({ command: 'PATH="/tmp/Zoë O\'Brien & Co (1)/old-node/bin:$PATH" node "/tmp/Zoë O\'Brien & Co (1)/.claude/juice-statusline.mjs"' }), true);
   assert.equal(isJuice({ command: 'PATH="$(echo side_effect):$PATH" node "/home/u/.claude/juice-statusline.mjs"' }), false);
   assert.equal(isJuice({ command: 'x;echo;/node "/home/u/.claude/juice-statusline.mjs"' }), false);
 });

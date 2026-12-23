@@ -28,7 +28,7 @@ const readText = (f) => { try { return readFileSync(f, 'utf8'); } catch { return
 // that merely mentions the file is never taken for juice. Any folder counts: the same one can be spelled
 // C:\ or c:\, and settings can be copied from another machine.
 const SAFE_QUOTED = String.raw`[^$\`"%!\r\n\0]`;
-const SAFE_PATH = String.raw`[^$\`;&|<>()'"\\%!\r\n\0]`;
+const SAFE_PATH = String.raw`[^$\`;|<>"\\%!\r\n\0]`;
 const SAFE_UNQUOTED = String.raw`[^\s$\`;&|<>()'"%!\r\n\0]`;
 const NODE = String.raw`(?:node|"(?:${SAFE_QUOTED}*[\\/])?node(?:js)?(?:\.exe)?"|${SAFE_UNQUOTED}*[\\/]node(?:js)?(?:\.exe)?)`;
 const JUICE_COMMAND = new RegExp(String.raw`^[ \t]*(?:PATH="${SAFE_PATH}+:\$PATH"[ \t]+)?${NODE}[ \t]+"${SAFE_QUOTED}*[\\/]juice-statusline\.mjs"[ \t]*$`, 'i');
@@ -47,7 +47,7 @@ function nodeCommand(platform, env) {
   if (platform === 'win32') return 'node';
   for (const dir of String(env.PATH ?? '').split(':').filter((d) => d.startsWith('/'))) {
     if (!existsSync(`${dir.replace(/\/+$/, '')}/node`)) continue;
-    return /fnm_multishells/.test(dir) || /[$`;&|<>()'"\\%!\r\n\0]/.test(dir) ? 'node' : `PATH="${dir.replace(/\/+$/, '')}:$PATH" node`;
+    return /fnm_multishells/.test(dir) || /[$`;|<>"\\%!\r\n\0]/.test(dir) ? 'node' : `PATH="${dir.replace(/\/+$/, '')}:$PATH" node`;
   }
   return 'node';
 }
