@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "juice",
   "displayName": "Juice",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Status line showing usage limits as batteries: 5-hour session, weekly limits, and context fullness, with reset times and pace warnings.",
   "logo": "assets/icon.png",
   "suggestedPrompts": [
