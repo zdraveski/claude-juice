@@ -1079,3 +1079,18 @@ test('terminal theme lock explains why the opposite top Preview toggle stays loc
   assert.equal(await page.getAttribute('#install', 'closedby'), 'any');
   assert.deepEqual(errors, []);
 });
+
+test('rendered battery cells have real visible pixel width and colour preset labels do not clip', async () => {
+  const { page, errors } = await open(1440);
+  const cellBox = await page.evaluate(() => {
+    const c = document.querySelector('#hterm .cell');
+    if (!c) return null;
+    const r = c.getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  });
+  assert.ok(cellBox && cellBox.w >= 4 && cellBox.h >= 10, `expected visible .cell box, got ${JSON.stringify(cellBox)}`);
+  const clipped = await page.evaluate(() => [...document.querySelectorAll('.pill.col')]
+    .filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim()));
+  assert.deepEqual(clipped, [], `clipped colour preset buttons: ${clipped.join(', ')}`);
+  assert.deepEqual(errors, []);
+});

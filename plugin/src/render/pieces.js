@@ -66,15 +66,17 @@ function skin(ctx, c, level, cells, w, elapsed) {
     return bg(casing, fg(col, glyph));
   };
   const tick = (i) => (outline ? fg(P.text, '│') : cells - i >= 0.5 ? bg(color(i), fg(readable(casing, color(i), 3), '│')) : bg(casing, fg(P.text, '│')));
-  // A number on the fill takes the fill colour where it starts as background, so the whole number is one colour.
-  const digit = (ch, onFill, at) => (outline ? fg(onFill ? color(at) : c, bold(ch))
+  // A number on the fill takes the fill colour where it starts as background, so the whole number is one colour;
+  // for hot warnings, use the warning/critical colour itself so an 88% red battery never reads as a green pill.
+  const digitBg = (at) => (heat ? c : color(at));
+  const digit = (ch, onFill, at) => (outline ? fg(onFill ? digitBg(at) : c, bold(ch))
     // Off the fill, glossy's glass would pull the background toward the digit colour, so digits sit on the plain casing.
-    : onFill ? bg(color(at), fg(readable(inkOn(color(at)), color(at)), bold(ch))) : bg(P.casing, fg(readable(c, P.casing), bold(ch))));
+    : onFill ? bg(digitBg(at), fg(readable(inkOn(digitBg(at)), digitBg(at)), bold(ch))) : bg(P.casing, fg(readable(c, P.casing), bold(ch))));
   // Rounded caps only when ctx.round and there is a casing to round; always ends in the nub.
   const shell = (body, first, end) => (outline
     ? fg(P.mute, '▕') + body + fg(P.mute, '▏') + fg(P.mute, '▪')
     : (ctx.round ? fg(first, CAP_L) : '') + body + (ctx.round ? fg(end, CAP_R) : '') + fg(glossy ? mix(P.nub, c, 0.35) : P.nub, '■'));
-  return { casing, color, cell, tick, digit, shell, ticks: style !== 'pace' };
+  return { casing, color, digitBg, cell, tick, digit, shell, ticks: style !== 'pace' };
 }
 
 // On the real line the batteries' pictures climb too, in the same cycle: from a quarter of what is used up to all
@@ -114,7 +116,8 @@ export function batteryPct(ctx, pct, level, w = 7, elapsed) {
     if (i >= t0 && i < t0 + n) s += k.digit(text[i - t0], onFill, t0);
     else s += i === t ? k.tick(i) : k.cell(i);
   }
-  return k.shell(s, shown > 0 && (t0 > 0 || onFill) ? k.color(0) : k.casing, shown >= 100 ? k.color(w - 1) : k.casing);
+  const firstBg = shown > 0 && (t0 > 0 || onFill) ? (t0 === 0 && onFill ? k.digitBg(0) : k.color(0)) : k.casing;
+  return k.shell(s, firstBg, shown >= 100 ? k.color(w - 1) : k.casing);
 }
 
 export function batterySeg(ctx, pct, level, n = 5) {

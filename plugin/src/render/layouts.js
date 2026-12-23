@@ -123,8 +123,8 @@ export const LAYOUTS = {
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
       : marked(ctx, i, 'spaced', (tail) => name(ctx, i) + ' ' + barPicture(ctx, i) + tail + withSay(ctx, i, ' ')))),
     // Once spacing is squeezed the plain gap is back: a divider costs the column a battery picture needs.
-    // Without colour a │ divider looks like the pace tick, so no colour means the plain gap too.
-    cost(data, ctx)], ctx.fit.tight ? '  ' : ctx.mono ? '    ' : fg(ctx.P.groove, '  │  ')),
+    // Without colour a │ divider looks like the pace tick, and with spine marks it doubles up beside ▎/▊ edges.
+    cost(data, ctx)], ctx.fit.tight ? '  ' : ctx.mono || ctx.settings.marks === 'spine' ? '    ' : fg(ctx.P.groove, '  │  ')),
 
   segments: (data, ctx) => join([badges(data, ctx), head(data, ctx),
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')

@@ -444,3 +444,9 @@ test('tank only shows a full gauge at 0% used (100% left), and 99.6% memory stay
   assert.match(text(s0, { layout: 'tank', show: ['session'] }), /Session ▰▰▰▰ 100% left/);
   assert.match(text({ ...SAMPLES.busy, memoryUsed: 99.6 }, { layout: 'bar', show: ['memory'] }), /99%/);
 });
+
+test('bar with spine marks drops │ item dividers so edges do not double up', () => {
+  const s = text(SAMPLES.busy, { layout: 'bar', marks: 'spine' });
+  assert.doesNotMatch(s, /  │  /);
+  assert.match(s, /▊Weekly/);
+});

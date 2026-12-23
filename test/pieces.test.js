@@ -295,6 +295,11 @@ test('hot: heats only when warning', () => {
   assert.equal(body[0].fg, rgb(ctx.P.good, 38));
   assert.equal(body.at(-1).fg, rgb(ctx.P.bad, 38));
   assert.ok(new Set(body.map((x) => x.fg)).size > 3, 'the colour changes along the fill');
+  // On-fill digits in batteryPct use the warning/critical colour so a critical hot battery never looks green.
+  const pctCells = cells(batteryPct(ctx, 88, 'crit', 7, 0.5)).slice(0, 7);
+  const digits = pctCells.filter((x) => '8%'.includes(x.ch));
+  assert.equal(digits.length, 3);
+  for (const d of digits) assert.equal(d.bg, rgb(ctx.P.bad, 48));
 });
 
 test('liquid: the last lit cell is the edge, and it stands out in every set and theme', () => {
