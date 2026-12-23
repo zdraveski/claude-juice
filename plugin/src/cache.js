@@ -1,9 +1,23 @@
-import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync, statSync, chmodSync, readdirSync, existsSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync, statSync, lstatSync, readlinkSync, chmodSync, readdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Windows can briefly reject reads while another process renames a file into place.
+export function readText(file, maxWaitMs = 50) {
+  const start = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    try { return readFileSync(file, 'utf8'); } catch (e) {
+      const transient = process.platform === 'win32' && /^(EPERM|EACCES|EBUSY)$/.test(e.code);
+      if (!transient || (attempt >= 2 && Date.now() - start >= maxWaitMs)) throw e;
+      pause(2);
+    }
+  }
+}
 
 // Notepad and PowerShell 5.1 start files with a BOM, which JSON.parse rejects.
 export function readJson(file) {
-  try { return JSON.parse(readFileSync(file, 'utf8').replace(/^﻿/, '')); } catch { return null; }
+  try { return JSON.parse(readText(file).replace(/^\ufeff/, '')); } catch { return null; }
 }
 
 // A settings file the person owns (settings.json, juice.json), read once, saying why it gave nothing: 'missing' (or
@@ -11,7 +25,7 @@ export function readJson(file) {
 // so it is never called broken, and never overwritten), 'broken' (not JSON, or JSON that is no settings object), or 'ok'.
 export function readOwnJson(file) {
   let text;
-  try { text = readFileSync(file, 'utf8').replace(/^﻿/, ''); } catch (e) {
+  try { text = readText(file).replace(/^\ufeff/, ''); } catch (e) {
     return { state: e.code === 'ENOENT' || e.code === 'ENOTDIR' ? 'missing' : 'locked', value: null };
   }
   if (!text.trim()) return { state: 'missing', value: null };
@@ -19,8 +33,6 @@ export function readOwnJson(file) {
   try { value = JSON.parse(text); } catch {}
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? { state: 'ok', value } : { state: 'broken', value: null };
 }
-
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export const HOT_WRITE = { maxWaitMs: 30 };
 
@@ -37,12 +49,36 @@ export function removeOld(dir, ok, keepMs) {
   } catch {}
 }
 
-export const writeJsonAtomic = (file, value, opts) => writeAtomic(file, JSON.stringify(value, null, 2), opts);
-// For a file people may keep as a symlink (a dotfiles repo): writes what it points at, so the link stays a link.
-export const writeJsonThroughLink = (file, value, opts) => writeJsonAtomic(existsSync(file) ? realpathSync(file) : file, value, opts);
+function resolveThroughLink(file) {
+  let cur = file;
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const st = lstatSync(cur, { throwIfNoEntry: false });
+    if (!st?.isSymbolicLink()) return cur;
+    try { return realpathSync(cur); } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    const key = resolve(cur);
+    if (seen.has(key)) throw Object.assign(new Error(`Too many levels of symbolic links: ${file}`), { code: 'ELOOP' });
+    seen.add(key);
+    let base = dirname(cur);
+    try { base = realpathSync(base); } catch {}
+    cur = resolve(base, readlinkSync(cur));
+  }
+  throw Object.assign(new Error(`Too many levels of symbolic links: ${file}`), { code: 'ELOOP' });
+}
 
+export const writeJsonAtomic = (file, value, opts) => writeAtomic(file, JSON.stringify(value, null, 2), opts);
+// For a file people may keep as a symlink (a dotfiles repo): writes what it points at, so the link stays a link,
+// including dangling symlinks whose target does not exist yet.
+export const writeJsonThroughLink = (file, value, opts) => writeJsonAtomic(resolveThroughLink(file), value, opts);
+
+const CONFIG_TMP = /^(?:settings\.json|juice\.json|juice-statusline\.mjs|juice-backup\.json)\..*\.tmp$/;
 // Temp files a killed write left. An hour old at least: another window may be writing one right now.
-export const sweepTemp = (p) => removeOld(p.cacheDir, (f) => f.endsWith('.tmp'), 3600000);
+export function sweepTemp(p) {
+  removeOld(p.cacheDir, (f) => f.endsWith('.tmp'), 3600000);
+  if (p?.config) removeOld(p.config, (f) => CONFIG_TMP.test(f), 3600000);
+}
 
 // Written to a temp copy, then renamed into place, so a reader (another window's refresh) never sees half a file.
 // modeFrom: for a new file, the file whose permissions it should take (the old file's win when there is one).
@@ -68,6 +104,69 @@ export function writeAtomic(file, text, { maxWaitMs = 2500, modeFrom } = {}) {
   }
 }
 
+// Brief exclusive file lock for read-modify-write sequences (juice.json, corrupt badge-secret replacement).
+// Spins briefly with stale-lock eviction so a crashed process never deadlocks later writes.
+export function withFileLock(lockFile, fn, { waitMs = 3000, staleMs = 8000 } = {}) {
+  mkdirSync(dirname(lockFile), { recursive: true, mode: 0o700 });
+  const deadline = Date.now() + waitMs;
+  let winTransientDeadline = 0;
+  let acquired = false;
+  for (;;) {
+    try {
+      writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
+      acquired = true;
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') {
+        // On Windows, a lock file just unlinked by another process can briefly return EPERM/EACCES (delete-pending).
+        if (process.platform === 'win32' && /^(EPERM|EACCES|EBUSY)$/.test(e.code)) {
+          if (!winTransientDeadline) winTransientDeadline = Date.now() + 200;
+          if (Date.now() < winTransientDeadline) {
+            pause(5 + Math.floor(Math.random() * 10));
+            continue;
+          }
+        }
+        throw e;
+      }
+      winTransientDeadline = 0;
+      const st = statSync(lockFile, { throwIfNoEntry: false });
+      if (st && !touchedWithin(st, staleMs)) {
+        const steal = `${lockFile}.${st.mtimeMs}.steal`;
+        removeOld(dirname(lockFile), (f) => f.startsWith(`${basename(lockFile)}.`) && f.endsWith('.steal'), staleMs);
+        let claimed = false;
+        try { writeFileSync(steal, '', { flag: 'wx', mode: 0o600 }); claimed = true; } catch {}
+        if (claimed) {
+          try {
+            if (statSync(lockFile, { throwIfNoEntry: false })?.mtimeMs === st.mtimeMs) {
+              try { unlinkSync(lockFile); } catch {}
+            }
+          } finally {
+            try { unlinkSync(steal); } catch {}
+          }
+          continue;
+        }
+      }
+      if (Date.now() >= deadline) throw Object.assign(new Error('Timed out waiting for lock'), { code: 'EBUSY' });
+      pause(5 + Math.floor(Math.random() * 15));
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      for (let i = 0; i < 5; i++) {
+        try { unlinkSync(lockFile); break; } catch (e) {
+          if (e.code === 'ENOENT') break;
+          if (process.platform === 'win32' && /^(EPERM|EACCES|EBUSY)$/.test(e.code)) pause(5);
+          else break;
+        }
+      }
+    }
+  }
+}
+
+const MAX_HOLD_MS = 12 * 3600_000;
+
 // Keeps a lock closed for holdMs, for a refresher that could not save its result: without this, every draw would run it again.
 export function holdLock(p, name, now, holdMs) {
   try { writeJsonAtomic(join(p.cacheDir, `${name}.lock`), { at: +now, holdMs }, HOT_WRITE); } catch {}
@@ -91,8 +190,9 @@ function claimLock(p, name, now, maxAgeMs) {
     if (st.size === 0 && touchedWithin(st, maxAgeMs)) return false; // created a moment ago, its time not written yet
     const l = readJson(file), t = l?.at ?? l;
     const age = now.getTime() - t;
+    const hold = Number.isFinite(l?.holdMs) ? Math.min(Math.max(l.holdMs, 0), Math.max(maxAgeMs, MAX_HOLD_MS)) : maxAgeMs;
     // A time just ahead is another window that read the clock a moment later; far ahead, the clock was wrong, so ignored.
-    if (typeof t === 'number' && age > -maxAgeMs && age < (l?.holdMs ?? maxAgeMs)) return false;
+    if (typeof t === 'number' && age > -maxAgeMs && age < hold) return false;
     // A window stopped mid-claim leaves its marker, so old ones go first or the lock would stay stuck.
     removeOld(p.cacheDir, (f) => f.startsWith(`${name}.lock.`) && f.endsWith('.steal'), maxAgeMs);
     try { writeFileSync(`${file}.${st.mtimeMs}.steal`, '', { flag: 'wx', mode: 0o600 }); } catch { return false; }

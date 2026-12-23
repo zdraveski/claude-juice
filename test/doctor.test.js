@@ -7,6 +7,7 @@ import { main } from '../plugin/src/cli.js';
 import { doctor, ago } from '../plugin/src/doctor.js';
 import { install } from '../plugin/src/setup.js';
 import { paths, hideHome } from '../plugin/src/paths.js';
+import { launcherFor } from '../plugin/src/launcher-file.js';
 import { runStatusLine } from '../plugin/src/statusline.js';
 import { WAIT_MS } from '../plugin/src/fetched.js';
 import { NOW } from './helpers.js';
@@ -82,7 +83,7 @@ test('doctor: installed from the plugin store, it names the store version and sp
   const root = join(d, 'plugins', 'cache', 'juice', 'juice', '0.2.5');
   for (const f of ['bin', 'src', 'package.json']) cpSync(new URL(`../plugin/${f}`, import.meta.url), join(root, f), { recursive: true });
   const p = paths({ CLAUDE_CONFIG_DIR: d });
-  install(p, { pluginRoot: root, platform: 'linux', env: {}, cwd: d });
+  install(p, { pluginRoot: root.replaceAll('\\', '/'), platform: 'linux', env: {}, cwd: d });
   const text = check(d);
   assert.match(text, /^✓ The status line runs juice 0\.2\.5$/m);
   assert.match(text, new RegExp(`These /juice commands are juice ${version.replaceAll('.', '\\.')} but the status line runs 0\\.2\\.5`));
@@ -326,4 +327,78 @@ test('doctor: suggests truecolor=on only when it sees 256 colours and the settin
   assert.doesNotMatch(check(d, { env: { COLORTERM: 'truecolor' } }), hint);
   writeFileSync(join(d, 'juice.json'), JSON.stringify({ truecolor: 'off' }));
   assert.doesNotMatch(check(d, { env: {} }), hint, 'the person already chose');
+});
+
+// M8: doctor reports wrong-host launcher with an actionable ! line and does not claim everything is fine.
+test('doctor: flags a launcher set up for the wrong app', async () => {
+  const d = config();
+  await run(d, ['setup']);
+  writeFileSync(join(d, 'juice-statusline.mjs'), launcherFor('/home/u/code/juice', 'linux', 'antigravity'));
+  const claudeReport = check(d);
+  assert.match(claudeReport, /^! .*wrong app.*Run \/juice setup\.$/m);
+  assert.match(claudeReport, /need attention/);
+  assert.doesNotMatch(claudeReport, /Everything looks fine/);
+  assert.doesNotMatch(claudeReport, /^✓ The status line runs juice/m);
+
+  const agyDir = mkdtempSync(join(tmpdir(), 'juice-agy-doc-'));
+  const pAgy = paths({ AGY_CONFIG_DIR: agyDir, JUICE_HOST: 'antigravity' });
+  install(pAgy, { pluginRoot: '/home/u/code/juice', platform: 'linux', env: { AGY_CONFIG_DIR: agyDir } });
+  writeFileSync(pAgy.launcherFile, launcherFor('/home/u/code/juice', 'linux', 'claude'));
+  const agyReport = doctor(pAgy, { env: { AGY_CONFIG_DIR: agyDir }, platform: 'linux', now: NOW, cwd: agyDir, version }).join('\n');
+  assert.match(agyReport, /^! .*wrong app.*Antigravity.*Run \/juice setup\.$/m);
+  assert.match(agyReport, /need attention/);
+});
+
+// M10: hideHome also redacts percent-encoded file:// forms of homedir().
+test('hideHome redacts percent-encoded file:// URLs containing the home folder', () => {
+  assert.equal(
+    hideHome('file:///C:/Users/Jane%20%20Doe/Documents/juice/index.js', { USERPROFILE: 'C:\\Users\\Jane  Doe' }, 'win32'),
+    'file:///~/Documents/juice/index.js',
+  );
+  assert.equal(
+    hideHome('file:///Users/Zo%C3%AB%20Smith/app/x.js', { HOME: '/Users/Zoë Smith' }, 'darwin'),
+    'file://~/app/x.js',
+  );
+  assert.equal(
+    hideHome('file:///Users/a%23b/app/x.js', { HOME: '/Users/a#b' }, 'linux'),
+    'file://~/app/x.js',
+  );
+});
+
+// L12: future subscriberSeenAt clock stamps must not claim "within the last hour".
+test('doctor: future subscriberSeenAt timestamp is not reported as within the last hour', () => {
+  const d = config();
+  mkdirSync(join(d, 'juice-cache'), { recursive: true });
+  writeFileSync(join(d, 'juice-cache', 'lastseen.json'), JSON.stringify({ subscriberSeenAt: NOW.getTime() + 10 * 60000 }));
+  const report = check(d);
+  assert.doesNotMatch(report, /within the last hour/);
+  assert.match(report, /Hasn't seen plan limits yet/);
+
+  writeFileSync(join(d, 'juice-cache', 'lastseen.json'), JSON.stringify({ subscriberSeenAt: NOW.getTime() - 10 * 60000 }));
+  assert.match(check(d), /Saw your plan's limits within the last hour/);
+});
+
+// M1: doctor detects disabled Antigravity plugin under .agents/plugins and stuck pinned Antigravity store root.
+test('doctor: Antigravity .agents plugin disabled state and stuck pinned plugin root', () => {
+  const home = mkdtempSync(join(tmpdir(), 'juice-agy-agents-'));
+  const agyDir = join(home, 'agy-cli');
+  const globalDir = join(home, '.gemini', 'config');
+  const pluginDir = join(home, '.agents', 'plugins', 'juice');
+  mkdirSync(agyDir, { recursive: true });
+  mkdirSync(globalDir, { recursive: true });
+  mkdirSync(join(pluginDir, 'bin'), { recursive: true });
+  writeFileSync(join(pluginDir, 'bin', 'juice-statusline.js'), '');
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ version }));
+
+  const env = { AGY_CONFIG_DIR: agyDir, AGY_GLOBAL_CONFIG_DIR: globalDir, JUICE_HOST: 'antigravity' };
+  const p = paths(env);
+  install(p, { pluginRoot: pluginDir, platform: process.platform, env });
+  writeFileSync(join(globalDir, 'config.json'), JSON.stringify({ plugins: { juice: { enabled: false } } }));
+  const offReport = doctor(p, { env, platform: process.platform, now: NOW, cwd: agyDir, version }).join('\n');
+  assert.match(offReport, /turned off in \/plugin/);
+
+  writeFileSync(join(globalDir, 'config.json'), JSON.stringify({ plugins: { juice: { enabled: true } } }));
+  writeFileSync(p.launcherFile, `const HOST = "antigravity";\nconst PINNED = ${JSON.stringify(pluginDir.replaceAll('\\', '/'))};`);
+  const stuckReport = doctor(p, { env, platform: process.platform, now: NOW, cwd: agyDir, version }).join('\n');
+  assert.match(stuckReport, /stuck on one juice folder/);
 });

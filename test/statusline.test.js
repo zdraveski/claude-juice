@@ -192,6 +192,35 @@ test('the saved error hides whole paths, even folders with spaces in their names
   assert.equal((await failWith('Unexpected token / in JSON at position 4')).saved.message, 'Unexpected token / in JSON at position 4');
 });
 
+test('M10: saved error redaction preserves words between unquoted paths and keeps URLs intact', async () => {
+  const two = (await failWith('rename /var/alice/a.tmp -> /var/alice/b.json failed')).saved.message;
+  assert.equal(two, 'rename a.tmp -> b.json failed');
+  const url = (await failWith('GET https://api.anthropic.com/api/oauth/usage failed')).saved.message;
+  assert.equal(url, 'GET https://api.anthropic.com/api/oauth/usage failed');
+  const quotedUrl = (await failWith('fetch "https://api.anthropic.com/api/oauth/usage" at /home/alice/x.js')).saved.message;
+  assert.equal(quotedUrl, 'fetch "https://api.anthropic.com/api/oauth/usage" at x.js');
+});
+
+test('M6 & M7 & L4: Antigravity statusline gates climb animation, passes --host antigravity to refresh-badges, and works without stdin.product', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'juice-agy-sl-'));
+  const agyPaths = paths({ AGY_CONFIG_DIR: dir, JUICE_HOST: 'antigravity' });
+  writeFileSync(join(dir, 'juice.json'), JSON.stringify({ motion: 'on', badges: [approve(agyPaths, 'echo hi')] }));
+  const payload = JSON.stringify({
+    cwd: '/tmp/proj',
+    model: { id: 'Gemini 4 Neon', display_name: 'Gemini 4 Neon (Extra High)', effort: 'xhigh' },
+    quota: { 'gemini-5h': { remaining_fraction: 0.7, reset_in_seconds: 3600 } },
+    terminal_width: 100,
+  });
+  const calls = [];
+  const out1 = await runStatusLine({ stdinText: payload, env: { AGY_CONFIG_DIR: dir, JUICE_HOST: 'antigravity' }, now: NOW, platform: 'win32', spawnDetached: (a) => calls.push(a) });
+  const out2 = await runStatusLine({ stdinText: payload, env: { AGY_CONFIG_DIR: dir, JUICE_HOST: 'antigravity' }, now: at(10), platform: 'win32', spawnDetached() {} });
+  assert.equal(out1, out2, 'Antigravity gates climb animation even when motion is on');
+  assert.match(strip(out1), /Gemini 4 Neon/);
+  assert.match(strip(out1), /Session/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 3), ['--host', 'antigravity', 'refresh-badges']);
+});
+
 test('a run that works clears the error an earlier run left', async () => {
   const { dir, run } = setup();
   const file = join(dir, 'juice-cache', 'last-error.json');

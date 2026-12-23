@@ -119,6 +119,8 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 @keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--live) 4%,transparent)}}
 @media (prefers-reduced-motion:reduce){.hero .live{animation:none}}
 .term{color:var(--termfg);font:15px/1.35 var(--mono);white-space:pre;padding:12px 16px 16px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#33334a transparent;border-radius:0 0 13px 13px}
+.ln{white-space:pre;height:1.32em;line-height:1.32}
+.cell{display:inline-block;width:1ch;height:1.32em;vertical-align:top}
 .hero.light{background:linear-gradient(120deg,rgba(255,138,61,.75),rgba(255,79,158,.55) 45%,#e2e2ea 80%)}
 .hero.light::before{background:#fff}
 .hero.light .term{--termfg:#3b3b3b}
@@ -224,8 +226,8 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .mv:hover:not(:disabled){background:var(--panel2);color:var(--ink)}
 .mv:disabled{opacity:.35;cursor:default}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.pill.col{display:flex;align-items:center;border-radius:8px;padding:6px 10px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sw{display:flex;gap:3px;margin-right:6px;flex:none}.sw i{width:10px;height:10px;border-radius:3px;display:block}
+.pill.col{display:flex;align-items:center;border-radius:8px;padding:6px 8px;font-size:13px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw{display:flex;gap:2px;margin-right:5px;flex:none}.sw i{width:9px;height:10px;border-radius:3px;display:block}
 .own{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;text-align:left;background:linear-gradient(100deg,var(--accent-bg),var(--panel2));border:1.5px dashed var(--accent);border-radius:10px;padding:10px 12px;color:var(--ink)}
 .own:hover{border-style:solid}
 .own[aria-pressed=true]{border-style:solid;box-shadow:0 0 0 1px var(--accent)}
@@ -233,9 +235,12 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .own .ot{display:flex;flex-direction:column;line-height:1.25;min-width:0}.own .ot b{color:var(--ink);font-size:15px}.own .ot small{color:var(--sub);font-size:12.5px}
 .own .sw.big{margin:0 0 0 auto}.own .sw.big i{width:12px;height:22px;border-radius:4px}
 .custom{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}.custom .note{grid-column:1/-1;margin:0}
-.cp{display:flex;align-items:center;gap:8px;font-size:13px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:5px 8px;cursor:pointer;color:var(--ink)}
-.cp input{flex:none;width:32px;height:28px;border:0;padding:0;background:none;cursor:pointer}
-.cp .cl{display:flex;flex-direction:column;min-width:0}
+.cp{display:flex;align-items:center;gap:8px;font-size:13px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:6px 8px;color:var(--ink)}
+.cp input[type=color]{flex:none;width:32px;height:28px;border:0;padding:0;background:none;cursor:pointer}
+.cp .cl{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.cp .cl label{cursor:pointer}
+.cp .hex{width:74px;background:var(--panel);color:var(--ink);border:1px solid var(--border);border-radius:5px;padding:2px 6px;font:12px/1.3 var(--mono)}
+.cp .hex[aria-invalid=true]{border-color:var(--accent)}
 .ratio{font-size:12px;color:var(--mute)}
 .ratio.faint,.ratio.bad{color:var(--accent)}.ratio.bad{font-weight:600}
 .glab{font-size:12.5px;color:var(--mute);margin:12px 0 4px}.glab.dim{opacity:.6}
@@ -286,8 +291,9 @@ select{background:var(--panel2);border:1px solid var(--border);border-radius:99p
 
 /* Install dialog */
 dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;box-shadow:0 30px 80px -20px rgba(0,0,0,.6)}
+dialog:modal{overscroll-behavior:contain}
 .dlg{padding:20px 22px 22px}
-dialog::backdrop{background:rgba(5,5,10,.6);backdrop-filter:blur(3px)}
+dialog::backdrop{background:rgba(5,5,10,.6);backdrop-filter:blur(3px);overflow:hidden;overscroll-behavior:contain}
 dialog h2{margin:0 0 4px;font-size:20px;display:flex;align-items:center;gap:10px}
 dialog .x{margin-left:auto;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--sub)}
 dialog p{margin:6px 0;color:var(--sub);font-size:14px}
@@ -307,7 +313,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  .top,.bar{backdrop-filter:none}
  .side{position:fixed;inset:auto 0 0 0;height:auto;max-height:92vh;max-height:92dvh;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;z-index:8;background:var(--panel);backdrop-filter:none}
  .side .sidehead,.side .tnav,.side .scroll,.side .cnote,.side .showcmd,.side .footrow{display:none}
- .side.open .sidehead{display:block;flex:none}.side.open .tnav{display:flex;flex:none}.side.open .scroll{display:block;overflow:auto;flex:1 1 auto;min-height:0}
+ .side.open .sidehead{display:block;flex:none}.side.open .tnav{display:flex;flex:none}.side.open .scroll{display:block;overflow:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0}
  .side.open .cnote{display:block}.side.open .showcmd{display:block}.side.open .footrow{display:flex}
  /* On a phone the open sheet pins only the Copy row; the note, Show command, Copy link and Reset (app.js moves #tail) end the scroll area. */
  .scroll .tail{padding:14px 0 8px}
@@ -329,8 +335,10 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  .chip,.seg button,.pill,.tnav button,.small,.from button,.first,.cmd button,.mv,.warn button,.chosen .h button,.own,.tile,select,.more summary,.all summary,.showcmd summary,dialog .x{min-height:44px}
  .seg button,.mv,.pill,.small,.tnav button,.chip{min-width:44px}
  .mv{width:44px;height:44px;font-size:14px}
- .cp input{width:44px;height:44px}
- .cp{padding:2px 8px}
+ .custom{grid-template-columns:1fr}
+ .cp input[type=color]{width:44px;height:44px}
+ .cp .hex{min-height:44px;width:96px;font-size:14px;padding:6px 10px}
+ .cp{padding:6px 8px}
  .showcmd summary{display:flex;align-items:center;justify-content:center}
  dialog .x{width:44px}
  .look{scroll-margin-top:150px}
@@ -402,7 +410,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  </aside>
  <div class="scrim" id="scrim" aria-hidden="true"></div>
 </div>
-<dialog id="install" aria-labelledby="install-title"><div class="dlg">
+<dialog id="install" closedby="any" aria-labelledby="install-title"><div class="dlg">
  <h2><span id="install-title">First time? Install juice</span><button class="x" type="button" id="install-close" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></h2>
  <p>Run these four commands once in Claude Code. Needs Node 24 or newer. After that, you only paste your settings command.</p>
  <div class="cmd"><code id="install1">/plugin marketplace add zdraveski/claude-juice</code><button type="button" data-copy="install1" aria-label="Copy the marketplace command">Copy</button></div>
@@ -411,7 +419,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  <div class="cmd"><code id="install4">/juice setup</code><button type="button" data-copy="install4" aria-label="Copy the setup command">Copy</button></div>
  <p id="dnote" role="status"></p>
  <p>If Claude Code still doesn't know <code class="inline">/juice</code>, restart it and type <code class="inline">/juice setup</code> again. <code class="inline">/juice setup</code> saves a copy of your current status line first, so you can go back.</p>
- <p class="tell">Or skip all this: type <code class="inline">/juice</code> in Claude Code and say what you want, for example <code class="inline">/juice hide the cost and make it a panel</code>. <code class="inline">/juice customize</code> opens this page with your current settings.</p>
+ <p class="tell">Or skip all this: type <code class="inline">/juice</code> in Claude Code and say what you want, for example <code class="inline">/juice hide the cost and make it a panel</code>. <code class="inline">/juice customize</code> opens this page with your current settings. Using Antigravity CLI? Install the juice plugin and run <code class="inline">/juice setup</code> — the same settings command works there too.</p>
 </div></dialog>
 <script type="module" src="app.js"></script>
 </body>

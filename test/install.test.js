@@ -2,15 +2,17 @@
 import { fixture, cleanEnv } from './helpers.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, cpSync } from 'node:fs';
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, cpSync, existsSync, readdirSync, utimesSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { paths } from '../plugin/src/paths.js';
-import { install, restore } from '../plugin/src/setup.js';
-import { inspectInstall } from '../plugin/src/install.js';
-import { launcherFor, constant, fwd } from '../plugin/src/launcher-file.js';
+import { paths, detectHost, isAgyPluginRoot, isClaudePluginRoot } from '../plugin/src/paths.js';
+import { install, restore, overrides } from '../plugin/src/setup.js';
+import { inspectInstall, isJuice, juiceCommand } from '../plugin/src/install.js';
+import { launcherFor, constant, fwd, agyPluginOf, upgradeLauncher } from '../plugin/src/launcher-file.js';
+import { resolveTarget, turnedOff } from '../plugin/bin/launcher.js';
 
 const ROOT = fileURLToPath(new URL('../plugin', import.meta.url)).replace(/[\\/]$/, '');
 const tmp = () => mkdtempSync(join(tmpdir(), 'juice-install-'));
@@ -182,4 +184,232 @@ test('inspectInstall names whose status line it is, and what its launcher and ba
     const { there, usable } = look({ backup: b }).backup;
     assert.deepEqual([there, usable], [true, false], b);
   }
+});
+
+// H2: shell metacharacters in PATH, node path, or launcher path must never pass as juice's own command.
+test('isJuice rejects shell metacharacters and triggers overrides() and non-here in inspectInstall()', () => {
+  const d = tmp(), p = paths({ CLAUDE_CONFIG_DIR: d });
+  const launcher = fwd(p.launcherFile);
+  const malicious = [
+    `PATH="$(echo side_effect)" node "${launcher}"`,
+    `PATH="$(echo side_effect):$PATH" node "${launcher}"`,
+    `PATH="\`id\`:$PATH" node "${launcher}"`,
+    `PATH="/bin;evil:$PATH" node "${launcher}"`,
+    `PATH="/bin|evil:$PATH" node "${launcher}"`,
+    `PATH="/bin<x:$PATH" node "${launcher}"`,
+    `PATH="/bin>x:$PATH" node "${launcher}"`,
+    `PATH="/bin\\x:$PATH" node "${launcher}"`,
+    `PATH="/bin%x:$PATH" node "${launcher}"`,
+    `PATH="/bin!x:$PATH" node "${launcher}"`,
+    `x;echo;/node "${launcher}"`,
+    `$(id)/node "${launcher}"`,
+    `"/tmp/a$(id)/node" "${launcher}"`,
+    `node "/tmp/a$(id)/juice-statusline.mjs"`,
+    `node "/tmp/a\`id\`/juice-statusline.mjs"`,
+    `node "/tmp/a!b/juice-statusline.mjs"`,
+    `node "/tmp/a%b/juice-statusline.mjs"`,
+    `node\n"${launcher}"`,
+    `node "/tmp/a\r/juice-statusline.mjs"`,
+    `node "/tmp/a\0/juice-statusline.mjs"`,
+  ];
+  const proj = tmp();
+  mkdirSync(join(proj, '.claude'), { recursive: true });
+  for (const command of malicious) {
+    assert.equal(isJuice({ command }), false, command);
+    writeFileSync(p.claudeSettings, JSON.stringify({ statusLine: { type: 'command', command } }));
+    assert.equal(inspectInstall(p, { platform: 'linux', env: {} }).owner, 'other', command);
+    writeFileSync(join(proj, '.claude', 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command } }));
+    const warn = overrides(p, {}, proj, 'linux');
+    assert.equal(warn.length, 1, `overrides() should warn for: ${command}`);
+  }
+});
+
+// H3: launcher pins JUICE_HOST and detectHost checks unmistakable plugin roots before ambient config env vars.
+test('Claude launcher pins JUICE_HOST=claude against ambient AGY env, and detectHost prioritizes plugin roots', () => {
+  const { d, p } = installed();
+  const r = spawnSync(process.execPath, [p.launcherFile], {
+    input: busyText,
+    encoding: 'utf8',
+    env: cleanEnv(d, { AGY_CONFIG_DIR: tmp(), JUICE_HOST: 'antigravity', NO_COLOR: '1' }),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Session/, 'Claude launcher still runs Claude mode');
+
+  assert.equal(isClaudePluginRoot('/home/u/.claude/plugins/cache/mkt/juice/1.2.3'), true);
+  assert.equal(isClaudePluginRoot('C:\\Users\\u\\.claude\\plugins\\cache\\mkt\\juice'), true);
+  assert.equal(isClaudePluginRoot('/home/u/code/juice'), false);
+
+  assert.equal(isAgyPluginRoot('/home/u/.agents/plugins/juice'), true);
+  assert.equal(isAgyPluginRoot('/home/u/.agent/plugins/juice'), true);
+  assert.equal(isAgyPluginRoot('/custom/agy/plugins/juice', { AGY_GLOBAL_CONFIG_DIR: '/custom/agy' }), true);
+  assert.equal(isAgyPluginRoot('/custom/agy/plugins/juice/sub', { AGY_GLOBAL_CONFIG_DIR: '/custom/agy' }), false);
+
+  // Unmistakable plugin roots beat ambient CLAUDE_CONFIG_DIR / AGY_CONFIG_DIR.
+  assert.equal(detectHost({ CLAUDE_CONFIG_DIR: '/tmp/c' }, { pluginRoot: '/home/u/.gemini/config/plugins/juice' }), 'antigravity');
+  assert.equal(detectHost({ CLAUDE_CONFIG_DIR: '/tmp/c' }, { pluginRoot: '/home/u/.agents/plugins/juice' }), 'antigravity');
+  assert.equal(detectHost({ CLAUDE_CONFIG_DIR: '/tmp/c', AGY_GLOBAL_CONFIG_DIR: '/custom/agy' }, { pluginRoot: '/custom/agy/plugins/juice' }), 'antigravity');
+  assert.equal(detectHost({ AGY_CONFIG_DIR: '/tmp/a' }, { pluginRoot: '/home/u/.claude/plugins/cache/m/juice/1.0.0' }), 'claude');
+  assert.equal(detectHost({ AGY_GLOBAL_CONFIG_DIR: '/tmp/g' }), 'antigravity');
+  // Explicit JUICE_HOST and stdin.product still win over plugin root.
+  assert.equal(detectHost({ JUICE_HOST: 'claude' }, { pluginRoot: '/home/u/.gemini/config/plugins/juice' }), 'claude');
+  assert.equal(detectHost({ JUICE_HOST: 'antigravity' }, { pluginRoot: '/home/u/.claude/plugins/cache/m/juice/1.0.0' }), 'antigravity');
+  assert.equal(detectHost({}, { pluginRoot: '/home/u/.claude/plugins/cache/m/juice/1.0.0', stdin: { product: 'antigravity' } }), 'antigravity');
+});
+
+// M1: all four Antigravity plugin roots agree across launcher-file, launcher, setup, and inspectInstall.
+test('Antigravity plugin store layout works for .gemini/config, .agents, .agent, and custom globalConfig', () => {
+  const home = tmp();
+  const agyDir = join(home, 'agy-cli');
+  const customGlobal = join(home, 'custom-global');
+  mkdirSync(agyDir, { recursive: true });
+  mkdirSync(customGlobal, { recursive: true });
+
+  const roots = [
+    { label: '.gemini/config', dir: join(home, '.gemini', 'config', 'plugins', 'juice'), globalDir: join(home, '.gemini', 'config') },
+    { label: '.agents', dir: join(home, '.agents', 'plugins', 'juice'), globalDir: customGlobal },
+    { label: '.agent', dir: join(home, '.agent', 'plugins', 'juice'), globalDir: customGlobal },
+    { label: 'custom globalConfig', dir: join(customGlobal, 'plugins', 'juice'), globalDir: customGlobal },
+  ];
+
+  for (const { label, dir, globalDir } of roots) {
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    writeFileSync(join(dir, 'bin', 'juice-statusline.js'), '');
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '1.9.9' }));
+    mkdirSync(globalDir, { recursive: true });
+    writeFileSync(join(globalDir, 'config.json'), JSON.stringify({ plugins: { juice: { enabled: true } } }));
+
+    const cfgDir = tmp();
+    const env = { AGY_CONFIG_DIR: cfgDir, AGY_GLOBAL_CONFIG_DIR: globalDir, JUICE_HOST: 'antigravity' };
+    const p = paths(env);
+    assert.equal(agyPluginOf(dir, globalDir), 'juice', label);
+
+    install(p, { pluginRoot: dir, platform: process.platform, env });
+    const ltext = readFileSync(p.launcherFile, 'utf8');
+    assert.equal(constant(ltext, 'HOST'), 'antigravity', label);
+    assert.equal(constant(ltext, 'AGY_PLUGIN'), 'juice', label);
+    assert.equal(constant(ltext, 'PINNED'), null, label);
+
+    const ins = inspectInstall(p, { platform: process.platform, env });
+    assert.equal(ins.launcher.found, true, label);
+    assert.equal(ins.launcher.runs, '1.9.9', label);
+    assert.equal(ins.launcher.off, false, label);
+    assert.equal(ins.launcher.stuck, false, label);
+    assert.equal(ins.launcher.wrongHost, false, label);
+
+    // Turning off in config.json disables all 4 roots.
+    writeFileSync(join(globalDir, 'config.json'), JSON.stringify({ plugins: { juice: { enabled: false } } }));
+    assert.equal(turnedOff(cfgDir, null, 'juice', globalDir), true, label);
+    assert.equal(inspectInstall(p, { platform: process.platform, env }).launcher.off, true, label);
+
+    // A launcher that erroneously pinned any of these plugin store roots is flagged as stuck.
+    writeFileSync(p.launcherFile, `const HOST = "antigravity";\nconst PINNED = ${JSON.stringify(fwd(dir))};`);
+    assert.equal(inspectInstall(p, { platform: process.platform, env }).launcher.stuck, true, `${label} pinned is stuck`);
+  }
+});
+
+// M8: inspectInstall reports wrongHost when launcher HOST differs from p.host.
+test('inspectInstall flags wrongHost when launcher targets the other host', () => {
+  const d = tmp();
+  const pClaude = paths({ CLAUDE_CONFIG_DIR: d });
+  writeFileSync(pClaude.launcherFile, launcherFor('/home/u/code/juice', 'linux', 'antigravity'));
+  assert.equal(inspectInstall(pClaude, { platform: 'linux', env: {} }).launcher.wrongHost, true);
+
+  const pAgy = paths({ AGY_CONFIG_DIR: d });
+  writeFileSync(pAgy.launcherFile, launcherFor('/home/u/code/juice', 'linux', 'claude'));
+  assert.equal(inspectInstall(pAgy, { platform: 'linux', env: {} }).launcher.wrongHost, true);
+
+  writeFileSync(pAgy.launcherFile, launcherFor('/home/u/code/juice', 'linux', 'antigravity'));
+  assert.equal(inspectInstall(pAgy, { platform: 'linux', env: {} }).launcher.wrongHost, false);
+});
+
+// L3: SHELL_UNSAFE rejects !, \r, \n, \0 and nodeCommand skips PATH dirs with !.
+test('setup rejects ! and control chars in launcher path, and nodeCommand skips unsafe PATH dirs', () => {
+  for (const bad of ['a!b', 'a\rb', 'a\nb', 'a\0b']) {
+    const p = { ...paths({ CLAUDE_CONFIG_DIR: tmp() }), launcherFile: `/tmp/${bad}/juice-statusline.mjs` };
+    assert.throws(() => install(p, { pluginRoot: ROOT.replaceAll('\\', '/'), platform: 'linux', env: {} }), /would break the status line/);
+  }
+  const bangBin = join(tmp(), 'node!bin');
+  mkdirSync(bangBin, { recursive: true });
+  writeFileSync(join(bangBin, 'node'), '');
+  const cmd = juiceCommand('/tmp/c/juice-statusline.mjs', { platform: 'linux', env: { PATH: bangBin.replaceAll('\\', '/') } });
+  assert.equal(cmd, 'node "/tmp/c/juice-statusline.mjs"');
+});
+
+// L5: Antigravity setup strips leftover refreshInterval instead of saying Nothing changed.
+test('Antigravity setup strips leftover refreshInterval from a current status line', () => {
+  const d = tmp();
+  const env = { AGY_CONFIG_DIR: d, JUICE_HOST: 'antigravity' };
+  const p = paths(env);
+  install(p, { pluginRoot: ROOT, platform: process.platform, env });
+  const saved = JSON.parse(readFileSync(p.claudeSettings, 'utf8'));
+  writeFileSync(p.claudeSettings, JSON.stringify({ ...saved, statusLine: { ...saved.statusLine, refreshInterval: 60 } }));
+  const out = install(p, { pluginRoot: ROOT, platform: process.platform, env }).join('\n');
+  assert.doesNotMatch(out, /Nothing changed/);
+  assert.equal('refreshInterval' in JSON.parse(readFileSync(p.claudeSettings, 'utf8')).statusLine, false);
+  const again = install(p, { pluginRoot: ROOT, platform: process.platform, env }).join('\n');
+  assert.match(again, /Nothing changed/);
+});
+
+// L7: when writeSettings fails, setup rolls back newly created backup and restores renamed aside backup.
+test('setup rolls back backup creation and aside rename if saving settings.json fails', (t) => {
+  // First setup: no backup existed before; settings path is blocked by a file so writeSettings fails.
+  const d1 = tmp(), p1 = paths({ CLAUDE_CONFIG_DIR: d1 });
+  const blocked1 = { ...p1, claudeSettings: join(d1, 'blocker', 'settings.json') };
+  writeFileSync(join(d1, 'blocker'), '');
+  assert.throws(() => install(blocked1, { pluginRoot: ROOT.replaceAll('\\', '/') }));
+  assert.equal(existsSync(p1.backupFile), false, 'newly created backup rolled back');
+  assert.equal(existsSync(p1.launcherFile), false, 'newly created launcher rolled back');
+
+  // Stale backup with --yes: old backup was renamed aside, new backup written, then writeSettings fails -> old backup restored.
+  const d2 = tmp(), p2 = paths({ CLAUDE_CONFIG_DIR: d2 });
+  const origBackup = JSON.stringify({ statusLine: { type: 'command', command: 'very-old' }, savedAt: '2026-01-01T00:00:00Z' });
+  writeFileSync(p2.backupFile, origBackup);
+  writeFileSync(p2.claudeSettings, JSON.stringify({ statusLine: { type: 'command', command: 'newer-other' } }));
+  const realRename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', function (from, to) {
+    if (String(to) === p2.claudeSettings) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    return realRename.call(this, from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => install(p2, { pluginRoot: ROOT.replaceAll('\\', '/'), yes: true }), /disk full/);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(readFileSync(p2.backupFile, 'utf8'), origBackup, 'aside backup restored to juice-backup.json');
+  assert.equal(readdirSync(d2).some((f) => /^juice-backup-\d+\.json$/.test(f)), false, 'no leftover aside backup file');
+  assert.equal(existsSync(p2.launcherFile), false, 'newly created launcher rolled back');
+});
+
+// L22: upgradeLauncher compares launcherTarget case-insensitively on Windows.
+test('upgradeLauncher treats Windows launcher targets differing only in case as the same target', () => {
+  const d = tmp(), p = paths({ CLAUDE_CONFIG_DIR: d });
+  const lower = 'c:/users/test/juice';
+  const upper = 'C:/Users/Test/juice';
+  writeFileSync(p.launcherFile, `const PINNED = "${lower}";\n// outdated template\n`);
+  utimesSync(p.launcherFile, new Date(0), new Date(0));
+  assert.equal(upgradeLauncher(p, upper, 'win32'), true);
+  const updated = readFileSync(p.launcherFile, 'utf8');
+  assert.equal(constant(updated, 'PINNED'), upper);
+  assert.doesNotMatch(updated, /outdated template/);
+});
+
+// L28: setup passes the platform option to launcherFor instead of process.platform.
+test('install passes the platform option to launcherFor', () => {
+  const dWin = tmp(), pWin = paths({ CLAUDE_CONFIG_DIR: dWin });
+  install(pWin, { pluginRoot: 'C:\\Users\\a\\code\\juice', platform: 'win32', env: {} });
+  assert.equal(constant(readFileSync(pWin.launcherFile, 'utf8'), 'PINNED'), 'C:/Users/a/code/juice');
+
+  const dLin = tmp(), pLin = paths({ CLAUDE_CONFIG_DIR: dLin });
+  install(pLin, { pluginRoot: '/home/a/we\\ird/juice', platform: 'linux', env: {} });
+  assert.equal(constant(readFileSync(pLin.launcherFile, 'utf8'), 'PINNED'), '/home/a/we\\ird/juice');
+});
+
+test('isJuice accepts real quoted Windows and POSIX paths with apostrophes, ampersands, and parentheses while rejecting metacharacters', () => {
+  assert.equal(isJuice({ command: 'node "C:/Users/O\'Brien/.claude/juice-statusline.mjs"' }), true);
+  assert.equal(isJuice({ command: '"C:/Program Files (x86)/nodejs/node.exe" "C:/Users/me (work)/.claude/juice-statusline.mjs"' }), true);
+  assert.equal(isJuice({ command: 'PATH="/tmp/Zoë O\'Brien & Co (1)/old-node/bin:$PATH" node "/tmp/Zoë O\'Brien & Co (1)/.claude/juice-statusline.mjs"' }), true);
+  assert.equal(isJuice({ command: 'PATH="$(echo side_effect):$PATH" node "/home/u/.claude/juice-statusline.mjs"' }), false);
+  assert.equal(isJuice({ command: 'x;echo;/node "/home/u/.claude/juice-statusline.mjs"' }), false);
 });

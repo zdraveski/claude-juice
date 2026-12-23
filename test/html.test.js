@@ -33,3 +33,17 @@ test('html: words are escaped, and the 16 colours, bold and a reset carry over',
   assert.equal(html, '<div class="ln"><span style="color:#cd3131;font-weight:700">&lt;a&amp;b&gt;</span><span style="color:#eeeeee">&quot;x&quot;</span></div>');
   assert.match(ansiToHtml('\x1b[38;2;1;2;3;48;2;4;5;6mz', '#fff'), /color:rgb\(1,2,3\);background:rgb\(4,5,6\)/);
 });
+
+test('html: 256-colour SGR codes map 0..15, 6x6x6 cube, and grey ramp, and truncated codes are ignored', () => {
+  assert.match(ansiToHtml('\x1b[38;5;1ma', '#fff'), /color:#cd3131/);
+  assert.match(ansiToHtml('\x1b[48;5;15ma', '#fff'), /background:#ffffff/);
+  assert.match(ansiToHtml('\x1b[38;5;196;48;5;21ma', '#fff'), /color:rgb\(255,0,0\);background:rgb\(0,0,255\)/);
+  assert.match(ansiToHtml('\x1b[38;5;232;48;5;255ma', '#fff'), /color:rgb\(8,8,8\);background:rgb\(238,238,238\)/);
+  assert.match(ansiToHtml('\x1b[38;5;999ma', '#fff'), /color:rgb\(238,238,238\)/);
+  // Truncated 256-colour and truecolor sequences must not emit undefined or corrupt styles.
+  for (const bad of ['\x1b[38;5mx', '\x1b[38;5;mx', '\x1b[48;5mx', '\x1b[38;2;10mx', '\x1b[38;2;10;20;mx', '\x1b[48;2;1;2mx']) {
+    const html = ansiToHtml(bad, '#cccccc');
+    assert.ok(!html.includes('undefined') && !html.includes('NaN'), `${JSON.stringify(bad)} -> ${html}`);
+    assert.equal(html, '<div class="ln"><span style="color:#cccccc">x</span></div>');
+  }
+});

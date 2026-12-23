@@ -12,7 +12,13 @@ const lbl = (ctx, t) => fg(ctx.P.mute, t);
 const num = (ctx, t, level) => fg(level === 'ok' ? ctx.P.text : tone(ctx, level), t);
 const join = (parts, gap = '   ') => parts.filter(Boolean).join(gap);
 // Not toLocaleString: a fresh Node builds its number formatter cold, about 40 ms a refresh. Same output ("$1,234.50").
-const money = (n) => (n < 0.01 ? '<$0.01' : '$' + Number(Math.round(n + 'e2') + 'e-2').toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+const money = (n) => {
+  if (!Number.isFinite(n)) return '$0.00';
+  if (n < 0.01) return '<$0.01';
+  const fixed = n >= 1e15 ? n.toFixed(2) : Number(Math.round(n + 'e2') + 'e-2').toFixed(2);
+  const [whole, frac] = fixed.split('.');
+  return '$' + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac !== undefined ? '.' + frac : '');
+};
 
 const badges = (data, ctx) => (ctx.fit.badges ? '' : data.badges.filter(Boolean).map((b) => fg(ctx.P.sub, b)).join(' '));
 
@@ -25,7 +31,7 @@ function head(data, ctx, word = true) {
   return join([model, effort], '  ');
 }
 
-const costShown = (data, ctx) => !ctx.fit.noCost && data.costUsd > 0
+const costShown = (data, ctx) => !ctx.fit.noCost && Number.isFinite(data.costUsd) && data.costUsd > 0
   && (ctx.settings.cost === 'on' || (ctx.settings.cost === 'auto' && data.account === 'payg'));
 
 // On an API key the cost is real money; on Pro/Max it is only what the chat would have cost.
@@ -45,9 +51,10 @@ function items(data, ctx) {
   const { settings, fit } = ctx, squeezed = !!fit.shortWords;
   const make = {
     memory: () => {
-      if (data.memoryUsed === null) return null;
-      const level = memLevel(data.memoryUsed), text = memoryNote(level, squeezed);
-      return { id: 'memory', short: LABELS.memory[0], long: LABELS.memory[1], used: data.memoryUsed, level, note: text ? { text, tone: level === 'crit' ? 'bad' : 'watch' } : null, hot: false };
+      if (!Number.isFinite(data.memoryUsed)) return null;
+      const used = data.memoryUsed >= 100 ? 100 : Math.min(99, Math.round(Math.max(0, data.memoryUsed)));
+      const level = memLevel(used), text = memoryNote(level, squeezed);
+      return { id: 'memory', short: LABELS.memory[0], long: LABELS.memory[1], used, level, note: text ? { text, tone: level === 'crit' ? 'bad' : 'watch' } : null, hot: false };
     },
   };
   for (const id of LIMIT_IDS) {
@@ -116,8 +123,8 @@ export const LAYOUTS = {
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
       : marked(ctx, i, 'spaced', (tail) => name(ctx, i) + ' ' + barPicture(ctx, i) + tail + withSay(ctx, i, ' ')))),
     // Once spacing is squeezed the plain gap is back: a divider costs the column a battery picture needs.
-    // Without colour a │ divider looks like the pace tick, so no colour means the plain gap too.
-    cost(data, ctx)], ctx.fit.tight ? '  ' : ctx.mono ? '    ' : fg(ctx.P.groove, '  │  ')),
+    // Without colour a │ divider looks like the pace tick, and with spine marks it doubles up beside ▎/▊ edges.
+    cost(data, ctx)], ctx.fit.tight ? '  ' : ctx.mono || ctx.settings.marks === 'spine' ? '    ' : fg(ctx.P.groove, '  │  ')),
 
   segments: (data, ctx) => join([badges(data, ctx), head(data, ctx),
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
@@ -181,7 +188,8 @@ export const LAYOUTS = {
     const it = items(data, ctx), told = ctx.fit.shortWords && it.slice().sort(byNeed).find((i) => withSay(ctx, i, ' '));
     return join([badges(data, ctx), head(data, ctx),
       ...it.map((i) => {
-        const w = ctx.fit.small ? 3 : 4, left = 100 - i.used, shown = climb(ctx, left, i.level), n = shown > 0 ? Math.max(1, Math.round((shown / 100) * w)) : 0;
+        const w = ctx.fit.small ? 3 : 4, left = Math.min(100, Math.max(0, 100 - i.used)), shown = climb(ctx, left, i.level);
+        const n = shown >= 100 ? w : shown > 0 ? Math.min(w - 1, Math.max(1, Math.round((shown / 100) * w))) : 0;
         const gauge = ctx.fit.bare ? '' : fg(tone(ctx, paint(i)), '▰'.repeat(n)) + fg(ctx.P.segOff, '▱'.repeat(w - n)) + ' ';
         return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + gauge + num(ctx, `${left}% left`, i.level) + tail + (!ctx.fit.shortWords || i === told ? withSay(ctx, i, ' ') : ''));
       }),

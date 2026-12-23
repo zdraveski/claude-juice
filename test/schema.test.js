@@ -148,6 +148,10 @@ test('applySet: an unknown key says to update juice, like a bad value does', () 
   const [w] = applySet(DEFAULTS, ['marks2=on']).warnings;
   assert.match(w, /^marks2=on: not a setting\./);
   assert.match(w, /update juice: type \/plugin, update juice, restart Claude Code\.$/);
+  const [agyKey] = applySet(DEFAULTS, ['marks2=on'], { hostName: 'Antigravity' }).warnings;
+  assert.match(agyKey, /update juice: type \/plugin, update juice, restart Antigravity\.$/);
+  const [agyVal] = applySet(DEFAULTS, ['layout=nope'], { hostName: 'Antigravity' }).warnings;
+  assert.match(agyVal, /update juice: type \/plugin, update juice, restart Antigravity\.$/);
 });
 
 test('applySet colours', () => {

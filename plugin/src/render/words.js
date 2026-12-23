@@ -49,7 +49,11 @@ export const saysOut = (a, squeezed) => !!a?.outAt && (!squeezed || a.level === 
 export function limitNote(a, now, { squeezed = false, noReset = false } = {}) {
   if (a.resetsAt) {
     const left = `resets ${resetWhen(a.resetsAt, now, squeezed)}`;
-    const out = saysOut(a, squeezed) ? `${squeezed ? 'out' : 'runs out'} ~${clock(a.outAt, now)}` : '';
+    const outAt = saysOut(a, squeezed)
+      ? (toMinute(a.outAt).getTime() <= now.getTime() && a.outAt.getTime() > now.getTime()
+          ? new Date(Math.ceil(a.outAt.getTime() / 60000) * 60000) : a.outAt)
+      : null;
+    const out = outAt ? `${squeezed ? 'out' : 'runs out'} ~${clock(outAt, now)}` : '';
     // Squeezed, only one half fits, and when red runs out before the reset that is the half that matters.
     const text = noReset ? out : squeezed ? out || left : out ? `${out} · ${left}` : left;
     return { text, tone: TONE[a.level] };

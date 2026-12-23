@@ -4,18 +4,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { readJson, readOwnJson } from './cache.js';
-import { fwd, constant, marketOf } from './launcher-file.js';
-import { resolveTarget } from '../bin/launcher.js';
+import { fwd, constant, marketOf, agyPluginOf } from './launcher-file.js';
+import { hostInfo } from './paths.js';
+import { resolveTarget, turnedOff } from '../bin/launcher.js';
 
 // Valid or not, juice can't tell: a settings.json left owned by root by "sudo claude", say. Not a file with a mistake.
 export class Unreadable extends Error {}
 
 // A missing or empty file counts as {}; anything unreadable, unparseable or not an object aborts before we write anything.
-// Read once, since Claude Code may save it in between. "Try again", not "run setup": restore shows these too.
+// Read once, since the host may save it in between. "Try again", not "run setup": restore shows these too.
 function readClaudeSettings(p) {
+  const h = hostInfo(p);
   const { state, value } = readOwnJson(p.claudeSettings);
-  if (state === 'locked') throw new Unreadable("juice can't read your Claude Code settings file (settings.json in your Claude folder), so it changed nothing. Make sure it is yours and you can read it (Claude can help), then try again.");
-  if (state === 'broken') throw new Error("Your Claude Code settings file (settings.json in your Claude folder) has a mistake in it, so juice changed nothing. Ask Claude to fix it, then try again.");
+  if (state === 'locked') throw new Unreadable(`juice can't read your ${h.name} settings file (settings.json in your ${h.folder}), so it changed nothing. Make sure it is yours and you can read it (${h.agent} can help), then try again.`);
+  if (state === 'broken') throw new Error(`Your ${h.name} settings file (settings.json in your ${h.folder}) has a mistake in it, so juice changed nothing. Ask ${h.agent} to fix it, then try again.`);
   return value ?? {};
 }
 
@@ -25,8 +27,11 @@ const readText = (f) => { try { return readFileSync(f, 'utf8'); } catch { return
 // that juiceCommand writes on macOS and Linux) running a juice-statusline.mjs, and nothing else, so a wrapper script
 // that merely mentions the file is never taken for juice. Any folder counts: the same one can be spelled
 // C:\ or c:\, and settings can be copied from another machine.
-const NODE = String.raw`(?:node|"(?:[^"]*[\\/])?node(?:js)?(?:\.exe)?"|\S*[\\/]node(?:js)?(?:\.exe)?)`;
-const JUICE_COMMAND = new RegExp(String.raw`^\s*(?:PATH="[^"]*"\s+)?${NODE}\s+"[^"]*[\\/]juice-statusline\.mjs"\s*$`, 'i');
+const SAFE_QUOTED = String.raw`[^$\`"%!\r\n\0]`;
+const SAFE_PATH = String.raw`[^$\`;|<>"\\%!\r\n\0]`;
+const SAFE_UNQUOTED = String.raw`[^\s$\`;&|<>()'"%!\r\n\0]`;
+const NODE = String.raw`(?:node|"(?:${SAFE_QUOTED}*[\\/])?node(?:js)?(?:\.exe)?"|${SAFE_UNQUOTED}*[\\/]node(?:js)?(?:\.exe)?)`;
+const JUICE_COMMAND = new RegExp(String.raw`^[ \t]*(?:PATH="${SAFE_PATH}+:\$PATH"[ \t]+)?${NODE}[ \t]+"${SAFE_QUOTED}*[\\/]juice-statusline\.mjs"[ \t]*$`, 'i');
 export const isJuice = (statusLine) => typeof statusLine?.command === 'string' && JUICE_COMMAND.test(statusLine.command);
 // Windows paths ignore case and slash direction.
 export const samePath = (a, b, platform) => (platform === 'win32' ? fwd(a, 'win32').toLowerCase() === fwd(b, 'win32').toLowerCase() : a === b);
@@ -42,7 +47,7 @@ function nodeCommand(platform, env) {
   if (platform === 'win32') return 'node';
   for (const dir of String(env.PATH ?? '').split(':').filter((d) => d.startsWith('/'))) {
     if (!existsSync(`${dir.replace(/\/+$/, '')}/node`)) continue;
-    return /fnm_multishells/.test(dir) || /["$`\\]/.test(dir) ? 'node' : `PATH="${dir.replace(/\/+$/, '')}:$PATH" node`;
+    return /fnm_multishells/.test(dir) || /[$`;|<>"\\%!\r\n\0]/.test(dir) ? 'node' : `PATH="${dir.replace(/\/+$/, '')}:$PATH" node`;
   }
   return 'node';
 }
@@ -72,10 +77,14 @@ export function inspectInstall(p, { platform = process.platform, env = process.e
   const pin = owner === 'here' ? pinOf(line.command) : null;
 
   const text = readText(p.launcherFile);
-  const pinned = text && constant(text, 'PINNED'), market = text && constant(text, 'MARKET');
-  // Turned off in /plugin: read from the settings already read, so settings.json is read once.
-  const off = !!market && settings?.enabledPlugins?.[`juice@${market}`] === false;
-  const target = pinned || market ? resolveTarget(p.config, pinned, market) : null;
+  const pinned = text && constant(text, 'PINNED'), market = text && constant(text, 'MARKET'), agyPlugin = text && constant(text, 'AGY_PLUGIN'), agyPluginDir = text && constant(text, 'AGY_PLUGIN_DIR');
+  const launcherHost = text ? (constant(text, 'HOST') ?? 'claude') : null;
+  const wrongHost = !!text && launcherHost !== (p.host ?? 'claude');
+  const globalConfig = p.globalConfig ?? p.config;
+  const agyGlobal = p.host === 'antigravity' ? globalConfig : null;
+  // Turned off in /plugin: read from the settings already read for Claude, or config.json for Antigravity.
+  const off = agyPlugin ? turnedOff(p.config, null, agyPlugin, globalConfig) : !!market && settings?.enabledPlugins?.[`juice@${market}`] === false;
+  const target = pinned || market || agyPlugin ? resolveTarget(p.config, pinned, market, agyPlugin, globalConfig, agyPluginDir) : null;
   // Only the marketplace name differs: setup rewrites the launcher, so no reinstall is needed.
   const other = !target && market && resolveTarget(p.config, null, null);
 
@@ -86,10 +95,10 @@ export function inspectInstall(p, { platform = process.platform, env = process.e
     restorable: restorable(line ?? null),
     pinGone: !!pin && !existsSync(join(pin, 'node')),
     launcher: {
-      text, pinned, market, off, found: !!target,
-      runs: !target ? null : pinned ? readJson(join(pinned, 'package.json'))?.version ?? null : versionOf(target),
+      text, pinned, market, agyPlugin, host: launcherHost, wrongHost, off, found: !!target,
+      runs: !target ? null : pinned ? readJson(join(pinned, 'package.json'))?.version ?? null : agyPlugin ? readJson(join(dirname(dirname(target)), 'package.json'))?.version ?? null : versionOf(target),
       movedTo: other ? marketOfTarget(other) : null,
-      stuck: !!pinned && !!marketOf(fwd(pinned)), // pinned to one plugin-store folder, so it won't follow updates
+      stuck: !!pinned && (!!marketOf(fwd(pinned, platform)) || !!agyPluginOf(fwd(pinned, platform), agyGlobal, platform)), // pinned to one plugin-store folder, so it won't follow updates
     },
     backup: { there: existsSync(p.backupFile), value, usable: usableBackup(value) },
   };

@@ -295,6 +295,11 @@ test('hot: heats only when warning', () => {
   assert.equal(body[0].fg, rgb(ctx.P.good, 38));
   assert.equal(body.at(-1).fg, rgb(ctx.P.bad, 38));
   assert.ok(new Set(body.map((x) => x.fg)).size > 3, 'the colour changes along the fill');
+  // On-fill digits in batteryPct use the warning/critical colour so a critical hot battery never looks green.
+  const pctCells = cells(batteryPct(ctx, 88, 'crit', 7, 0.5)).slice(0, 7);
+  const digits = pctCells.filter((x) => '8%'.includes(x.ch));
+  assert.equal(digits.length, 3);
+  for (const d of digits) assert.equal(d.bg, rgb(ctx.P.bad, 48));
 });
 
 test('liquid: the last lit cell is the edge, and it stands out in every set and theme', () => {
@@ -423,4 +428,26 @@ test('batterySeg: with the terminal colour set, an unlit segment differs from th
     // 16 colours put the unlit colour and the casing in one slot, so only the glyph can tell lit from unlit.
     assert.equal(strip(to16(batterySeg(ctx, 20, 'ok'), theme === 'dark')).replace(/[ ■]/g, ''), '▊░░░░', theme);
   }
+});
+
+test('batteryPct does not throw RangeError when width is narrower than the percentage label', () => {
+  const ctx = mk();
+  assert.doesNotThrow(() => batteryPct(ctx, 100, 'ok', 3, 0.5));
+  assert.doesNotThrow(() => batteryPct(ctx, 1000, 'ok', 4, 0.5));
+  assert.equal(vis(batteryPct(ctx, 100, 'ok', 3, 0.5)), 4); // 3 body cells + nub
+});
+
+test('visual fidelity: 1% never looks empty and 90-99% never looks 100% full', () => {
+  const ctx = mk(), mono = makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: 'classic' }, { theme: 'dark', ends: 'plain', colorDepth: 'none' });
+  for (const w of [5, 6, 7, 8, 12]) {
+    assert.notEqual(strip(battery(ctx, 1, 'ok', w)), strip(battery(ctx, 0, 'ok', w)), `battery 1% w=${w}`);
+    assert.ok(strip(battery(ctx, 1, 'ok', w)).startsWith('▏'), `battery 1% w=${w} draws 1/8 sliver`);
+  }
+  assert.equal(strip(batterySeg(mono, 90, 'crit', 5)).replace(/[ ■]/g, ''), '▊▊▊▊░');
+  assert.equal(strip(batterySeg(mono, 99, 'crit', 5)).replace(/[ ■]/g, ''), '▊▊▊▊░');
+  assert.equal(strip(batterySeg(mono, 100, 'crit', 5)).replace(/[ ■]/g, ''), '▊▊▊▊▊');
+  assert.equal(strip(batterySeg(mono, 84, 'warn', 3)).replace(/[ ■]/g, ''), '▊▊░');
+  assert.notEqual(strip(batteryLow(mono, 1, 'ok', 14)), strip(batteryLow(mono, 0, 'ok', 14)));
+  assert.notEqual(strip(batteryLow(mono, 97, 'crit', 14)), strip(batteryLow(mono, 100, 'crit', 14)));
+  assert.notEqual(strip(batteryLow(mono, 94, 'crit', 8)), strip(batteryLow(mono, 100, 'crit', 8)));
 });

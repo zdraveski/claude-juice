@@ -4,6 +4,24 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code.
 
+## 1.9.0 (2026-12-23)
+
+[Changes since 1.8.0](https://github.com/zdraveski/claude-juice/compare/v1.8.0...v1.9.0)
+
+### Added
+
+- Antigravity CLI support: install juice as an Antigravity plugin and run `/juice setup`, `/juice set`, `/juice doctor` and `/juice restore`. juice reads Antigravity's Gemini and third-party model quota buckets separately, respects `terminal_width`, and follows plugins installed under `~/.gemini/config/plugins`, `~/.agents/plugins`, `~/.agent/plugins`, or `AGY_GLOBAL_CONFIG_DIR`.
+- Inline `#rrggbb` hex inputs in the web customizer's Make your own colours pickers (synced live with the colour picker and contrast score), plus a `Gemini 4 Neon` preview model and Antigravity install note.
+
+### Fixed
+
+- Dual-host safety: running juice on a machine with both Claude Code and Antigravity no longer lets ambient `CLAUDE_CONFIG_DIR` or `AGY_CONFIG_DIR` hijack the other app's settings or saved readings, and `/juice doctor` warns if a launcher targets the wrong app.
+- Badge review & command checks: `badges list`, `badges list --show`, and `badges add` now visibly escape control, BiDi, and terminal escape characters so hidden commands cannot spoof the review prompt; status line ownership and setup path checks block shell metacharacters while keeping quoted Windows paths (such as `Program Files (x86)` or `O'Brien`) working.
+- Pace, quota & gauge accuracy: unknown reset times no longer let stale cached numbers override live usage; pace-driven red warnings now match the 60-second run-out buffer and ignore sub-minute start-of-window reset jitter; `99.6%` consistently stays `99%`; partial Memory token payloads still compute Memory; and `1%`/`99%` gauges never look empty or blocked across bars, segments, panel, and tank.
+- Reliability & concurrency: concurrent `/juice set` and badge approvals serialize safely without losing updates or breaking the local badge secret; malformed `HTTPS_PROXY`/`HTTP_PROXY` values no longer crash-loop the Fable refresher; direct `juice refresh-fable` honours `HTTPS_PROXY`, caps response size, honours HTTP 429 `Retry-After`, accepts idle `resets_at: null`, and strips UTF-8 BOMs from `.credentials.json`; failed setup rolls back backup changes; dangling symlinks stay links; `TERM=dumb` disables colour codes; and percent-encoded `file://` home paths are redacted in errors.
+- Web customizer polish: fixed missing `.cell`/`.ln` CSS rules so battery bars, effort ramps, round caps, and pace ticks render visibly in the browser, prevented `Colour-blind safe` button clipping, cut preview redraw work by 4×, cleaned ASCII-art battery shapes out of screen-reader announcements, explained when `Your terminal's theme` locks the preview toggle, and added declarative `<dialog closedby="any">` light-dismiss with modal scroll containment.
+- Terminal rendering polish: `battery=hot` now paints on-fill critical/warning numbers in the warning/critical colour instead of green, and `marks=spine` drops colliding `│` dividers in `layout=bar`.
+
 ## 1.8.0 (2026-11-30)
 
 [Changes since 1.7.0](https://github.com/zdraveski/claude-juice/compare/v1.7.0...v1.8.0)

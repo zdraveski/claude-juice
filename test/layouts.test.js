@@ -416,3 +416,37 @@ test('Panel columns line up with any marks', () => {
     assert.deepEqual([...starts], [0], `${marks}/${sample}: every row's words start in the same column`);
   }
 });
+
+test('extreme or non-finite cost, memoryUsed, and limit values never produce NaN or RangeError', () => {
+  const payg = { ...SAMPLES.busy, account: 'payg', limits: {} };
+  for (const costUsd of [1e15, 1e20, 1e21]) {
+    const s = text({ ...payg, costUsd });
+    assert.ok(s.includes('spent $') && !s.includes('NaN'), `${costUsd}: ${s}`);
+  }
+  for (const costUsd of [NaN, Infinity, -Infinity]) {
+    const s = text({ ...payg, costUsd });
+    assert.ok(!s.includes('$') && !s.includes('NaN') && !s.includes('Infinity'), `${costUsd}: ${s}`);
+  }
+  for (const layout of LAYOUT_IDS) {
+    for (const memoryUsed of [NaN, Infinity, -Infinity, undefined, -20, 150]) {
+      const d = { ...SAMPLES.busy, memoryUsed, limits: { session: { used: 150, resetsAt: new Date('invalid'), windowSec: 18000 } } };
+      const s = text(d, { layout });
+      assert.ok(!s.includes('NaN') && !s.includes('Infinity'), `${layout}/${memoryUsed}: ${s}`);
+      if (!Number.isFinite(memoryUsed)) assert.ok(!s.includes('Memory'), `${layout}/${memoryUsed}: ${s}`);
+    }
+  }
+});
+
+test('tank only shows a full gauge at 0% used (100% left), and 99.6% memory stays 99%', () => {
+  const s12 = { ...SAMPLES.busy, limits: { session: { ...SAMPLES.busy.limits.session, used: 12 } } };
+  assert.match(text(s12, { layout: 'tank', show: ['session'] }), /Session ▰▰▰▱ 88% left/);
+  const s0 = { ...SAMPLES.busy, limits: { session: { ...SAMPLES.busy.limits.session, used: 0 } } };
+  assert.match(text(s0, { layout: 'tank', show: ['session'] }), /Session ▰▰▰▰ 100% left/);
+  assert.match(text({ ...SAMPLES.busy, memoryUsed: 99.6 }, { layout: 'bar', show: ['memory'] }), /99%/);
+});
+
+test('bar with spine marks drops │ item dividers so edges do not double up', () => {
+  const s = text(SAMPLES.busy, { layout: 'bar', marks: 'spine' });
+  assert.doesNotMatch(s, /  │  /);
+  assert.match(s, /▊Weekly/);
+});

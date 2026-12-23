@@ -179,3 +179,41 @@ test('to16 on a light terminal: black words on plain green and yellow fills, whi
   const once = render(SAMPLES.busy, { ...DEFAULTS, layout: 'pills', colors: 'terminal' }, { columns: 200, theme: 'light', ends: 'round', colorDepth: 'truecolor' }).text;
   assert.equal(to16(once, false), once);
 });
+
+test('vis handles combining marks, ZWJ emoji, skin tones, flags, and keycaps without overcounting', () => {
+  assert.equal(vis('e\u0301'), 1);
+  assert.equal(vis('e\u0301\u0327'), 1);
+  assert.equal(vis('👨‍👩‍👧‍👦'), 2);
+  assert.equal(vis('👩‍💻'), 2);
+  assert.equal(vis('🏳️‍🌈'), 2);
+  assert.equal(vis('🏃‍♀️'), 2);
+  assert.equal(vis('👍🏽'), 2);
+  assert.equal(vis('1️⃣'), 2);
+  assert.equal(vis('1\u20e3'), 2);
+  assert.equal(vis('#️⃣'), 2);
+  assert.equal(vis('🇺🇸'), 2);
+  assert.equal(vis('각'), 2);
+  assert.equal(vis('♥️'), 2);
+  assert.equal(vis('▪️'), 2);
+  assert.equal(vis('♥♡▪'), 3);
+  assert.equal(vis('\ufe0f\u200d\u0301'), 0);
+});
+
+test('cut strips non-SGR escapes and lone trailing ESC instead of half-cutting or corrupting reset', () => {
+  assert.equal(cut('abc\x1b', 5), 'abc\x1b[0m');
+  assert.equal(cut('ab\x1b[31', 5), 'ab\x1b[0m');
+  assert.equal(cut('ab\x1b]0;title\x07cd', 3), 'abc\x1b[0m');
+  assert.equal(cut('ab\x1b]8;;https://x\x1b\\cd', 3), 'abc\x1b[0m');
+  assert.equal(cut('a\x1b[2Jb\x1b[31mc\x1b[0m', 2), 'ab\x1b[31m\x1b[0m');
+  assert.equal(cut('a\x1b[31mb\x1b]0;hi\x07c\x1b[0m', 10), 'a\x1b[31mbc\x1b[0m\x1b[0m');
+});
+
+test('to256 skips malformed truncated 256-colour codes and clamps indices to 0..255', () => {
+  assert.equal(to256('\x1b[38;5mx'), 'x');
+  assert.equal(to256('\x1b[38;5;mx'), 'x');
+  assert.equal(to256('\x1b[48;5mx'), 'x');
+  assert.equal(to256('\x1b[1;38;5mx'), '\x1b[1mx');
+  assert.equal(to256('\x1b[38;5;999mx'), '\x1b[38;5;255mx');
+  assert.equal(to256('\x1b[48;5;0mx'), '\x1b[48;5;0mx');
+  assert.equal(to256('\x1b[mx'), '\x1b[mx');
+});

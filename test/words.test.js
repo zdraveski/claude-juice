@@ -119,3 +119,10 @@ test('limitNote: a limit that is 100% used with no reset time says it is used up
   assert.equal(limitNote({ used: 100, level: 'crit' }, NOW).text, 'used up');
   assert.equal(limitNote({ used: 95, level: 'crit' }, NOW).text, 'almost empty');
 });
+
+test('limitNote never rounds an imminent future run-out time backward into the current minute', () => {
+  const now = new Date(NOW.getTime() + 20 * 1000); // 2:20:20 PM
+  const outAt = new Date(NOW.getTime() + 26 * 1000); // 2:20:26 PM (6s in the future, rounds down to 2:20 without ceil)
+  const note = limitNote({ level: 'crit', used: 99, resetsAt: new Date(now.getTime() + 3600e3), outAt }, now);
+  assert.match(note.text, /^runs out ~2:21 PM/);
+});

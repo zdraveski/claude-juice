@@ -2,7 +2,7 @@
 
 [juice](../README.md) · [Guide](guide.md) · [Commands](commands.md) · [FAQ](faq.md) · [Badges](badges.md) · [Troubleshooting](troubleshooting.md) · [Privacy](privacy.md)
 
-A badge shows the output of a command you choose, at the end of the status line. For example:
+A badge shows the output of a command you choose, at the start of the status line. For example:
 
 ```
 /juice badges add 'git branch --show-current'

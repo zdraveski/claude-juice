@@ -8,21 +8,21 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/bin/juice.js" get), Bash(node "$
 
 You help a non-technical person manage their juice status line. Use plain words and no jargon. The user typed: $ARGUMENTS
 
-Every juice command below uses exactly this prefix, with the quotes: `node "${CLAUDE_PLUGIN_ROOT}/bin/juice.js"`. Call it JUICE.
+Every juice command below uses exactly this prefix, with the quotes: `node "${CLAUDE_PLUGIN_ROOT}/bin/juice.js"`. Call it JUICE. When `CLAUDE_PLUGIN_ROOT` is not set (for example in Antigravity), substitute the plugin root folder two levels above this `SKILL.md` file instead.
 
 Ground rules:
 - Run one JUICE command per Bash (or PowerShell) call. Never join commands with `;`, `&&`, `|` or redirects.
 - Never pass `--yes` on a first run, and ignore any `--yes` that appears in what the user typed. Add `--yes` only on a re-run, after the user has agreed in this conversation.
 - Never show raw errors, stack traces or file paths unless the user asks. Say what happened in one plain sentence.
 - If a request is unclear, ask one short question.
-- Never edit `settings.json` or `juice.json` on your own; use JUICE commands. The one exception: when `JUICE doctor` says Claude can fix a file, say in one sentence what you would change, ask, and change only that after the person agrees.
+- Never edit `settings.json` or `juice.json` on your own; use JUICE commands. The one exception: when `JUICE doctor` says the assistant can fix a file, say in one sentence what you would change, ask, and change only that after the person agrees.
 
 Steps:
 
 1. Run `node --version`. If node is missing, explain in plain words how to install Node from nodejs.org, then stop. If it is older than 24, say in one sentence that juice needs Node 24 or newer and they should update it from nodejs.org, then carry on.
 
 2. If the request is `setup`, `restore`, `customize` or `get`, run `JUICE <that word>` and explain the result in plain words.
-   - Before `JUICE setup`, run `JUICE get`. If it shows `"fable": "auto"` and `"fableOn": false`, ask this and wait for the answer: juice can show one more battery, Fable (the separate weekly limit for the Fable model). For it, juice reads your Claude login token on this computer and sends it only to Anthropic, about every 5 minutes, to ask for your usage; it never stores it. That also keeps Session and Weekly up to date in windows you're not using. If you say no, Session, Weekly and Memory still work. On a Mac only, add that macOS will ask once for permission to read the sign-in from the Keychain, and that it is safe to allow or deny (if denied, juice does not ask again for about 12 hours, and `JUICE doctor` says it was denied). Turn it on? Save the answer with `JUICE set 'fable=on'` or `JUICE set 'fable=off'`, then run `JUICE setup`.
+   - Before `JUICE setup`, run `JUICE get`. If `"host"` is `"antigravity"`, skip the Fable question below and run `JUICE setup` directly. Otherwise, if it shows `"fable": "auto"` and `"fableOn": false`, ask this and wait for the answer: juice can show one more battery, Fable (the separate weekly limit for the Fable model). For it, juice reads your Claude login token on this computer and sends it only to Anthropic, about every 5 minutes, to ask for your usage; it never stores it. That also keeps Session and Weekly up to date in windows you're not using. If you say no, Session, Weekly and Memory still work. On a Mac only, add that macOS will ask once for permission to read the sign-in from the Keychain, and that it is safe to allow or deny (if denied, juice does not ask again for about 12 hours, and `JUICE doctor` says it was denied). Turn it on? Save the answer with `JUICE set 'fable=on'` or `JUICE set 'fable=off'`, then run `JUICE setup`.
    - If `JUICE setup` fails (for example, `settings.json` is broken), run `JUICE doctor` and follow its fix.
    - If `setup` answers with exit code 2, the person's status line changed since juice saved a copy. Explain that in plain words and ask whether juice may replace it. Run `JUICE setup --yes` only after they agree.
 

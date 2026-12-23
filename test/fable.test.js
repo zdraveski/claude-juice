@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { paths } from '../plugin/src/paths.js';
 import { readJson, writeJsonAtomic, takeLock } from '../plugin/src/cache.js';
-import { readToken, fetchFable, refreshFable, keychainService } from '../plugin/src/fable.js';
+import { readToken, fetchFable, refreshFable, keychainService, parseRetryAfter } from '../plugin/src/fable.js';
 import * as fetched from '../plugin/src/fetched.js';
 import { createHash } from 'node:crypto';
 import { readFetched } from '../plugin/src/fetched.js';
@@ -254,4 +254,70 @@ test('every reason a check can fail with has its own wait, so none silently wait
   reasons.add(await fetchFable(TOKEN, async () => { throw new Error('no answer'); }, 'v'));
   reasons.add(await fetchFable(TOKEN, async () => ({ ok: true, json: async () => ({}) }), 'v'));
   assert.deepEqual([...reasons].sort(), Object.keys(fetched.WAIT_MS).sort());
+});
+
+test('L19: readToken reads .credentials.json with a UTF-8 BOM', () => {
+  const p = setup();
+  writeFileSync(join(p.config, '.credentials.json'), `\ufeff${creds()}`);
+  assert.equal(readToken({ platform: 'win32', p, execFileSync: noExec }), TOKEN);
+});
+
+test('L2: fetchFable caps response body size at 256 KB via content-length and streaming', async () => {
+  let aborted = false;
+  const bigHeader = async (url, { signal }) => {
+    signal.addEventListener('abort', () => { aborted = true; });
+    return {
+      ok: true,
+      headers: new Headers({ 'content-length': String(300 * 1024) }),
+      json: async () => body(),
+    };
+  };
+  assert.equal(await fetchFable(TOKEN, bigHeader, 'v'), 'offline');
+  assert.equal(aborted, true);
+
+  let streamAborted = false;
+  const bigStream = async (url, { signal }) => {
+    signal.addEventListener('abort', () => { streamAborted = true; });
+    async function* chunks() {
+      const chunk = Buffer.alloc(64 * 1024, 0x20);
+      for (let i = 0; i < 6; i++) yield chunk;
+    }
+    return { ok: true, headers: new Headers(), body: chunks() };
+  };
+  assert.equal(await fetchFable(TOKEN, bigStream, 'v'), 'offline');
+  assert.equal(streamAborted, true);
+});
+
+test('L13: fetchFable accepts idle 0% readings with resets_at: null, and still rejects non-zero null', async () => {
+  const idle = { five_hour: { utilization: 0, resets_at: null }, seven_day: { utilization: 0, resets_at: null } };
+  assert.deepEqual(await fetchFable(TOKEN, okFetch(idle), 'v'), {
+    session: { used: 0, resetsAt: null },
+    week: { used: 0, resetsAt: null },
+  });
+  const nonZero = { five_hour: { utilization: 5, resets_at: null } };
+  assert.equal(await fetchFable(TOKEN, okFetch(nonZero), 'v'), 'changed');
+});
+
+test('L13: HTTP 429 Retry-After (seconds and HTTP-date, clamped) extends backoff cleanly', async () => {
+  assert.equal(parseRetryAfter('60', NOW), fetched.WAIT_MS.busy, 'clamped up to WAIT_MS.busy');
+  assert.equal(parseRetryAfter('3600', NOW), 3600000);
+  assert.equal(parseRetryAfter('999999', NOW), 12 * 3600000, 'clamped down to 12h');
+  assert.equal(parseRetryAfter(new Date(NOW + 2 * 3600000).toUTCString(), NOW), 2 * 3600000);
+  assert.equal(parseRetryAfter('not-a-header', NOW), null);
+
+  const p = setup();
+  await refreshFable({
+    p, platform: 'win32', execFileSync: noExec, now: NOW, version: 'v',
+    fetchImpl: async () => ({ ok: false, status: 429, headers: new Headers({ 'retry-after': '3600' }) }),
+  });
+  const c = readJson(cacheFile(p));
+  assert.deepEqual(c, { backoffUntil: NOW + 3600000, why: 'busy', retryAfterMs: 3600000 });
+  assert.equal(readFetched(p, 'on', 'win32', new Date(NOW + 30 * 60000)).failed?.why, 'busy');
+  assert.equal(readFetched(p, 'on', 'win32', new Date(NOW + 30 * 60000)).due, false);
+  assert.equal(readFetched(p, 'on', 'win32', new Date(NOW + 3600001)).failed, null);
+});
+
+test('M2: fetchFable treats invalid HTTPS_PROXY as offline without bypassing the proxy', async () => {
+  assert.equal(await fetchFable(TOKEN, globalThis.fetch, 'v', 500, { env: { HTTPS_PROXY: 'not-a-url' } }), 'offline');
+  assert.equal(await fetchFable(TOKEN, globalThis.fetch, 'v', 500, { env: { https_proxy: 'socks5://127.0.0.1:1080' } }), 'offline');
 });

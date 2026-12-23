@@ -57,22 +57,26 @@ function skin(ctx, c, level, cells, w, elapsed) {
     : style === 'liquid' && i === last ? edge(c, dark)
     : i < soft ? mix(c, casing, 0.55) : c);
   const cell = (i) => {
-    const f = Math.max(0, Math.min(1, cells - i)), col = color(i), glyph = f >= 1 ? '█' : EIGHTH[Math.floor(f * 8)];
+    const f = Math.max(0, Math.min(1, cells - i)), col = color(i);
+    // Any non-zero usage shows at least a 1/8 sliver on the first cell so 1% never looks empty beside a coloured cap.
+    const glyph = f >= 1 ? '█' : i === 0 && cells > 0 && f < 1 / 8 ? EIGHTH[1] : EIGHTH[Math.floor(f * 8)];
     if (outline) return glyph === ' ' ? fg(P.groove, '·') : fg(col, glyph);
     if (glossy && f >= 1) return bg(col, fg(mix(col, '#ffffff', 0.38), '▀'));
     if (glossy && glyph === ' ') return bg(casing, fg(mix(casing, '#ffffff', dark ? 0.07 : 0.45), '▀'));
     return bg(casing, fg(col, glyph));
   };
   const tick = (i) => (outline ? fg(P.text, '│') : cells - i >= 0.5 ? bg(color(i), fg(readable(casing, color(i), 3), '│')) : bg(casing, fg(P.text, '│')));
-  // A number on the fill takes the fill colour where it starts as background, so the whole number is one colour.
-  const digit = (ch, onFill, at) => (outline ? fg(onFill ? color(at) : c, bold(ch))
+  // A number on the fill takes the fill colour where it starts as background, so the whole number is one colour;
+  // for hot warnings, use the warning/critical colour itself so an 88% red battery never reads as a green pill.
+  const digitBg = (at) => (heat ? c : color(at));
+  const digit = (ch, onFill, at) => (outline ? fg(onFill ? digitBg(at) : c, bold(ch))
     // Off the fill, glossy's glass would pull the background toward the digit colour, so digits sit on the plain casing.
-    : onFill ? bg(color(at), fg(readable(inkOn(color(at)), color(at)), bold(ch))) : bg(P.casing, fg(readable(c, P.casing), bold(ch))));
+    : onFill ? bg(digitBg(at), fg(readable(inkOn(digitBg(at)), digitBg(at)), bold(ch))) : bg(P.casing, fg(readable(c, P.casing), bold(ch))));
   // Rounded caps only when ctx.round and there is a casing to round; always ends in the nub.
   const shell = (body, first, end) => (outline
     ? fg(P.mute, '▕') + body + fg(P.mute, '▏') + fg(P.mute, '▪')
     : (ctx.round ? fg(first, CAP_L) : '') + body + (ctx.round ? fg(end, CAP_R) : '') + fg(glossy ? mix(P.nub, c, 0.35) : P.nub, '■'));
-  return { casing, color, cell, tick, digit, shell, ticks: style !== 'pace' };
+  return { casing, color, digitBg, cell, tick, digit, shell, ticks: style !== 'pace' };
 }
 
 // On the real line the batteries' pictures climb too, in the same cycle: from a quarter of what is used up to all
@@ -95,14 +99,14 @@ export function battery(ctx, pct, level, w = 8, elapsed) {
 }
 
 export function batteryPct(ctx, pct, level, w = 7, elapsed) {
-  const c = tone(ctx, level), text = `${pct}%`, cells = (pct / 100) * w, full = Math.round(cells), n = text.length, mid = Math.floor((w - n) / 2);
+  const c = tone(ctx, level), text = `${pct}%`, cells = (pct / 100) * w, full = Math.round(cells), n = text.length, mid = Math.max(0, Math.floor((w - n) / 2));
   // The digits stay where the real fill and tick put them; only the fill around them climbs.
   const shown = climb(ctx, pct, level), k = skin(ctx, c, level, (shown / 100) * w, w, paced(ctx, level, elapsed));
   // Keep the digits together: centre them unless the fill edge would cut through.
   let t0 = full >= mid + n || full <= mid ? mid : w - full >= n ? full : 0, t = k.ticks ? tickAt(elapsed, w) : -1;
   // The tick never covers a digit: the digits move to the nearest spot clear of it and the fill edge, else the tick goes.
   if (t >= t0 && t < t0 + n) {
-    const free = [...Array(w - n + 1).keys()].filter((x) => (x + n <= full || x >= full) && !(t >= x && t < x + n));
+    const free = w >= n ? [...Array(Math.max(0, w - n) + 1).keys()].filter((x) => (x + n <= full || x >= full) && !(t >= x && t < x + n)) : [];
     if (free.length) t0 = free.sort((a, b) => Math.abs(a - t0) - Math.abs(b - t0))[0]; else t = -1;
   }
   if (paced(ctx, level, elapsed) === undefined) t = -1;
@@ -112,12 +116,13 @@ export function batteryPct(ctx, pct, level, w = 7, elapsed) {
     if (i >= t0 && i < t0 + n) s += k.digit(text[i - t0], onFill, t0);
     else s += i === t ? k.tick(i) : k.cell(i);
   }
-  return k.shell(s, shown > 0 && (t0 > 0 || onFill) ? k.color(0) : k.casing, shown >= 100 ? k.color(w - 1) : k.casing);
+  const firstBg = shown > 0 && (t0 > 0 || onFill) ? (t0 === 0 && onFill ? k.digitBg(0) : k.color(0)) : k.casing;
+  return k.shell(s, firstBg, shown >= 100 ? k.color(w - 1) : k.casing);
 }
 
 export function batterySeg(ctx, pct, level, n = 5) {
   pct = climb(ctx, pct, level);
-  const lit = pct > 0 ? Math.max(1, Math.round(pct / (100 / n))) : 0;
+  const lit = pct >= 100 ? n : pct > 0 ? Math.min(n - 1, Math.max(1, Math.round(pct / (100 / n)))) : 0;
   let s = '';
   for (let i = 0; i < n; i++) s += bg(ctx.P.casing, i < lit ? fg(tone(ctx, level), '▊') : fg(ctx.P.segOff, ctx.mono || ctx.settings.colors === 'terminal' ? OFF : '▊')); // the terminal's 16 colours put segOff and casing in one slot (mute too), so the shape tells
   return (ctx.round ? fg(ctx.P.casing, CAP_L) : '') + bg(ctx.P.casing, ' ') + s + (ctx.round ? fg(ctx.P.casing, CAP_R) : '') + fg(ctx.P.nub, '■');
@@ -126,7 +131,7 @@ export function batterySeg(ctx, pct, level, n = 5) {
 export function batteryLow(ctx, pct, level, w = 14, elapsed) {
   pct = climb(ctx, pct, level);
   elapsed = paced(ctx, level, elapsed);
-  const lit = Math.round((pct / 100) * w), t = tickAt(elapsed, w);
+  const lit = pct >= 100 ? w : pct > 0 ? Math.min(w - 1, Math.max(1, Math.round((pct / 100) * w))) : 0, t = tickAt(elapsed, w);
   let s = '';
   for (let i = 0; i < w; i++) s += i === t ? fg(ctx.P.text, '│') : i < lit ? fg(tone(ctx, level), '▆') : fg(ctx.P.casing, ctx.mono ? OFF : '▆');
   return s + fg(ctx.P.nub, '■');

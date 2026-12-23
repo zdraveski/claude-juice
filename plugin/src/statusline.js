@@ -15,20 +15,28 @@ import { upgradeLauncher } from './launcher-file.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-const parse = (text) => { try { return JSON.parse(text.replace(/^﻿/, '')); } catch { return null; } }; // a BOM: PowerShell 5.1 pipes one in
+const parse = (text) => { try { return JSON.parse(text.replace(/^\ufeff/, '')); } catch { return null; } }; // a BOM: PowerShell 5.1 pipes one in
 const quiet = (fn) => { try { fn(); } catch {} };
+// Strips folder prefixes from paths (including quoted paths with spaces) without swallowing words between paths or mangling URLs.
+const REDACT_PATH = /\b(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s'"`]+|'(?:file:\/*)?(?:[A-Za-z]:|~)?[\\/](?:[^\\/'\r\n]+[\\/])+|"(?:file:\/*)?(?:[A-Za-z]:|~)?[\\/](?:[^\\/"\r\n]+[\\/])+|`(?:file:\/*)?(?:[A-Za-z]:|~)?[\\/](?:[^\\/`\r\n]+[\\/])+|(?:file:\/*)?(?:[A-Za-z]:|~)?[\\/](?:[^\s\\/'"`]+[\\/])+/gi;
+const redactPaths = (s) => s.replace(REDACT_PATH, (m) => {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(m) && !/^file:/i.test(m)) return m;
+  return m[0] === "'" || m[0] === '"' || m[0] === '`' ? m[0] : '';
+});
 
 export async function runStatusLine({ stdinText, env, now, platform, spawnDetached }) {
   const stdin = parse(stdinText);
   let p;
   try {
-    p = paths(env);
+    p = paths(env, { pluginRoot: ROOT, stdin });
+    const isAgy = p.host === 'antigravity';
     const { settings } = loadSettings(p);
     // Saved first, so this refresh already counts what it just saw against what other sessions saw.
     const extras = { lastSeen: remember(stdin, p, now) };
 
     // fable.js (child_process, crypto) only runs in the background refresher; here its saved reading is enough.
-    const fetched = readFetched(p, settings.fable, platform, now);
+    // On Antigravity, the Claude-only Fable slot is hidden and never fetches from Anthropic.
+    const fetched = isAgy ? { reading: null, due: false } : readFetched(p, settings.fable, platform, now);
     if (fetched.reading) extras.fetched = fetched.reading;
 
     // A badge that fails to load costs the badges, never the line.
@@ -41,19 +49,19 @@ export async function runStatusLine({ stdinText, env, now, platform, spawnDetach
     } catch { key = badges = null; }
     if (badges) extras.badges = badges.texts;
 
-    const data = normalize(stdin, extras, now);
-    const terminal = detectTerminal({ env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings) });
-    // Only the real line moves, and only with motion on: each climb needs a refresh every second.
-    const { text } = render(data, settings, { ...terminal, animate: settings.motion === 'on' });
+    const data = normalize(stdin, { ...extras, host: p.host }, now);
+    const terminal = detectTerminal({ env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: stdin?.terminal_width });
+    // Only the real line moves, and only with motion on: each climb needs a refresh every second (Antigravity has no 1s timer).
+    const { text } = render(data, settings, { ...terminal, animate: !isAgy && settings.motion === 'on' });
 
     // Only subscribers have these limits, so nobody else's login is sent to Anthropic for nothing.
-    if (data.account === 'subscriber' && fetched.due && takeLock(p, FABLE_REFRESH.lock, now, FABLE_REFRESH.holdMs)) {
+    if (!isAgy && data.account === 'subscriber' && fetched.due && takeLock(p, FABLE_REFRESH.lock, now, FABLE_REFRESH.holdMs)) {
       quiet(() => spawnDetached([FABLE_REFRESH.command]));
     }
     if (badges?.stale && takeLock(p, bd.BADGE_REFRESH.lock(key), now, bd.BADGE_REFRESH.holdMs)) {
       quiet(() => {
         writeAtomic(bd.BADGE_REFRESH.stash(p, key), stdinText, HOT_WRITE); // raw text: the refresher pipes it to each command
-        spawnDetached([bd.BADGE_REFRESH.command, key]);
+        spawnDetached(isAgy ? ['--host', 'antigravity', bd.BADGE_REFRESH.command, key] : [bd.BADGE_REFRESH.command, key]);
       });
     }
     // Keeps the launcher setup wrote up to date with the juice now running. Once per update, the refresh time
@@ -72,14 +80,14 @@ export async function runStatusLine({ stdinText, env, now, platform, spawnDetach
     // (they hold the person's name), so the doctor's report can be pasted into a bug report.
     if (p) quiet(() => writeJsonAtomic(p.lastErrorFile, {
       at: Date.now(),
-      message: hideHome(String(e?.message ?? e), env, platform).replace(/(?:file:\/*)?(?:[A-Za-z]:|~)?[\\/](?:[^\\/'"`]+[\\/])+/g, '').slice(0, 300),
+      message: redactPaths(hideHome(String(e?.message ?? e), env, platform)).slice(0, 300),
       where: /([\w.-]+\.js):(\d+)/.exec(String(e?.stack).split('\n').slice(1).join('\n'))?.slice(1).join(':') ?? null,
     }, HOT_WRITE));
     // A bare model name looks like "no data yet", so say where to look; the next run that works drops it.
-    // Plain under NO_COLOR (no-color.org: any non-empty value), as terminal.js reads it.
+    // Plain under NO_COLOR (no-color.org: any non-empty value) or TERM=dumb, as terminal.js reads it.
     // One row inside the window, like the real line: the hint is what matters, so a long name gives way to it.
-    const hint = env?.NO_COLOR ? 'juice: /juice doctor' : dim('juice: /juice doctor');
-    const cols = columnsOf(env), room = cols - vis(hint) - 1;
+    const hint = env?.NO_COLOR || env?.TERM === 'dumb' ? 'juice: /juice doctor' : dim('juice: /juice doctor');
+    const cols = columnsOf(env, stdin?.terminal_width), room = cols - vis(hint) - 1;
     const name = typeof stdin?.model?.display_name === 'string' ? strip(stdin.model.display_name).replace(/\s+/g, ' ').trim() : '';
     if (name && room > 0) return `${strip(cut(name, room))} ${hint}`;
     return vis(hint) > cols ? strip(cut(hint, cols)) : hint;

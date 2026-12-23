@@ -33,6 +33,7 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 // Full colour whatever terminal runs the bench (Terminal.app, ssh and CI announce none), so each run is the one it names.
 const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, COLORTERM: 'truecolor' };
 delete env.NO_COLOR;
+delete env.TERM;
 const p = paths(env);
 install(p, { pluginRoot: plugin });
 

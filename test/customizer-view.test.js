@@ -126,7 +126,7 @@ test('the menu marks one tab, and More only when it is open', () => {
 });
 
 // ---- What to show and Colours (step 6) ----
-import { showSection, colourSection, styleSection, layoutSection, moreSection, NOT_ON, DETAILS } from '../web/view.js';
+import { showSection, colourSection, ownSwatch, styleSection, layoutSection, moreSection, NOT_ON, DETAILS } from '../web/view.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { STYLE_LAYOUTS, FORM_IDS } from '../plugin/src/schema.js';
 import { choose } from '../web/state.js';
@@ -161,6 +161,18 @@ test('the colour grid has the 14 sets and Make your own, with the chosen one pre
   assert.match(own, /data-preset="custom" aria-pressed="true"/);
   assert.equal((own.match(/data-custom="\d"/g) || []).length, 4);
   assert.equal((own.match(/data-ratio="\d"/g) || []).length, 4);
+});
+
+test('ownSwatch and colourSection escape unsafe characters in custom colour values', () => {
+  const payload = '#111111"><script>alert(1)</script>';
+  const custom = choosePreset(start, 'custom');
+  const tainted = { ...custom, customs: { ...custom.customs, dark: [payload, ...custom.customs.dark.slice(1)] } };
+  const sw = ownSwatch(tainted, 'dark');
+  assert.equal(sw.includes('<script>'), false);
+  assert.ok(sw.includes('style="background:#111111&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
+  const html = colourSection(A({ st: tainted }));
+  assert.equal(html.includes('<script>'), false);
+  assert.ok(html.includes('value="#111111&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
 });
 
 // ---- Battery style, Layout and More settings (step 7) ----
@@ -207,6 +219,22 @@ test('More settings has one row per detail with its hint, then the Preview group
   assert.ok(pg > html.lastIndexOf('id="hint-terminal"'));
   for (const label of ['Numbers', 'Plan', 'Window width']) assert.ok(html.indexOf(`aria-label="${label}"`) > pg, label);
   assert.ok(html.indexOf('id="pmodel"') > pg);
+  assert.ok(html.includes('<option>Gemini 4 Neon</option>'));
   assert.match(html, /Show all the settings/);
   assert.ok(html.includes('&quot;badges&quot;: []'), 'no badges ride along');
+});
+
+test('spoken strips ASCII-art battery shapes (tiers, forecast, redline) from screen-reader output', () => {
+  for (const shape of ['tiers', 'forecast', 'redline']) {
+    const words = spoken({ ...reset().s, battery: shape }, view);
+    assert.match(words, /Session 47% resets in 2h 10m/, `${shape}: ${words}`);
+    assert.doesNotMatch(words, /[+=#]{2,}|-{3,}|\[.*\]/, `${shape}: ${words}`);
+  }
+});
+
+test('colourSection links each custom picker with explicit for/id and includes an inline hex input', () => {
+  const html = colourSection(A({ st: choosePreset(start, 'custom') }));
+  assert.equal((html.match(/<input type="color" id="custom-\d" data-custom="\d"/g) || []).length, 4);
+  assert.equal((html.match(/<label for="custom-\d">/g) || []).length, 4);
+  assert.equal((html.match(/data-hex="\d"/g) || []).length, 4);
 });
