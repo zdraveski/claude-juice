@@ -1053,3 +1053,29 @@ test('three Copy clicks in a row never change the button width', async () => {
     }
   }
 });
+
+test('inline hex inputs sync live with custom colour pickers, flag invalid input, and revert on blur', async () => {
+  const { page, errors } = await open();
+  await page.click('[data-preset=custom]');
+  await page.fill('[data-hex="3"]', '#9070db');
+  assert.equal(await page.inputValue('[data-custom="3"]'), '#9070db');
+  assert.match(await cmd(page), /#9070db/);
+  await page.fill('[data-hex="3"]', '#zzzzzz');
+  assert.equal(await page.getAttribute('[data-hex="3"]', 'aria-invalid'), 'true');
+  await page.dispatchEvent('[data-hex="3"]', 'change');
+  assert.equal(await page.inputValue('[data-hex="3"]'), '#9070db');
+  assert.equal(await page.getAttribute('[data-hex="3"]', 'aria-invalid'), null);
+  assert.deepEqual(errors, []);
+});
+
+test('terminal theme lock explains why the opposite top Preview toggle stays locked, and Gemini 4 Neon previews cleanly', async () => {
+  const { page, errors } = await open();
+  await openMore(page);
+  await page.click('[data-k=terminal][data-v=light]');
+  await page.click('[data-term=dark]');
+  assert.match(await page.textContent('#fitnote'), /Preview stays light because Your terminal's theme is set to light/);
+  await page.selectOption('#pmodel', 'Gemini 4 Neon');
+  assert.match(await page.textContent('#hterm'), /Gemini 4 Neon/);
+  assert.equal(await page.getAttribute('#install', 'closedby'), 'any');
+  assert.deepEqual(errors, []);
+});

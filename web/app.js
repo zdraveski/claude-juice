@@ -1,9 +1,8 @@
 // The customizer page: the shell, the Install dialog, the hero, the look list, Fine-tune and the phone sheet. All drawing of the status line is
 // done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
-import { RESERVE } from '../plugin/src/render/fit.js';
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
 import { arrive, tabRecord, reset, previewOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom } from './state.js';
-import { spoken, lineHtml, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
+import { spokenText, htmlOf, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,7 +19,7 @@ const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: '
 
 // Under reduced motion the Orbits stand still (the CSS stops the stars and the nebula).
 const reduce = matchMedia('(prefers-reduced-motion:reduce)');
-const still = () => { const o = document.querySelector('.orbits'); if (reduce.matches) o.pauseAnimations(); else o.unpauseAnimations(); };
+const still = () => { const o = document.querySelector('.orbits'); if (!o) return; if (reduce.matches) o.pauseAnimations?.(); else o.unpauseAnimations?.(); };
 still();
 reduce.addEventListener('change', still);
 
@@ -50,19 +49,25 @@ addEventListener('pagehide', flush);
 
 const a = () => ({ st, start, mine, base, yours, filter, view });
 
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
 function draw() {
   const s = st.s;
-  const { dropped, columns, term: shown, blank } = previewOf(s, view);
-  $('hterm').innerHTML = lineHtml(s, view, columns - RESERVE);
-  $('hterm').setAttribute('aria-label', spoken(s, view));
-  $('sterm').innerHTML = lineHtml(s, view, columns - RESERVE);
+  const { text, dropped, term: shown, blank } = previewOf(s, view);
+  const html = htmlOf(text, shown);
+  $('hterm').innerHTML = html;
+  $('hterm').setAttribute('aria-label', spokenText(text, view.model));
+  $('sterm').innerHTML = html;
   $('sterm').classList.toggle('light', shown === 'light');
   $('hero').classList.toggle('light', shown === 'light');
   $('hname').textContent = nameOf(base);
   $('hchg').textContent = changedOf(a()) ? 'changed' : '';
   $('cmd').textContent = toCommand(s, st);
-  $('fitnote').innerHTML = (blank ? 'Nothing is switched on, so the status line would be <b>empty</b>. ' : '')
-    + (dropped.length ? `Too narrow for everything, so it drops or shrinks <b>${dropped.join(', ')}</b>.` : view.width === 'wide' ? '' : 'Everything fits at this width.');
+  const locked = s.terminal !== 'auto' && s.terminal !== view.term
+    ? `Preview stays <b>${shown}</b> because Your terminal's theme is set to ${shown} in More settings. ` : '';
+  $('fitnote').innerHTML = locked
+    + (blank ? 'Nothing is switched on, so the status line would be <b>empty</b>. ' : '')
+    + (dropped.length ? `Too narrow for everything, so it drops or shrinks <b>${esc(dropped.join(', '))}</b>.` : view.width === 'wide' ? '' : 'Everything fits at this width.');
 }
 
 // A Copy button says Copied for a moment, where the eye already is, and keeps its width so a second tap lands on it again.
@@ -116,7 +121,15 @@ async function copyFoot(b) {
 const dialog = $('install');
 $('inst').addEventListener('click', () => { clearTimeout(noteTimer); $('dnote').textContent = ''; dialog.showModal(); });
 $('install-close').addEventListener('click', () => dialog.close());
-dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // the backdrop
+// Fallback light-dismiss for browsers without declarative <dialog closedby="any"> (Safari).
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  dialog.addEventListener('click', (e) => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right) return;
+    dialog.close();
+  });
+}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-copy]');
   if (!b) return;
@@ -128,7 +141,7 @@ document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefa
 // ---------- focus, kept ----------
 // A redraw replaces the buttons, so the control you used is found again by its data key and gets focus back. If it is
 // gone (Back to X disappears once clicked), focus goes to Copy, the next thing to do, never to the page.
-const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'pstate', 'pplan', 'pwidth', 'pmodel'];
+const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'pstate', 'pplan', 'pwidth', 'pmodel'];
 const PAIR = { k: 'v', move: 'dir' }; // the second attribute that tells two controls with the same first one apart
 function focusKey() {
   const el = document.activeElement, k = el?.dataset && KEYS.find((x) => x in el.dataset);
@@ -248,6 +261,18 @@ function viewChanged() {
 tune.addEventListener('change', (e) => {
   if (e.target.dataset.pmodel !== undefined) { view.model = e.target.value; viewChanged(); }
   else if (e.target.dataset.custom !== undefined) keeping(drawTune); // the picker closed: draw everything again
+  else if (e.target.dataset.hex !== undefined) {
+    const idx = Number(e.target.dataset.hex), t = termOf(st.s, view);
+    const raw = e.target.value.trim(), norm = raw.startsWith('#') ? raw : `#${raw}`;
+    if (/^#[0-9a-f]{6}$/i.test(norm)) {
+      e.target.removeAttribute('aria-invalid');
+      st = setCustom(st, t, idx, norm.toLowerCase());
+      keeping(drawTune);
+    } else {
+      e.target.value = st.customs[t][idx];
+      e.target.removeAttribute('aria-invalid');
+    }
+  }
 });
 
 // ---------- the controls of What to show and Colours ----------
@@ -277,15 +302,33 @@ rowsBox.addEventListener('drop', (e) => {
 });
 rowsBox.addEventListener('dragend', () => { dragged = null; rowsBox.querySelectorAll('.dragging,.over').forEach((x) => x.classList.remove('dragging', 'over', 'below')); });
 
-// A colour picker sends dozens of changes a second: only the rows, the hero, the marks and the swatches follow (never the picker itself).
-document.addEventListener('input', (e) => {
-  const i = e.target.dataset?.custom;
-  if (i === undefined) return;
-  st = setCustom(st, termOf(st.s, view), Number(i), e.target.value);
-  const t = termOf(st.s, view);
+// A colour picker or hex input sends rapid changes: only the rows, hero, marks, swatches and JSON follow (never replace the active input).
+function syncCustomLive(t, idx, hex, fromHex) {
+  st = setCustom(st, t, idx, hex);
+  const peer = document.querySelector(fromHex ? `[data-custom="${idx}"]` : `[data-hex="${idx}"]`);
+  if (peer) { peer.value = st.customs[t][idx]; peer.removeAttribute('aria-invalid'); }
   document.querySelectorAll('[data-ratio]').forEach((el) => { const m = ratioMark(st.customs[t][el.dataset.ratio], t); el.className = `ratio${m.cls}`; el.textContent = m.text; });
-  document.querySelector('[data-ownsw]').innerHTML = ownSwatch(st, t);
+  const sw = document.querySelector('[data-ownsw]');
+  if (sw) sw.innerHTML = ownSwatch(st, t);
+  const j = $('json');
+  if (j) j.textContent = JSON.stringify(st.s, null, 2);
   changed([base], false);
+}
+document.addEventListener('input', (e) => {
+  const ds = e.target.dataset;
+  if (ds?.custom !== undefined) {
+    syncCustomLive(termOf(st.s, view), Number(ds.custom), e.target.value, false);
+    return;
+  }
+  if (ds?.hex !== undefined) {
+    const raw = e.target.value.trim(), norm = raw.startsWith('#') ? raw : `#${raw}`;
+    if (/^#[0-9a-f]{6}$/i.test(norm)) {
+      e.target.removeAttribute('aria-invalid');
+      syncCustomLive(termOf(st.s, view), Number(ds.hex), norm.toLowerCase(), true);
+    } else {
+      e.target.setAttribute('aria-invalid', 'true');
+    }
+  }
 });
 
 // ---------- the phone sheet ----------

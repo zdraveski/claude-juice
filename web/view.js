@@ -8,26 +8,30 @@ import { LOOKS, STYLE_LAYOUTS, FORM_IDS, NAMES, CHOICES, DEFAULTS, hidesStyle, r
 import { previewOf, termOf, terminalOf, sampleOf, rowOf, differs, offered, CHIPS } from './state.js';
 
 // The status line as a screen reader should hear it.
-// The glyph bars read as noise, so only the words stay. The warning marks are drawn with signs the last step would
-// strip: each is said as the ! or !! it stands for, and a fine one says nothing. The model's own diamond goes first,
-// so it is not read as an amber battery's.
-export function spoken(s, view) {
-  const { text } = previewOf(s, view);
+// The glyph bars (and ASCII-art battery shapes like tiers/forecast/redline) read as noise, so only the words stay.
+// The warning marks are drawn with signs the last step would strip: each is said as the ! or !! it stands for, and
+// a fine one says nothing. The model's own diamond goes first, so it is not read as an amber battery's.
+export function spokenText(text, model) {
   return text
     .replace(/\x1b\[[0-9;]*m/g, '')
-    .replace(`◆ ${view.model}`, view.model)
+    .replace(`◆ ${model}`, model)
     .replace(/\(-_-;\)|◆/g, '!')
     .replace(/\(@_@\)|▲/g, '!!')
     .replace(/\(\^_\^\)|[○▊▎]/g, '')
+    .replace(/\[[-=#v]{4,}\]/g, ' ')
+    .replace(/(^|\s)(?=[+#!·]*[+#·])[+#!·]{5,}(?=\s|$)/g, '$1')
+    .replace(/(^|\s)(?=[=x-]*[=-])[=x-]{6,}(?=\s|$)/g, '$1')
     .replace(/\s+│\s+/g, ', ')
     .replace(/[^\p{L}\p{N}%!:.,$\-+\/~ \n]/gu, ' ')
     .split('\n')
     .map((l) => l.replace(/\s+/g, ' ').replace(/ ,/g, ',').trim())
     .join('. ');
 }
+export const spoken = (s, view) => spokenText(previewOf(s, view).text, view.model);
 
 // The line drawn in HTML, at cols columns, in the terminal colours the settings and the view choose.
-export const lineHtml = (s, view, cols) => ansiToHtml(render(sampleOf(view), s, terminalOf(s, view, cols)).text, NEUTRAL[termOf(s, view)].fg);
+export const htmlOf = (text, term) => ansiToHtml(text, NEUTRAL[term].fg);
+export const lineHtml = (s, view, cols) => htmlOf(render(sampleOf(view), s, terminalOf(s, view, cols)).text, termOf(s, view));
 
 // ---------- the look list ----------
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -134,7 +138,7 @@ export function colourSection({ st, view }) {
   const mine = `<button class="own" type="button" data-preset="custom" aria-pressed="${own}"><span class="wheel" aria-hidden="true"></span><span class="ot"><b>Make your own colours</b><small>Pick each of the four colours yourself</small></span><span class="sw big" data-ownsw>${ownSwatch(st, t)}</span></button>`;
   const pickers = own ? `<div class="custom"><p class="note" id="customfor">Your own colours for the ${t} terminal</p>${COLOR_NAMES.map((name, i) => {
     const hex = st.customs[t][i], m = ratioMark(hex, t);
-    return `<label class="cp"><input type="color" data-custom="${i}" value="${esc(hex)}"><span class="cl">${name}<span class="ratio${m.cls}" data-ratio="${i}">${m.text}</span></span></label>`;
+    return `<div class="cp"><input type="color" id="custom-${i}" data-custom="${i}" value="${esc(hex)}" aria-label="${name} colour"><span class="cl"><label for="custom-${i}">${name}</label><input type="text" class="hex" data-hex="${i}" value="${esc(hex)}" aria-label="${name} hex" maxlength="7" spellcheck="false" autocomplete="off"><span class="ratio${m.cls}" data-ratio="${i}">${m.text}</span></span></div>`;
   }).join('')}</div>` : '';
   return `<div class="cols" role="group" aria-labelledby="h-colours">${sets}</div>${mine}${pickers}`;
 }
@@ -184,7 +188,7 @@ export function layoutSection({ st, view }) {
 }
 
 const pseg = (attr, label, items, on) => `<div class="seg" role="group" aria-label="${label}">${items.map(([v, t]) => `<button type="button" data-${attr}="${v}" aria-pressed="${on === v}">${t}</button>`).join('')}</div>`;
-const MODELS = ['Opus 5.5', 'Sonnet 5.5', 'Fable 5.1', 'Haiku 5.5'];
+const MODELS = ['Opus 5.5', 'Sonnet 5.5', 'Fable 5.1', 'Haiku 5.5', 'Gemini 4 Neon'];
 // More settings: one row per detail with its hint, then the Preview group (it changes what the page shows, never the command).
 export function moreSection({ st, view, allOpen = false }) {
   const s = st.s;
