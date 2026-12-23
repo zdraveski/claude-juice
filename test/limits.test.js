@@ -115,3 +115,21 @@ test('assess and memLevel guard non-finite used, Invalid Date resetsAt, and bad 
   assert.equal(badWin.elapsed, undefined);
   assert.equal(badWin.outAt, undefined);
 });
+
+test('pace-driven crit aligns with the 60s outAt buffer, ignores <60s clock-skew noise, and keeps 99.6% at 99%', () => {
+  // 10s ahead of even pace at 60% in a 5h window would run out <20s before reset: stay amber, no flicker to red without outAt.
+  const barely = A(60, 7200 + 10, H5);
+  assert.equal(barely.level, 'warn');
+  assert.equal(barely.outAt, undefined);
+  // Same in 7d window (10s ahead of even pace at 50%): stays amber instead of flipping crit with no run-out time.
+  const barelyWeek = A(50, D7 / 2 + 10, D7);
+  assert.equal(barelyWeek.level, 'warn');
+  assert.equal(barelyWeek.outAt, undefined);
+  // Under 60s elapsed (reset-time rounding noise) does not extrapolate an instant burn rate, while >=90% still stays crit.
+  assert.equal(A(55, H5 - 10, H5).level, 'ok');
+  assert.equal(A(55, H5 - 10, H5).outAt, undefined);
+  assert.equal(A(92, H5 - 10, H5).level, 'crit');
+  // 99.6% rounds to 99, never 100 (matching data.js).
+  assert.equal(A(99.6, 3600, H5).used, 99);
+  assert.equal(A(100, 3600, H5).used, 100);
+});

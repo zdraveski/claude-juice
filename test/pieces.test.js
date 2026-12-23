@@ -431,3 +431,18 @@ test('batteryPct does not throw RangeError when width is narrower than the perce
   assert.doesNotThrow(() => batteryPct(ctx, 1000, 'ok', 4, 0.5));
   assert.equal(vis(batteryPct(ctx, 100, 'ok', 3, 0.5)), 4); // 3 body cells + nub
 });
+
+test('visual fidelity: 1% never looks empty and 90-99% never looks 100% full', () => {
+  const ctx = mk(), mono = makeCtx(SAMPLES.busy, { ...DEFAULTS, battery: 'classic' }, { theme: 'dark', ends: 'plain', colorDepth: 'none' });
+  for (const w of [5, 6, 7, 8, 12]) {
+    assert.notEqual(strip(battery(ctx, 1, 'ok', w)), strip(battery(ctx, 0, 'ok', w)), `battery 1% w=${w}`);
+    assert.ok(strip(battery(ctx, 1, 'ok', w)).startsWith('▏'), `battery 1% w=${w} draws 1/8 sliver`);
+  }
+  assert.equal(strip(batterySeg(mono, 90, 'crit', 5)).replace(/[ ■]/g, ''), '▊▊▊▊░');
+  assert.equal(strip(batterySeg(mono, 99, 'crit', 5)).replace(/[ ■]/g, ''), '▊▊▊▊░');
+  assert.equal(strip(batterySeg(mono, 100, 'crit', 5)).replace(/[ ■]/g, ''), '▊▊▊▊▊');
+  assert.equal(strip(batterySeg(mono, 84, 'warn', 3)).replace(/[ ■]/g, ''), '▊▊░');
+  assert.notEqual(strip(batteryLow(mono, 1, 'ok', 14)), strip(batteryLow(mono, 0, 'ok', 14)));
+  assert.notEqual(strip(batteryLow(mono, 97, 'crit', 14)), strip(batteryLow(mono, 100, 'crit', 14)));
+  assert.notEqual(strip(batteryLow(mono, 94, 'crit', 8)), strip(batteryLow(mono, 100, 'crit', 8)));
+});

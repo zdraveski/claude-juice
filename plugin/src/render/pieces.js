@@ -57,7 +57,9 @@ function skin(ctx, c, level, cells, w, elapsed) {
     : style === 'liquid' && i === last ? edge(c, dark)
     : i < soft ? mix(c, casing, 0.55) : c);
   const cell = (i) => {
-    const f = Math.max(0, Math.min(1, cells - i)), col = color(i), glyph = f >= 1 ? '█' : EIGHTH[Math.floor(f * 8)];
+    const f = Math.max(0, Math.min(1, cells - i)), col = color(i);
+    // Any non-zero usage shows at least a 1/8 sliver on the first cell so 1% never looks empty beside a coloured cap.
+    const glyph = f >= 1 ? '█' : i === 0 && cells > 0 && f < 1 / 8 ? EIGHTH[1] : EIGHTH[Math.floor(f * 8)];
     if (outline) return glyph === ' ' ? fg(P.groove, '·') : fg(col, glyph);
     if (glossy && f >= 1) return bg(col, fg(mix(col, '#ffffff', 0.38), '▀'));
     if (glossy && glyph === ' ') return bg(casing, fg(mix(casing, '#ffffff', dark ? 0.07 : 0.45), '▀'));
@@ -117,7 +119,7 @@ export function batteryPct(ctx, pct, level, w = 7, elapsed) {
 
 export function batterySeg(ctx, pct, level, n = 5) {
   pct = climb(ctx, pct, level);
-  const lit = pct > 0 ? Math.max(1, Math.round(pct / (100 / n))) : 0;
+  const lit = pct >= 100 ? n : pct > 0 ? Math.min(n - 1, Math.max(1, Math.round(pct / (100 / n)))) : 0;
   let s = '';
   for (let i = 0; i < n; i++) s += bg(ctx.P.casing, i < lit ? fg(tone(ctx, level), '▊') : fg(ctx.P.segOff, ctx.mono || ctx.settings.colors === 'terminal' ? OFF : '▊')); // the terminal's 16 colours put segOff and casing in one slot (mute too), so the shape tells
   return (ctx.round ? fg(ctx.P.casing, CAP_L) : '') + bg(ctx.P.casing, ' ') + s + (ctx.round ? fg(ctx.P.casing, CAP_R) : '') + fg(ctx.P.nub, '■');
@@ -126,7 +128,7 @@ export function batterySeg(ctx, pct, level, n = 5) {
 export function batteryLow(ctx, pct, level, w = 14, elapsed) {
   pct = climb(ctx, pct, level);
   elapsed = paced(ctx, level, elapsed);
-  const lit = Math.round((pct / 100) * w), t = tickAt(elapsed, w);
+  const lit = pct >= 100 ? w : pct > 0 ? Math.min(w - 1, Math.max(1, Math.round((pct / 100) * w))) : 0, t = tickAt(elapsed, w);
   let s = '';
   for (let i = 0; i < w; i++) s += i === t ? fg(ctx.P.text, '│') : i < lit ? fg(tone(ctx, level), '▆') : fg(ctx.P.casing, ctx.mono ? OFF : '▆');
   return s + fg(ctx.P.nub, '■');

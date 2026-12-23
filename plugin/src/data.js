@@ -31,7 +31,8 @@ function agyBucket(raw, now) {
   if (b.disabled === true) return null;
   const rem = num(b.remaining_fraction);
   if (rem === null) return null;
-  const used = (1 - Math.max(0, Math.min(1, rem))) * 100;
+  // Round to 4 decimal places so IEEE-754 drift (e.g. (1 - 0.9) * 100 = 9.999999999999998) never leaks into lastseen.
+  const used = Math.round((1 - Math.max(0, Math.min(1, rem))) * 1e6) / 1e4;
   let resetsAt = null;
   if (typeof b.reset_time === 'string' && b.reset_time.trim()) {
     const parsed = Date.parse(b.reset_time);
@@ -125,7 +126,7 @@ export function normalize(stdin, extras, now) {
   const u = obj(cw.current_usage), size = num(cw.context_window_size);
   if (memoryUsed === null && size > 0) {
     const parts = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].map(num);
-    if (parts.every((p) => p !== null)) memoryUsed = pct((parts[0] + parts[1] + parts[2]) / size * 100);
+    if (parts.some((p) => p !== null)) memoryUsed = pct(((parts[0] ?? 0) + (parts[1] ?? 0) + (parts[2] ?? 0)) / size * 100);
   }
 
   const rawEffort = obj(input.effort).level ?? (typeof m.effort === 'string' ? m.effort.toLowerCase() : null);

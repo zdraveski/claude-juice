@@ -436,3 +436,11 @@ test('extreme or non-finite cost, memoryUsed, and limit values never produce NaN
     }
   }
 });
+
+test('tank only shows a full gauge at 0% used (100% left), and 99.6% memory stays 99%', () => {
+  const s12 = { ...SAMPLES.busy, limits: { session: { ...SAMPLES.busy.limits.session, used: 12 } } };
+  assert.match(text(s12, { layout: 'tank', show: ['session'] }), /Session ▰▰▰▱ 88% left/);
+  const s0 = { ...SAMPLES.busy, limits: { session: { ...SAMPLES.busy.limits.session, used: 0 } } };
+  assert.match(text(s0, { layout: 'tank', show: ['session'] }), /Session ▰▰▰▰ 100% left/);
+  assert.match(text({ ...SAMPLES.busy, memoryUsed: 99.6 }, { layout: 'bar', show: ['memory'] }), /99%/);
+});

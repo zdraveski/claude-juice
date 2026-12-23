@@ -52,7 +52,7 @@ function items(data, ctx) {
   const make = {
     memory: () => {
       if (!Number.isFinite(data.memoryUsed)) return null;
-      const used = Math.min(100, Math.max(0, Math.round(data.memoryUsed)));
+      const used = data.memoryUsed >= 100 ? 100 : Math.min(99, Math.round(Math.max(0, data.memoryUsed)));
       const level = memLevel(used), text = memoryNote(level, squeezed);
       return { id: 'memory', short: LABELS.memory[0], long: LABELS.memory[1], used, level, note: text ? { text, tone: level === 'crit' ? 'bad' : 'watch' } : null, hot: false };
     },
@@ -189,7 +189,7 @@ export const LAYOUTS = {
     return join([badges(data, ctx), head(data, ctx),
       ...it.map((i) => {
         const w = ctx.fit.small ? 3 : 4, left = Math.min(100, Math.max(0, 100 - i.used)), shown = climb(ctx, left, i.level);
-        const n = shown > 0 ? Math.min(w, Math.max(1, Math.round((shown / 100) * w))) : 0;
+        const n = shown >= 100 ? w : shown > 0 ? Math.min(w - 1, Math.max(1, Math.round((shown / 100) * w))) : 0;
         const gauge = ctx.fit.bare ? '' : fg(tone(ctx, paint(i)), '▰'.repeat(n)) + fg(ctx.P.segOff, '▱'.repeat(w - n)) + ' ';
         return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + gauge + num(ctx, `${left}% left`, i.level) + tail + (!ctx.fit.shortWords || i === told ? withSay(ctx, i, ' ') : ''));
       }),

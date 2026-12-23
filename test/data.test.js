@@ -369,3 +369,17 @@ test('L12: future subscriberSeenAt (clock ahead) does not grant subscriber statu
   assert.equal(normalize(newChat(), { lastSeen: futureSeen }, NOW).account, 'payg');
   assert.equal(normalize({ product: 'antigravity', plan_tier: 'Pro' }, { lastSeen: futureSeen }, NOW).account, 'payg');
 });
+
+test('memoryUsed fallback handles partial current_usage and agyBucket avoids IEEE-754 float drift', () => {
+  const s1 = { context_window: { context_window_size: 200000, current_usage: { input_tokens: 80000 } } };
+  assert.equal(normalize(s1, {}, NOW).memoryUsed, 40);
+  const s2 = { context_window: { context_window_size: 200000, current_usage: { input_tokens: 50000, cache_read_input_tokens: 30000 } } };
+  assert.equal(normalize(s2, {}, NOW).memoryUsed, 40);
+  const s3 = { context_window: { context_window_size: 200000, current_usage: {} } };
+  assert.equal(normalize(s3, {}, NOW).memoryUsed, null);
+
+  for (const [rem, exact] of [[0.34, 66], [0.41, 59], [0.55, 45], [0.9, 10]]) {
+    const d = normalize({ product: 'antigravity', quota: { 'gemini-5h': { remaining_fraction: rem, reset_in_seconds: 3600 } } }, {}, NOW);
+    assert.equal(d.limits.session.used, exact);
+  }
+});
