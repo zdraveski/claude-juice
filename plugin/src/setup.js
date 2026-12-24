@@ -37,8 +37,21 @@ const SHELL_UNSAFE = /[$`%"!\r\n\0]/;
 // above it, and disableAllHooks, which turns status lines off too. juice can't change those, but it can say so
 // instead of claiming success.
 export function overrides(p, settings, cwd, platform) {
-  if (p?.host === 'antigravity') return [];
   const out = [];
+  if (p?.host === 'antigravity') {
+    const own = [resolve(p.config), resolve(p.globalConfig ?? p.config), resolve(homedir(), '.gemini')];
+    for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+      const project = join(dir, '.gemini');
+      if (!own.some((o) => samePath(project, o, platform))) {
+        const s = readJson(join(project, 'settings.json'));
+        if (s?.statusLine && !isJuice(s.statusLine)) {
+          const where = fwd(relative(resolve(cwd), join(project, 'settings.json')));
+          out.push(`${where} sets its own status line, so juice won't show in that project.`);
+        }
+      }
+      if (dirname(dir) === dir) return out;
+    }
+  }
   if (settings.disableAllHooks === true) out.push("Your Claude Code settings turn hooks off (disableAllHooks), which hides status lines too, so juice won't show until that is turned back on.");
   // The person's own settings folders are not a project's: the config folder, and the home folder's .claude.
   const own = [resolve(p.config), resolve(homedir(), '.claude')];

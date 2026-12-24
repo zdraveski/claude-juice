@@ -1,8 +1,9 @@
 {
   "name": "juice",
   "private": true,
-  "version": "1.9.0",
+  "version": "2.0.0",
   "type": "module",
+  "bin": { "juice": "./bin/juice.js" },
   "engines": { "node": ">=24" },
   "scripts": { "test": "node --test" }
 }

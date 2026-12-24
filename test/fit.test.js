@@ -70,10 +70,12 @@ test('once a fine battery is hidden, the room it frees goes back to the batterie
 
 // The sweep the audits ran, kept as a test: every look, every width, both themes.
 test('sweep: never too wide, and nothing less important shows while a battery that is fine is hidden', () => {
-  const lesser = ['◆', '▂', 'spent', 'value'];
   for (const look of LOOKS) for (const [n, d] of Object.entries(SAMPLES)) for (let w = 20; w <= 250; w += 3) for (const theme of ['dark', 'light']) {
-    const r = render(d, applySet(DEFAULTS, [`look=${look.id}`]).settings, term(w, { theme })), t = strip(r.text), at = `${look.id}/${n}/${w}/${theme}`;
+    const s = applySet(DEFAULTS, [`look=${look.id}`]).settings;
+    const r = render(d, s, term(w, { theme })), t = strip(r.text), at = `${look.id}/${n}/${w}/${theme}`;
     assert.ok(widest(r.text) <= w, `${at} is ${widest(r.text)} wide`);
+    // spark/vu forms draw block height glyphs (including ▂), so check effort bar glyph only on non-spark/vu looks.
+    const lesser = ['◆', 'spent', 'value', ...(s.battery === 'spark' || s.battery === 'vu' ? [] : ['▂'])];
     if (r.dropped.includes('batteries that are fine')) for (const x of lesser) assert.ok(!t.includes(x), `${at} shows "${x}" while hiding a battery: ${t}`);
   }
 });
@@ -148,8 +150,8 @@ test('steps run in order and are all tried before a cut', () => {
   assert.ok(cuts > 0, 'no case exercised the cut');
 });
 
-test('FIT_STEPS has the fifteen steps in the agreed order', () => {
-  assert.deepEqual(FIT_STEPS.map((s) => s[0]), ['badges', 'noRefills', 'noEffortWord', 'noCost', 'noEffort', 'noModel', 'tight', 'small', 'noAmberOut', 'outOnly', 'shortWords', 'bare', 'onlyTrouble', 'onlyRed', 'noNotes']);
+test('FIT_STEPS has the nineteen steps in the agreed order', () => {
+  assert.deepEqual(FIT_STEPS.map((s) => s[0]), ['badges', 'noDuration', 'noFolder', 'noTokens', 'noBranch', 'noRefills', 'noEffortWord', 'noCost', 'noEffort', 'noModel', 'tight', 'small', 'noAmberOut', 'outOnly', 'shortWords', 'bare', 'onlyTrouble', 'onlyRed', 'noNotes']);
 });
 
 test('a missing columns count means 120', () => {

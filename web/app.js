@@ -1,7 +1,7 @@
-// The customizer page: the shell, the Install dialog, the hero, the look list, Fine-tune and the phone sheet. All drawing of the status line is
-// done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
+// The customizer page: the shell, the Install dialog, the Workbench hero, the look list, Fine-tune and the phone sheet.
+// All drawing of the status line is done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
-import { arrive, tabRecord, reset, previewOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom } from './state.js';
+import { arrive, tabRecord, reset, baseFor, previewOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, importCommand, FONTS } from './state.js';
 import { spokenText, htmlOf, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,62 +12,132 @@ const SAVED = 'juice-settings', TAB = 'juice-tab';
 const read = (store, key) => { try { return window[store].getItem(key); } catch { return null; } };
 const put = (store, key, text) => { try { window[store].setItem(key, text); } catch { /* blocked: the page works without it */ } };
 const here = () => arrive({ hash: location.hash, savedText: read('localStorage', SAVED), tabText: read('sessionStorage', TAB) });
+const urlHost = () => (new URLSearchParams(location.search).get('host') === 'antigravity' ? 'antigravity' : 'claude');
 
 let { st, start, mine, base, yours, damaged } = here(); // mine: what came in, kept for the Yours row even after Reset
+let undoSnap = null;
 let filter = 'all';
-const view = { state: 'busy', term: 'dark', width: 'wide', plan: 'max', model: 'Opus 5.5' };
+const initHost = urlHost();
+const view = {
+  host: initHost,
+  state: 'busy',
+  term: 'dark',
+  width: 'wide',
+  cols: null,
+  plan: 'max',
+  model: initHost === 'antigravity' ? 'Gemini 4 Neon' : 'Opus 5.5',
+  badge: false,
+  font: 'jetbrains',
+  copyMode: 'skill',
+};
 
-// Under reduced motion the Orbits stand still (the CSS stops the stars and the nebula).
+// Under reduced motion the Orbits and live motion preview stand still (the CSS stops the stars and the nebula).
 const reduce = matchMedia('(prefers-reduced-motion:reduce)');
 const still = () => { const o = document.querySelector('.orbits'); if (!o) return; if (reduce.matches) o.pauseAnimations?.(); else o.unpauseAnimations?.(); };
 still();
-reduce.addEventListener('change', still);
+reduce.addEventListener('change', () => { still(); syncMotionTimer(); });
 
 let sayTimer;
-const say = (t) => { $('live').textContent = ''; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $('live').textContent = t; }, 60); }; // cleared first so a repeat is read again
+const say = (t) => { $('live').textContent = ''; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $('live').textContent = t; }, 60); };
 
 const showNote = () => { $('linknote').textContent = damaged ? 'This settings link is damaged, so the page opened with your last settings instead.' : ''; $('linknote').hidden = !damaged; };
 showNote();
+
+// Apply selected self-hosted monospace preview font to --mono CSS custom property.
+function applyFont() {
+  const f = FONTS[view.font] ?? FONTS.jetbrains;
+  document.documentElement.style.setProperty('--mono', f.stack);
+}
+applyFont();
 
 // The address, the saved settings and the tab record follow the settings at most 5 times a second: a colour picker sends
 // dozens of changes a second, and Safari throws after 100 address changes in 10 seconds.
 let lastWrote = '', saved = 0, pending = 0;
 function write() {
   pending = 0; saved = performance.now();
-  try { history.replaceState(null, '', `#c=${encodeLink(st.s)}`); } catch { /* the address stays as it was */ }
+  const q = view.host === 'antigravity' ? '?host=antigravity' : '';
+  try { history.replaceState(null, '', `${q}#c=${encodeLink(st.s)}`); } catch { /* the address stays as it was */ }
   lastWrote = location.hash;
   put('localStorage', SAVED, JSON.stringify(st.s));
   put('sessionStorage', TAB, tabRecord({ prev: read('sessionStorage', TAB), wrote: location.hash, start, mine, st, yours, base }));
 }
 function save() {
-  if (pending) return; // the write already waiting takes the newest settings
+  if (pending) return;
   const wait = saved + 200 - performance.now();
   if (wait <= 0) write(); else pending = setTimeout(write, wait);
 }
 const flush = () => { if (pending) { clearTimeout(pending); write(); } };
 addEventListener('pagehide', flush);
 
-const a = () => ({ st, start, mine, base, yours, filter, view });
-
+const a = () => ({ st, start, mine, base, yours, filter, view, undoReset: !!undoSnap });
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hostLabel = () => (view.host === 'antigravity' ? 'Antigravity CLI' : 'Claude Code');
 
-function draw() {
+// Live animated climb preview when motion=on (pauses under prefers-reduced-motion, Antigravity, or background tabs).
+let animTimer = 0, animTick = 0;
+function syncMotionTimer() {
+  const want = st.s.motion === 'on' && view.host !== 'antigravity' && !reduce.matches && !document.hidden;
+  if (want && !animTimer) {
+    animTimer = setInterval(() => { animTick += 2000; drawHeroOnly(); }, 1000);
+  } else if (!want && animTimer) {
+    clearInterval(animTimer); animTimer = 0; animTick = 0;
+  }
+}
+document.addEventListener('visibilitychange', syncMotionTimer);
+
+function syncSlider() {
+  const sl = $('wscrub');
+  if (!sl) return;
+  const val = view.cols ?? (view.width === 'small' ? 80 : view.width === 'medium' ? 120 : 180);
+  sl.value = String(Math.min(180, Math.max(50, val)));
+  sl.style.setProperty('--attr-min', sl.min);
+  sl.style.setProperty('--attr-max', sl.max);
+  sl.style.setProperty('--control-value', sl.value);
+  sl.setAttribute('aria-valuetext', view.cols ? `${view.cols} columns` : view.width === 'wide' ? 'Full width' : `${val} columns`);
+  $('wval').textContent = view.cols ? `${view.cols} cols` : view.width === 'wide' ? 'Full' : `${val} cols`;
+  document.querySelectorAll('[data-pwidth]').forEach((b) => b.setAttribute('aria-pressed', String(!view.cols && b.dataset.pwidth === view.width)));
+}
+
+function drawHeroOnly() {
   const s = st.s;
-  const { text, dropped, term: shown, blank } = previewOf(s, view);
+  const animate = s.motion === 'on' && view.host !== 'antigravity' && !reduce.matches;
+  const now = animate ? new Date(Date.UTC(2026, 9, 28, 14, 20, 0) + animTick) : undefined;
+  const { text, dropped, term: shown, blank } = previewOf(s, view, { animate, now });
   const html = htmlOf(text, shown);
-  $('hterm').innerHTML = html;
+  $('hterm').innerHTML = `<div aria-hidden="true">${html}</div>`;
   $('hterm').setAttribute('aria-label', spokenText(text, view.model));
   $('sterm').innerHTML = html;
   $('sterm').classList.toggle('light', shown === 'light');
   $('hero').classList.toggle('light', shown === 'light');
+  return { dropped, shown, blank };
+}
+
+function syncHostUi() {
+  const isAgy = view.host === 'antigravity';
+  document.querySelectorAll('[data-host]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.host === view.host)));
+  $('hhint').textContent = `What ${hostLabel()} will show`;
+  $('inst-claude').hidden = isAgy;
+  $('inst-agy').hidden = !isAgy;
+  document.querySelectorAll('[data-cmode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cmode === view.copyMode)));
+}
+
+function draw() {
+  const s = st.s;
+  const { dropped, shown, blank } = drawHeroOnly();
   $('hname').textContent = nameOf(base);
   $('hchg').textContent = changedOf(a()) ? 'changed' : '';
-  $('cmd').textContent = toCommand(s, st);
+  $('cmd').textContent = toCommand(s, { ...st, cli: view.copyMode === 'cli' });
+  syncSlider();
+  syncHostUi();
+  syncMotionTimer();
   const locked = s.terminal !== 'auto' && s.terminal !== view.term
     ? `Preview stays <b>${shown}</b> because Your terminal's theme is set to ${shown} in More settings. ` : '';
-  $('fitnote').innerHTML = locked
+  const agyMotion = view.host === 'antigravity' && s.motion === 'on'
+    ? 'Antigravity does not refresh every second, so climb animation stays off there. ' : '';
+  const widthLabel = view.cols ? `${view.cols} columns` : view.width === 'wide' ? '' : `${view.width} width`;
+  $('fitnote').innerHTML = locked + agyMotion
     + (blank ? 'Nothing is switched on, so the status line would be <b>empty</b>. ' : '')
-    + (dropped.length ? `Too narrow for everything, so it drops or shrinks <b>${esc(dropped.join(', '))}</b>.` : view.width === 'wide' ? '' : 'Everything fits at this width.');
+    + (dropped.length ? `Too narrow for everything, so it drops or shrinks <b>${esc(dropped.join(', '))}</b>.` : !widthLabel ? '' : `Everything fits at ${widthLabel}.`);
 }
 
 // A Copy button says Copied for a moment, where the eye already is, and keeps its width so a second tap lands on it again.
@@ -76,52 +146,52 @@ const done = (b) => {
   b.dataset.label ??= b.textContent; b.textContent = 'Copied';
   clearTimeout(b.timer); b.timer = setTimeout(() => { b.textContent = b.dataset.label; b.style.minWidth = ''; }, 1600);
 };
-// The page's live region is inert behind the modal, so the dialog has its own. Cleared first so a repeat is read again.
 let noteTimer;
 const note = (t) => { $('dnote').textContent = ''; clearTimeout(noteTimer); noteTimer = setTimeout(() => { $('dnote').textContent = t; }, 60); };
 
-// Puts text on the clipboard: the modern way, then the old execCommand, else false. Never says yes when nothing was copied.
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* blocked: try the old way */ }
   const from = document.activeElement, ta = document.createElement('textarea');
   ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
-  (document.querySelector('dialog[open]') || document.body).append(ta); // inside an open dialog, or the page behind it is inert
+  (document.querySelector('dialog[open]') || document.body).append(ta);
   ta.select();
   let ok = false; try { ok = document.execCommand('copy'); } catch { /* no */ }
   ta.remove(); from?.focus?.({ preventScroll: true });
   return ok;
 }
 const copy = (text, b) => copyText(text).then((ok) => {
-  if (ok) { note('Copied. Paste it into Claude Code and press Enter.'); say('Copied'); done(b); }
+  if (ok) { note(`Copied. Paste it into ${hostLabel()} and press Enter.`); say('Copied'); done(b); }
   else { note('Could not copy. Select the command and copy it by hand.'); say('Could not copy'); }
 });
 
-// The foot's Copy command and Copy link. Copy turns green and keeps its width; on failure the command is shown and selected.
-const IDLE = 'Then paste it into Claude Code and press Enter';
+const idleCopyNote = () => (view.copyMode === 'cli'
+  ? 'Then run it in your terminal (zero LLM tokens)'
+  : `Then paste it into ${hostLabel()} and press Enter`);
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 let cnoteTimer;
-const cnote = (t) => { $('cnote').textContent = t; clearTimeout(cnoteTimer); cnoteTimer = setTimeout(() => { $('cnote').textContent = IDLE; }, 2200); };
+const cnote = (t) => { $('cnote').textContent = t; clearTimeout(cnoteTimer); cnoteTimer = setTimeout(() => { $('cnote').textContent = idleCopyNote(); }, 2200); };
 async function copyFoot(b) {
-  flush(); // the address must hold the newest settings before it is copied
+  flush();
   const isCmd = b.dataset.copy === 'cmd', label = b.querySelector('span') || b;
   const ok = await copyText(isCmd ? $('cmd').textContent : location.href);
   clearTimeout(b.timer);
   if (!ok) {
-    if (phone.matches && !isOpen()) sheet(true); // the note and the command are in the sheet
+    if (phone.matches && !isOpen()) sheet(true);
     if (isCmd) { document.querySelector('.showcmd').open = true; getSelection().selectAllChildren($('cmd')); }
-    cnote(isCmd ? `Copy was blocked. The command is selected. Press ${mac ? '⌘C' : 'Ctrl+C'} to copy it.` : 'Copy was blocked. Copy the link from the address bar.');
+    const msg = isCmd ? `Copy was blocked. The command is selected. Press ${mac ? '⌘C' : 'Ctrl+C'} to copy it.` : 'Copy was blocked. Copy the link from the address bar.';
+    cnote(msg); say(msg);
     return;
   }
-  cnote(isCmd ? 'Copied. Paste it into Claude Code and press Enter' : 'Link copied');
-  b.style.minWidth ||= `${b.offsetWidth}px`; // a second tap lands on the same button, not on its neighbour
+  const msg = isCmd ? (view.copyMode === 'cli' ? 'Copied. Run it in your terminal' : `Copied. Paste it into ${hostLabel()} and press Enter`) : 'Link copied';
+  cnote(msg); say(isCmd ? 'Command copied' : 'Link copied');
+  b.style.minWidth ||= `${b.offsetWidth}px`;
   b.dataset.label ??= label.textContent; label.textContent = '✓ Copied'; b.classList.add('done');
   b.timer = setTimeout(() => { label.textContent = b.dataset.label; b.classList.remove('done'); b.style.minWidth = ''; }, 2200);
 }
 
 const dialog = $('install');
-$('inst').addEventListener('click', () => { clearTimeout(noteTimer); $('dnote').textContent = ''; dialog.showModal(); });
+$('inst').addEventListener('click', () => { clearTimeout(noteTimer); $('dnote').textContent = ''; syncHostUi(); dialog.showModal(); });
 $('install-close').addEventListener('click', () => dialog.close());
-// Fallback light-dismiss for browsers without declarative <dialog closedby="any"> (Safari).
 if (!('closedBy' in HTMLDialogElement.prototype)) {
   dialog.addEventListener('click', (e) => {
     if (e.target !== dialog) return;
@@ -135,19 +205,17 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.copy === 'cmd' || b.dataset.copy === 'link') copyFoot(b); else copy($(b.dataset.copy).textContent, b);
 });
-// The skip link must not change the address (that would be read as a new link): it only moves focus.
 document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); $('side').focus(); });
 
 // ---------- focus, kept ----------
-// A redraw replaces the buttons, so the control you used is found again by its data key and gets focus back. If it is
-// gone (Back to X disappears once clicked), focus goes to Copy, the next thing to do, never to the page.
-const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'pstate', 'pplan', 'pwidth', 'pmodel'];
-const PAIR = { k: 'v', move: 'dir' }; // the second attribute that tells two controls with the same first one apart
+const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'undo', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'phost', 'pstate', 'pplan', 'pwidth', 'pmodel', 'pfont', 'pbadge', 'host', 'cmode'];
+const PAIR = { k: 'v', move: 'dir' };
 function focusKey() {
   const el = document.activeElement, k = el?.dataset && KEYS.find((x) => x in el.dataset);
   if (!k) return null;
   const at = (n) => `[data-${n}="${CSS.escape(el.dataset[n])}"]`;
-  return at(k) + (PAIR[k] ? at(PAIR[k]) : '');
+  const scope = el.closest('dialog[open]') ? '#install ' : el.closest('#pv') ? '#pv ' : el.closest('.custom') ? '.custom ' : '';
+  return scope + at(k) + (PAIR[k] ? at(PAIR[k]) : '');
 }
 function restoreFocus(key) { if (key) (document.querySelector(key) || $('copy')).focus({ preventScroll: true }); }
 const keeping = (fn) => { const k = focusKey(); fn(); restoreFocus(k); };
@@ -157,14 +225,12 @@ let curSec = 'show', jumping = 0;
 const more = document.querySelector('.more'), tune = $('tune');
 const drawHead = () => { $('from').innerHTML = tuneHead(a()); };
 const drawMenu = () => keeping(() => { $('tnav').innerHTML = tuneMenu(curSec, more.open); });
-// The five sections' controls. Only what is inside them is replaced, so More stays open and the panel keeps its scroll.
 function drawTune() {
   const keep = tune.scrollTop, A = { ...a(), allOpen: !!document.querySelector('.all')?.open };
   $('b-show').innerHTML = showSection(A); $('b-colours').innerHTML = colourSection(A); $('b-shape').innerHTML = styleSection(A);
   $('b-layout').innerHTML = layoutSection(A); $('b-more').innerHTML = moreSection(A);
   tune.scrollTop = keep;
 }
-// The section in view lights up while the panel scrolls (not while a jump is still moving it).
 function spy() {
   if (Date.now() < jumping || tune.scrollHeight <= tune.clientHeight) return;
   const top = tune.getBoundingClientRect().top + 8;
@@ -183,17 +249,14 @@ function jump(id) {
   tune.scrollTo({ top: tune.scrollTop + el.getBoundingClientRect().top - tune.getBoundingClientRect().top - 4, behavior: reduce.matches ? 'auto' : 'smooth' });
 }
 
-// The live region says the look, and "changed" once it differs; only when that text changes.
 let said = '';
 const sayLook = (quiet) => { const t = nameOf(base) + (changedOf(a()) ? ', changed' : ''); if (t !== said) { said = t; if (!quiet) say(t); } };
 
 // ---------- the look list ----------
-
 const drawBar = () => { $('chips').innerHTML = chipBar(filter); $('pv').innerHTML = previewToggles(view); };
 const drawRows = () => { $('looks').innerHTML = lookRows(a()); };
 const drawStrip = () => { $('chosen').innerHTML = pickStrip(a()); $('chosen').classList.toggle('light', termOf(st.s, view) === 'light'); };
 
-// The pick strip shows only while both the hero and the chosen row are out of view (the top 200px is the pinned bar).
 const seen = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.bottom > 200 && r.top < innerHeight; };
 const watch = () => { $('chosen').hidden = seen($('hero')) || seen(document.querySelector('.look[aria-checked=true]')); };
 let queued = false;
@@ -201,8 +264,6 @@ const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => 
 addEventListener('scroll', later, { passive: true });
 addEventListener('resize', later);
 
-// A change of the settings redraws the given rows, the Fine-tune header and controls, the hero and the strip; focus stays where it was.
-// controls: false while a colour picker is open, which must not be replaced under the finger.
 function changed(rows, controls = true) {
   keeping(() => {
     if (controls) drawTune();
@@ -212,55 +273,109 @@ function changed(rows, controls = true) {
   draw(); drawStrip(); watch(); sayLook(); save();
 }
 
-// Choosing the row that is already chosen changes nothing (Home on the first row must not wipe Fine-tune changes).
-// Every row is drawn again, so the one Tab stop follows the choice even while a filter hides the old row.
 function pick(id, { focus = false } = {}) {
   const row = () => document.querySelector(`.look[data-look="${id}"]`);
   if (id === base) { if (focus) row()?.focus(); return; }
-  if (id === 'yours' && mine && start !== mine) start = mine; // the Yours row works from what came in
+  undoSnap = null;
+  if (damaged) { damaged = false; showNote(); }
+  if (id === 'yours' && mine && start !== mine) start = mine;
   st = pickRow(st, start, id); base = id;
   keeping(drawRows);
   changed([]);
   if (focus) row()?.focus();
 }
 
-// Reset: the defaults, Juice, not changed. The Yours row stays, still holding what came in.
 function resetAll() {
+  undoSnap = { st, start, base };
+  if (damaged) { damaged = false; showNote(); }
   st = reset(); start = st; base = 'juice';
   keeping(drawRows);
   changed([]);
+  say('Settings reset');
 }
 
-// Back to X: the chosen look's own settings again.
+function undoReset() {
+  if (!undoSnap) return;
+  ({ st, start, base } = undoSnap);
+  undoSnap = null;
+  keeping(drawRows);
+  changed([]);
+  say('Reset undone');
+}
+
+function runImport() {
+  const res = importCommand(st, $('imp-in').value);
+  if (!res.ok) { $('imp-msg').textContent = res.error; $('imp-msg').className = 'impmsg bad'; return; }
+  undoSnap = null;
+  st = res.st;
+  base = baseFor(st);
+  $('imp-msg').textContent = res.warnings.length ? `Loaded with note: ${res.warnings[0]}` : 'Loaded settings from command.';
+  $('imp-msg').className = 'impmsg';
+  $('imp-in').value = '';
+  keeping(drawRows);
+  changed([]);
+  say('Settings imported');
+}
+$('imp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runImport(); } });
+
 function backToStart() { st = pickRow(st, start, base); changed([base]); }
+
+function setHost(nextHost) {
+  if (nextHost === view.host) return;
+  view.host = nextHost;
+  view.model = nextHost === 'antigravity' ? 'Gemini 4 Neon' : 'Opus 5.5';
+  if (nextHost === 'antigravity' && view.plan === 'gateway') view.plan = 'max';
+  $('cnote').textContent = idleCopyNote();
+  viewChanged();
+  save();
+}
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (b.id === 'tunebtn') { sheet(!isOpen()); return; }
   if (b.id === 'sheet-close') { sheet(false); return; }
+  if (b.id === 'imp-go') { runImport(); return; }
+  if ('undo' in d) { undoReset(); return; }
   if ('reset' in d) { resetAll(); return; }
-  if ('back' in d) { backToStart(); return; }
+  if ('back' in d) { undoSnap = null; backToStart(); return; }
   if (d.sec) { jump(d.sec); return; }
   if ('jump' in d) { document.querySelector('.look[aria-checked=true]')?.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
-  if (d.look) { if (d.look !== base) pick(d.look); if (phone.matches) sheet(true); return; } // a tap or click opens the sheet; the arrow keys (below) do not
-  if (d.show) { if (!b.disabled) { st = toggleBattery(st, d.show); changed([base]); } return; }
-  if (d.move) { move(d.move, Number(d.dir)); return; }
-  if (d.preset) { st = choosePreset(st, d.preset); changed([base]); return; }
-  if (d.k) { st = choose(st, d.k, d.v); changed([base]); return; }
+  if (d.look) { if (d.look !== base) pick(d.look); if (phone.matches) sheet(true); return; }
+  if (d.show) { if (!b.disabled) { undoSnap = null; st = toggleBattery(st, d.show); changed([base]); } return; }
+  if (d.move) { undoSnap = null; move(d.move, Number(d.dir)); return; }
+  if (d.preset) { undoSnap = null; st = choosePreset(st, d.preset); changed([base]); return; }
+  if (d.k) { undoSnap = null; st = choose(st, d.k, d.v); changed([base]); return; }
+  if (d.host || d.phost) { setHost(d.host || d.phost); return; }
+  if (d.cmode) { view.copyMode = d.cmode; $('cnote').textContent = idleCopyNote(); draw(); return; }
+  if (d.pbadge) { view.badge = d.pbadge === 'on'; viewChanged(); return; }
   if (!(d.chip || d.term || d.state || d.pstate || d.pplan || d.pwidth)) return;
-  if (d.chip) filter = d.chip; else if (d.term) view.term = d.term; else if (d.state) view.state = d.state;
-  else if (d.pstate) view.state = d.pstate; else if (d.pplan) view.plan = d.pplan; else view.width = d.pwidth;
+  if (d.chip) filter = d.chip;
+  else if (d.term) view.term = d.term;
+  else if (d.state) view.state = d.state;
+  else if (d.pstate) view.state = d.pstate;
+  else if (d.pplan) view.plan = d.pplan;
+  else if (d.pwidth) { view.width = d.pwidth; view.cols = null; }
   viewChanged();
 });
-// A change of what the preview shows (not of the settings): the bar, the rows, the controls and the hero follow.
+
 function viewChanged() {
   keeping(() => { drawBar(); drawRows(); drawTune(); });
   draw(); drawStrip(); watch();
 }
+
+// Live width scrubber under the hero terminal.
+$('wscrub').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  if (v >= 180) { view.cols = null; view.width = 'wide'; }
+  else { view.cols = v; view.width = v <= 90 ? 'small' : 'medium'; }
+  draw();
+});
+
 tune.addEventListener('change', (e) => {
   if (e.target.dataset.pmodel !== undefined) { view.model = e.target.value; viewChanged(); }
-  else if (e.target.dataset.custom !== undefined) keeping(drawTune); // the picker closed: draw everything again
+  else if (e.target.dataset.pfont !== undefined) { view.font = e.target.value; applyFont(); viewChanged(); }
+  else if (e.target.dataset.custom !== undefined) keeping(drawTune);
   else if (e.target.dataset.hex !== undefined) {
     const idx = Number(e.target.dataset.hex), t = termOf(st.s, view);
     const raw = e.target.value.trim(), norm = raw.startsWith('#') ? raw : `#${raw}`;
@@ -284,25 +399,23 @@ function move(k, dir) {
   const btn = document.querySelector(`[data-move="${k}"][data-dir="${dir}"]`);
   (btn && !btn.disabled ? btn : document.querySelector(`[data-move="${k}"]:not([disabled])`))?.focus();
 }
-// Drag the battery rows to reorder them (the ▲▼ buttons do the same from the keyboard).
 let dragged = null;
 const rowsBox = $('b-show');
 rowsBox.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-bat]'); if (!r) return; dragged = r.dataset.bat; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
 rowsBox.addEventListener('dragover', (e) => {
   const r = e.target.closest('[data-bat]'); if (!r || !dragged) return; e.preventDefault();
   rowsBox.querySelectorAll('.over').forEach((x) => x.classList.remove('over', 'below'));
-  r.classList.add('over'); r.classList.toggle('below', st.order.indexOf(r.dataset.bat) > st.order.indexOf(dragged)); // the line shows where it will land
+  r.classList.add('over'); r.classList.toggle('below', st.order.indexOf(r.dataset.bat) > st.order.indexOf(dragged));
 });
 rowsBox.addEventListener('drop', (e) => {
   const r = e.target.closest('[data-bat]'); if (!r || !dragged) return; e.preventDefault();
   const from = dragged; dragged = null;
-  if (r.dataset.bat === from) return; // dropped where it was: nothing moves
+  if (r.dataset.bat === from) return;
   st = dropBattery(st, from, r.dataset.bat); changed([base]);
   say(`${showName(from)} moved`); said = '';
 });
 rowsBox.addEventListener('dragend', () => { dragged = null; rowsBox.querySelectorAll('.dragging,.over').forEach((x) => x.classList.remove('dragging', 'over', 'below')); });
 
-// A colour picker or hex input sends rapid changes: only the rows, hero, marks, swatches and JSON follow (never replace the active input).
 function syncCustomLive(t, idx, hex, fromHex) {
   st = setCustom(st, t, idx, hex);
   const peer = document.querySelector(fromHex ? `[data-custom="${idx}"]` : `[data-hex="${idx}"]`);
@@ -332,8 +445,6 @@ document.addEventListener('input', (e) => {
 });
 
 // ---------- the phone sheet ----------
-// Fine-tune opens as a bottom sheet that is a real dialog: the page behind is inert, focus goes to the close button and
-// comes back to the Fine-tune button. A tap on a look opens it too; the arrow keys, which choose, do not.
 const phone = matchMedia('(max-width:900px)');
 const side = $('side'), tunebtn = $('tunebtn');
 const isOpen = () => side.classList.contains('open');
@@ -343,7 +454,7 @@ function sheet(open) {
   document.body.classList.toggle('sheet', modal);
   tunebtn.setAttribute('aria-expanded', modal);
   tunebtn.textContent = modal ? 'Close' : 'Fine-tune';
-  const home = modal ? tune : document.querySelector('.foot'); // the note, Show command, Copy link and Reset end the scroll area while the sheet is open
+  const home = modal ? tune : document.querySelector('.foot');
   if ($('tail').parentNode !== home) home.append($('tail'));
   if (modal) { side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true'); side.setAttribute('aria-labelledby', 'tune-title'); side.removeAttribute('aria-label'); }
   else { side.removeAttribute('role'); side.removeAttribute('aria-modal'); side.removeAttribute('aria-labelledby'); side.setAttribute('aria-label', 'Fine-tune'); }
@@ -351,7 +462,7 @@ function sheet(open) {
   if (modal) { $('sheet-close').focus(); requestAnimationFrame(spy); }
   else if (was && phone.matches) tunebtn.focus();
 }
-phone.addEventListener('change', () => sheet(false)); // across 900 px the sheet closes, so nothing stays inert
+phone.addEventListener('change', () => sheet(false));
 $('scrim').addEventListener('click', () => sheet(false));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !document.querySelector('dialog[open]')) sheet(false); });
 
@@ -365,10 +476,9 @@ $('looks').addEventListener('keydown', (e) => {
 });
 
 function drawAll() { drawBar(); drawRows(); drawTune(); draw(); drawStrip(); drawHead(); drawMenu(); watch(); sayLook(true); }
-$('cnote').textContent = IDLE;
+$('cnote').textContent = idleCopyNote();
 drawAll(); write();
 
-// A new address the page did not write (a link pasted in, or Back to an older one) is read again from the top.
 addEventListener('hashchange', () => {
   if (location.hash === lastWrote) return;
   clearTimeout(pending); pending = 0;

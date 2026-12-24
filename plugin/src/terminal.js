@@ -25,17 +25,21 @@ export const columnsOf = (env, width) => {
   return Math.max(1, (Number.isInteger(cols) && cols > 0 ? cols : 120) - RESERVE);
 };
 
+// Terminals whose built-in renderer draws Powerline rounded caps (\ue0b4 / \ue0b6) without needing a Nerd Font.
+const HAS_ROUND_GLYPHS = (env) => env.TERM_PROGRAM === 'vscode' || env.TERM_PROGRAM === 'ghostty' || Boolean(env.KITTY_WINDOW_ID) || Boolean(env.WEZTERM_EXECUTABLE);
+
 export function detectTerminal({ env, settings, claudeTheme, width }) {
   const noColor = Boolean(env.NO_COLOR) || env.TERM === 'dumb';
   return {
     columns: columnsOf(env, width),
     theme: theme(settings.terminal, claudeTheme, env),
-    ends: noColor ? 'plain' : ['round', 'plain'].includes(settings.ends) ? settings.ends : env.TERM_PROGRAM === 'vscode' ? 'round' : 'plain',
+    ends: noColor ? 'plain' : ['round', 'plain'].includes(settings.ends) ? settings.ends : HAS_ROUND_GLYPHS(env) ? 'round' : 'plain',
+    inTmux: Boolean(env.TMUX),
     // NO_COLOR (no-color.org): any non-empty value means no colour codes at all. TERM=dumb has no colour either.
     // Windows Terminal draws full colour but doesn't announce it in COLORTERM. COLORTERM is lost over ssh and sudo,
     // so the person can say what their terminal draws.
     colorDepth: noColor ? 'none'
       : settings.truecolor === 'on' ? 'truecolor' : settings.truecolor === 'off' ? '256'
-      : env.COLORTERM === 'truecolor' || env.COLORTERM === '24bit' || !!env.WT_SESSION ? 'truecolor' : '256',
+      : env.COLORTERM === 'truecolor' || env.COLORTERM === '24bit' || !!env.WT_SESSION || Boolean(env.KITTY_WINDOW_ID) || env.TERM_PROGRAM === 'ghostty' || Boolean(env.WEZTERM_EXECUTABLE) ? 'truecolor' : '256',
   };
 }

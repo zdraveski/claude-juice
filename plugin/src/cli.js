@@ -2,18 +2,19 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths, hideHome, hostInfo } from './paths.js';
-import { loadSettings, setSettings } from './settings.js';
-import { applySet, encodeLink, CUSTOMIZER_URL, LOOKS, NOTHING_SHOWN } from './schema.js';
+import { loadSettings, setSettings, updateSettings } from './settings.js';
+import { applySet, encodeLink, parseLink, sanitize, DEFAULTS, CUSTOMIZER_URL, LOOKS, NOTHING_SHOWN } from './schema.js';
 import { render } from './render/index.js';
 import { strip } from './render/ansi.js';
-import { SAMPLES } from './samples.js';
+import { SAMPLES, withAccount, withHost } from './samples.js';
 import { refreshFable } from './fable.js';
 import { readFetched, FABLE_REFRESH } from './fetched.js';
-import { refreshBadges, addBadge, checkEnv, badgeList, removeBadge, isBadgeKey, showCommand, BADGE_REFRESH } from './badges.js';
+import { refreshBadges, addBadge, checkEnv, checkBadgeOpts, badgeList, removeBadge, isBadgeKey, showCommand, BADGE_REFRESH } from './badges.js';
 export { showCommand };
 import { install, restore, matchRefresh, refreshWords, NeedsConfirm } from './setup.js';
 import { Unreadable } from './install.js';
 import { fwd } from './launcher-file.js';
+import { detectTerminal, readClaudeTheme } from './terminal.js';
 
 const ROOT = new URL('..', import.meta.url);
 // The /juice skill runs badges list without asking, and a command can hold a key: shown is only its first word,
@@ -30,12 +31,12 @@ function hidden(c) {
   const escaped = showCommand(c);
   return escaped.length > 40 ? `${escaped.slice(0, 40)}...` : escaped;
 }
-const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks | setup | restore | customize | doctor | badges add|list|remove | refresh-fable | refresh-badges <key>';
+const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] | status [--oneline|--tmux|--json] | reset | export | import <link|json> | setup | restore | customize | doctor [--json] | badges add|list|remove | refresh-fable | refresh-badges <key>';
 const version = () => JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')).version;
 // Claude Code shows command output as plain text, so the previews drop colour and the rounded-end glyphs.
 const PREVIEW = { columns: 160, theme: 'dark', ends: 'plain', colorDepth: 'none' };
 
-const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'customize', 'set', 'refresh-fable', 'refresh-badges', 'help', '--help', '-h']);
+const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'preview', 'status', 'reset', 'export', 'import', 'customize', 'set', 'refresh-fable', 'refresh-badges', 'help', '--help', '-h']);
 function parseHostArgv(argv) {
   let host;
   const isHostVal = (v) => v === 'claude' || v === 'antigravity';
@@ -79,6 +80,14 @@ function parseHostArgv(argv) {
   }
   return { host, restArgv: tail };
 }
+
+const flagVal = (args, name) => {
+  const eq = args.find((a) => a.startsWith(`${name}=`));
+  if (eq) return { present: true, value: eq.slice(name.length + 1) };
+  const i = args.indexOf(name);
+  if (i >= 0) return { present: true, value: args[i + 1] };
+  return { present: false, value: undefined };
+};
 
 export async function main(argv, io) {
   let p;
@@ -126,10 +135,122 @@ export async function main(argv, io) {
       }
       case 'looks': {
         const { settings } = loadSettings(p);
+        const useColor = args.includes('--color') && !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
+        const term = useColor ? { ...detectTerminal({ env: io.env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings) }), columns: 160 } : PREVIEW;
+        const sample = withHost(SAMPLES.busy, p.host);
         LOOKS.forEach((l, n) => {
-          const preview = strip(render(SAMPLES.busy, applySet(settings, [`look=${l.id}`], { hostName: h.name }).settings, PREVIEW).text);
+          const rendered = render(sample, applySet(settings, [`look=${l.id}`], { hostName: h.name }).settings, term).text;
+          const preview = useColor ? rendered : strip(rendered);
           io.out(`${n + 1}. ${l.name} (${l.id}): ${l.note}\n${preview.split('\n').map((ln) => `   ${ln}`).join('\n')}`);
         });
+        return 0;
+      }
+      case 'preview': {
+        const { settings } = loadSettings(p);
+        const wFlag = flagVal(args, '--width');
+        const width = wFlag.present ? Number(wFlag.value) : null;
+        if (wFlag.present && (!wFlag.value || !Number.isInteger(width) || width < 20 || width > 400)) {
+          io.err('Give a whole number of columns from 20 to 400, for example: preview --width 80');
+          return 1;
+        }
+        const sFlag = flagVal(args, '--state');
+        const stateKey = sFlag.present ? sFlag.value : 'busy';
+        if (!Object.hasOwn(SAMPLES, stateKey)) { io.err('Use --state quiet, busy or trouble.'); return 1; }
+        const pFlag = flagVal(args, '--plan');
+        const plan = pFlag.present ? pFlag.value : 'max';
+        if (!['pro', 'max', 'payg', 'gateway'].includes(plan)) { io.err('Use --plan pro, max, payg or gateway.'); return 1; }
+        const useColor = !args.includes('--plain') && !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
+        const baseTerm = detectTerminal({ env: io.env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: width ?? undefined });
+        const term = { ...baseTerm, colorDepth: useColor ? (args.includes('--color') ? 'truecolor' : baseTerm.colorDepth) : 'none' };
+        const data = withAccount(withHost(SAMPLES[stateKey], p.host), plan);
+        const { text, dropped } = render(data, settings, term);
+        io.out(text);
+        if (args.includes('--details') && dropped.length) io.out(`Dropped at ${term.columns} cols: ${dropped.join(', ')}`);
+        return 0;
+      }
+      case 'status': {
+        const { statusReport } = await import('./status.js');
+        const wFlag = flagVal(args, '--width');
+        const width = wFlag.present ? Number(wFlag.value) : null;
+        if (wFlag.present && (!wFlag.value || !Number.isInteger(width) || width < 20 || width > 400)) {
+          io.err('Give a whole number of columns from 20 to 400, for example: status --oneline --width 60');
+          return 1;
+        }
+        const canColor = !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
+        const lines = statusReport(p, {
+          env: io.env, platform: io.platform, now: io.now,
+          oneline: args.includes('--oneline'),
+          tmux: args.includes('--tmux'),
+          json: args.includes('--json'),
+          color: canColor && (args.includes('--color') || Boolean(process.stdout?.isTTY)),
+          width,
+        });
+        lines.forEach(io.out);
+        return 0;
+      }
+      case 'reset': {
+        if (!args.includes('--yes')) {
+          io.out('This would reset your juice visual settings to defaults (keeping your Fable setting and badges).');
+          io.out('Run again with --yes to reset.');
+          return 2;
+        }
+        const { badges: _b, fable: _f, ...visualDefaults } = DEFAULTS;
+        updateSettings(p, () => {
+          const changes = Object.fromEntries(Object.entries(visualDefaults).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v]));
+          return { changes };
+        });
+        if (!h.isAgy) {
+          try { matchRefresh(p, { platform: io.platform }); } catch {}
+        }
+        io.out('Reset juice visual settings to defaults. Your Fable setting and badges were kept.');
+        return 0;
+      }
+      case 'export': {
+        const { settings } = loadSettings(p);
+        const { badges: _b, fable: _f, ...portable } = settings;
+        if (args.includes('--json')) {
+          io.out(JSON.stringify(portable, null, 2));
+        } else {
+          const query = h.isAgy ? '?host=antigravity' : '';
+          io.out(`${CUSTOMIZER_URL}${query}#c=${encodeLink(settings)}`);
+        }
+        return 0;
+      }
+      case 'import': {
+        const yes = args.includes('--yes');
+        const raw = args.filter((a) => a !== '--yes').join(' ').trim();
+        if (!raw) { io.err('Give a customizer link, #c=... code, or JSON object to import.'); return 1; }
+        let imported, importWarnings = [];
+        try {
+          if (raw.startsWith('{')) {
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+            const { fable: _f, badges: _b, ...rest } = parsed;
+            const res = sanitize(rest, { allowBadges: false });
+            imported = res.settings;
+            importWarnings = res.warnings;
+          } else {
+            const hashIdx = raw.indexOf('#');
+            const hash = hashIdx >= 0 ? raw.slice(hashIdx) : raw;
+            imported = parseLink(hash);
+          }
+        } catch {
+          io.err('That is not a valid juice customizer link or settings JSON.');
+          return 1;
+        }
+        const { badges: _b, fable: _f, ...visual } = imported;
+        if (!yes) {
+          io.out(`This would apply imported settings (${visual.layout} layout, ${typeof visual.colors === 'string' ? visual.colors : 'custom'} colours, ${visual.battery} battery). Fable and badges stay as they are.`);
+          importWarnings.forEach((w) => io.out(`Warning: ${w}`));
+          io.out('Run again with --yes to import.');
+          return 2;
+        }
+        updateSettings(p, () => ({ changes: visual }));
+        if (!h.isAgy) {
+          try { matchRefresh(p, { platform: io.platform }); } catch {}
+        }
+        io.out('Imported settings. Your Fable setting and badges were kept.');
+        importWarnings.forEach((w) => io.out(`Warning: ${w}`));
         return 0;
       }
       case 'setup': {
@@ -138,12 +259,15 @@ export async function main(argv, io) {
       }
       case 'restore': restore(p).forEach(io.out); return 0;
       case 'doctor': {
-        const { doctor } = await import('./doctor.js'); // pulls in the launcher and badges, which other commands never need
-        doctor(p, { env: io.env, platform: io.platform, now: io.now, cwd: process.cwd(), version: version() }).forEach(io.out);
+        const { doctor, doctorJson } = await import('./doctor.js'); // pulls in the launcher and badges, which other commands never need
+        const opts = { env: io.env, platform: io.platform, now: io.now, cwd: process.cwd(), version: version() };
+        if (args.includes('--json')) io.out(JSON.stringify(doctorJson(p, opts), null, 2));
+        else doctor(p, opts).forEach(io.out);
         return 0;
       }
       case 'customize': {
-        const url = `${CUSTOMIZER_URL}#c=${encodeLink(loadSettings(p).settings)}`;
+        const query = h.isAgy ? '?host=antigravity' : '';
+        const url = `${CUSTOMIZER_URL}${query}#c=${encodeLink(loadSettings(p).settings)}`;
         io.out(url);
         io.open(url);
         return 0;
@@ -153,27 +277,72 @@ export async function main(argv, io) {
         // Only a final --yes is the go-ahead; one inside the command (npx --yes ccusage) belongs to the command.
         const yes = all.at(-1) === '--yes', rest = yes ? all.slice(0, -1) : all;
         if (sub === 'add') {
-          // --env NAME,NAME just before the --yes: the extra environment variables this badge may see.
-          const at = rest.at(-2) === '--env' ? rest.length - 2 : rest.length;
-          const env = [...new Set((rest[at + 1] ?? '').split(',').map((n) => n.trim()).filter(Boolean))];
-          const command = rest.slice(0, at).join(' ');
+          // Parse trailing juice badge flags from the end (before --yes): --env, --interval, --position, --label, --shell.
+          // Scanning right-to-left keeps the last occurrence when a flag is repeated; both --flag val and --flag=val work.
+          let end = rest.length;
+          let env, interval, position, label, shell;
+          const TAIL_FLAGS = new Set(['--env', '--interval', '--position', '--label', '--shell']);
+          const takeFlag = (flag, val) => {
+            if (flag === '--env' && env === undefined) env = [...new Set(val.split(',').map((n) => n.trim()).filter(Boolean))];
+            else if (flag === '--interval' && interval === undefined) interval = Number(val);
+            else if (flag === '--position' && position === undefined) position = val.toLowerCase();
+            else if (flag === '--label' && label === undefined) label = val;
+            else if (flag === '--shell' && shell === undefined) shell = val.toLowerCase();
+          };
+          while (end >= 1) {
+            const cur = rest[end - 1];
+            const eq = cur.indexOf('=');
+            if (eq > 0 && TAIL_FLAGS.has(cur.slice(0, eq))) {
+              takeFlag(cur.slice(0, eq), cur.slice(eq + 1));
+              end -= 1;
+              continue;
+            }
+            if (end >= 2 && TAIL_FLAGS.has(rest[end - 2])) {
+              takeFlag(rest[end - 2], cur);
+              end -= 2;
+              continue;
+            }
+            break;
+          }
+          env = env ?? [];
+          const head = rest.slice(0, end);
+          const command = head.join(' ');
           if (!command) { io.err('Give the command to add, for example: badges add "git branch --show-current" --yes'); return 1; }
-          // A --env anywhere else (no names after it, or names split by a space) would end up inside the command.
-          if (rest.slice(0, at).includes('--env')) { io.err('Put the names right after --env, joined by commas with no spaces, for example: --env HTTPS_PROXY,NO_PROXY'); return 1; }
-          try { checkEnv(env); } catch (e) { io.err(e.message); return 1; }
+          // Any leftover badge flag inside the command (e.g. dangling --interval or --env with spaced names) would be absorbed.
+          if (head.includes('--env')) { io.err('Put the names right after --env, joined by commas with no spaces, for example: --env HTTPS_PROXY,NO_PROXY'); return 1; }
+          const stray = head.find((tok) => TAIL_FLAGS.has(tok) || (tok.includes('=') && TAIL_FLAGS.has(tok.slice(0, tok.indexOf('=')))));
+          if (stray) { io.err(`Put ${stray.split('=')[0]} at the end with its value, before --yes.`); return 1; }
+          const opts = { ...(interval !== undefined ? { interval } : {}), ...(position !== undefined ? { position } : {}), ...(label !== undefined ? { label } : {}), ...(shell !== undefined ? { shell } : {}) };
+          try { checkEnv(env); checkBadgeOpts(opts); } catch (e) { io.err(e.message); return 1; }
           const list = badgeList(p), mine = (list.find((b) => b.command === command)?.first ?? 0) - 1;
-          const was = list[mine]?.env ?? [];
-          if (mine >= 0 && was.join(',') === env.join(',')) { io.out(`That badge is already there, as badge ${mine + 1}.`); return 0; }
+          const prev = list[mine];
+          const sameOpts = prev
+            && (prev.env ?? []).join(',') === env.join(',')
+            && prev.interval === opts.interval
+            && (prev.position ?? 'left') === (opts.position ?? 'left')
+            && (prev.label ?? '') === (opts.label?.trim() ?? '')
+            && (prev.shell ?? 'auto') === (opts.shell ?? 'auto');
+          if (mine >= 0 && sameOpts) { io.out(`That badge is already there, as badge ${mine + 1}.`); return 0; }
           const sees = env.length ? `also see ${env.join(', ')}` : 'see only the basic environment variables';
+          const optBits = [
+            opts.interval !== undefined && `refresh every ${opts.interval}s`,
+            opts.position === 'right' && 'show on the right',
+            opts.label?.trim() && `label "${showCommand(opts.label.trim())}"`,
+            opts.shell && opts.shell !== 'auto' && `run via ${opts.shell}`,
+          ].filter(Boolean);
           if (!yes) {
             // An update says so: re-adding without --env takes a badge's variables away.
-            if (mine >= 0) { io.out(`Badge ${mine + 1} would then ${sees}.`); io.out('Run again with --yes to change it.'); return 2; }
+            if (mine >= 0) {
+              io.out(`Badge ${mine + 1} would then ${sees}${optBits.length ? ` (${optBits.join(', ')})` : ''}.`);
+              io.out('Run again with --yes to change it.'); return 2;
+            }
             io.out(`This badge would run: ${showCommand(command)}`);
             if (env.length) io.out(`It would also see these environment variables: ${env.join(', ')}`);
+            if (optBits.length) io.out(`Options: ${optBits.join(', ')}.`);
             io.out('Run again with --yes to add it.'); return 2;
           }
-          addBadge(p, command, env);
-          io.out(mine >= 0 ? `Updated badge ${mine + 1}: it will now ${sees}.`
+          addBadge(p, command, env, opts);
+          io.out(mine >= 0 ? `Updated badge ${mine + 1}: it will now ${sees}${optBits.length ? ` (${optBits.join(', ')})` : ''}.`
             : list.some((b) => b.command === command) ? `Approved badge: ${showCommand(command)}` : `Added badge: ${showCommand(command)}`);
           return 0;
         }
@@ -185,7 +354,11 @@ export async function main(argv, io) {
               : ' (not approved on this computer, so it never runs: add the same command again to approve it)');
           // Names only, never values, so this is safe in the chat.
           const env = (b) => (b.env.length ? ` (also sees ${b.env.join(', ')})` : '');
-          io.out(list.length ? list.map((b, i) => `${i + 1}. ${name(b.command)}${env(b)}${why(b, i + 1)}`).join('\n') : 'No badges.');
+          const meta = (b) => {
+            const parts = [b.interval !== undefined && `${b.interval}s`, b.position === 'right' && 'right', b.label && `label:${showCommand(b.label)}`, b.shell && b.shell !== 'auto' && `shell:${b.shell}`].filter(Boolean);
+            return parts.length ? ` [${parts.join(', ')}]` : '';
+          };
+          io.out(list.length ? list.map((b, i) => `${i + 1}. ${name(b.command)}${meta(b)}${env(b)}${why(b, i + 1)}`).join('\n') : 'No badges.');
           warnings.forEach((w) => io.out(`Warning: ${w}`));
           return 0;
         }

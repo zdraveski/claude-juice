@@ -7,7 +7,7 @@ const A = { plentyLeft: '#11AA22', goingFast: '#223344', almostEmpty: '#abcdef',
 const custom = { dark: A, light: { ...A, accent: '#ffffff' } };
 
 test('ids and url', () => {
-  assert.deepEqual(LAYOUT_IDS, ['bar', 'segments', 'focus', 'panel', 'pills', 'tank']);
+  assert.deepEqual(LAYOUT_IDS, ['bar', 'segments', 'focus', 'panel', 'pills', 'tank', 'stack']);
   assert.deepEqual(PRESET_IDS, ['claude', 'frost', 'calm', 'safe', 'bold', 'ocean', 'midnight', 'vampire', 'candy', 'forest', 'sunset', 'solar', 'rose', 'terminal']);
   assert.match(CUSTOMIZER_URL, /^https:\/\//);
 });
@@ -63,12 +63,12 @@ test('sanitize colours', () => {
 });
 
 test('sanitize other enums fall back', () => {
-  const r = sanitize({ cost: 'x', ends: 'x', terminal: 'x', refills: 'x', fable: 'x' }, { allowBadges: true });
+  const r = sanitize({ cost: 'x', ends: 'x', terminal: 'x', refills: 'x', clock: 'x', resets: 'x', alerts: 'x', fable: 'x' }, { allowBadges: true });
   assert.deepEqual(r.settings, { ...DEFAULTS, fable: 'off' }, 'a mistyped fable falls back to off, never auto');
-  assert.equal(r.warnings.length, 5);
-  const old = sanitize({ clock: '24h' }, { allowBadges: true });
-  assert.deepEqual([old.settings, old.warnings], [DEFAULTS, []], 'an old clock setting is ignored quietly');
-  assert.ok(!('clock' in DEFAULTS));
+  assert.equal(r.warnings.length, 8);
+  const old = sanitize({ futureKey: '24h' }, { allowBadges: true });
+  assert.deepEqual([old.settings, old.warnings], [DEFAULTS, []], 'an unknown key is ignored quietly');
+  assert.equal(sanitize({ clock: '24h', resets: 'countdown', alerts: 'early' }, { allowBadges: true }).settings.clock, '24h');
 });
 
 test('sanitize badges', () => {
@@ -100,11 +100,11 @@ test('Sand sets the sand battery and any other look undoes it, even by hand, but
   assert.equal(applySet({ ...DEFAULTS, battery: 'sand' }, ['look=juice']).settings.battery, DEFAULTS.battery);
 });
 
-test('looks: fifteen, each sets the seven look keys (Sand adds battery) to valid values', () => {
-  assert.deepEqual(LOOKS.map((l) => l.id), ['juice', 'basics', 'spotlight', 'everything', 'retro', 'quiet', 'nightowl', 'easy', 'colorblind', 'anywhere', 'costwatch', 'fablefirst', 'capsule', 'roadtrip', 'sand']);
+test('looks: eighteen, each sets the seven look keys (Sand and Pulse add battery) to valid values', () => {
+  assert.deepEqual(LOOKS.map((l) => l.id), ['juice', 'basics', 'spotlight', 'everything', 'retro', 'quiet', 'nightowl', 'easy', 'colorblind', 'anywhere', 'costwatch', 'fablefirst', 'capsule', 'roadtrip', 'sand', 'split', 'dev', 'pulse']);
   for (const l of LOOKS) {
     assert.ok(l.name && l.note, l.id);
-    assert.deepEqual(Object.keys(l.set).sort(), [...LOOK_KEYS, ...(l.id === 'sand' ? ['battery'] : [])].sort(), l.id);
+    assert.deepEqual(Object.keys(l.set).sort(), [...LOOK_KEYS, ...(l.id === 'sand' || l.id === 'pulse' ? ['battery'] : [])].sort(), l.id);
     const r = sanitize(l.set, { allowBadges: false });
     assert.deepEqual(r.warnings, [], l.id);
     for (const k of LOOK_KEYS) assert.deepEqual(r.settings[k], l.set[k], `${l.id}.${k}`);
@@ -289,11 +289,11 @@ test('the /juice skill lists exactly the values the code accepts for every key',
     if (key === 'show') return /from ([a-z,]+)/.exec(line)[1].split(',');
     let v = line.slice(line.indexOf(': ') + 2);
     while (/\([^()]*\)/.test(v)) v = v.replace(/\([^()]*\)/g, '');
-    return v.split('.')[0].split(',').map((x) => /[a-z]+$/.exec(x.trim())?.[0]).filter(Boolean);
+    return v.split('.')[0].split(',').map((x) => /[a-z0-9]+$/.exec(x.trim())?.[0]).filter(Boolean);
   };
   // The accepted values come from the warning a wrong one gets: it lists the table that checks them.
   const accepted = (key) => /Use one of: ([^.]+)\./.exec(applySet(DEFAULTS, [`${key}=zzz`]).warnings[0])[1].split(', ');
-  for (const key of ['layout', 'order', 'cost', 'ends', 'battery', 'terminal', 'truecolor', 'refills', 'fable', 'motion']) assert.deepEqual([...listed(key)].sort(), accepted(key).sort(), key);
+  for (const key of ['layout', 'order', 'cost', 'ends', 'battery', 'terminal', 'truecolor', 'refills', 'clock', 'resets', 'alerts', 'fable', 'motion']) assert.deepEqual([...listed(key)].sort(), accepted(key).sort(), key);
   assert.deepEqual(listed('show'), [...SHOW_IDS], 'show');
   assert.deepEqual([...listed('colors')].sort(), [...PRESET_IDS].sort(), 'colors');
 });
@@ -319,8 +319,8 @@ test('every juice command the /juice skill runs matches its allowed-tools line, 
   assert.ok(ok('Bash', 'node --version') && ok('PowerShell', 'node --version'));
 });
 
-test('battery setting: default glossy, all twenty-two ids accepted, junk falls back with a warning', () => {
-  assert.deepEqual(BATTERY_IDS, ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', 'pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire']);
+test('battery setting: default glossy, all twenty-six ids accepted, junk falls back with a warning', () => {
+  assert.deepEqual(BATTERY_IDS, ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', 'pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire', 'spark', 'vu', 'fuse', 'ascii']);
   assert.equal(sanitize({}, {}).settings.battery, 'glossy');
   for (const id of BATTERY_IDS) assert.equal(sanitize({ battery: id }, {}).settings.battery, id);
   const bad = sanitize({ battery: 'shiny' }, {});

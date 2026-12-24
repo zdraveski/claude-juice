@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { vis, cut, strip, fg } from '../plugin/src/render/ansi.js';
 
 // Every glyph juice draws, with the columns terminals give it, written by hand so a Node Unicode update can't move one.
-const ONE = '·•…─━│┣┫┿╋▀▁▂▃▄▅▆█▉▊▋▌▍▎▏░▒▓▕■▪▰▱▸▹◆○●▲◐◑◔◕▮▯♡♥✓⠂⡀⣀⣄⣤⣦⣶⣷⣿';
+const ONE = '·•…─━│┣┫┿╋▀▁▂▃▄▅▆▇█▉▊▋▌▍▎▏░▒▓▕■▪▰▱▸▹◆○●▲◐◑◔◕▮▯♡♥✓×⠂⡀⣀⣄⣤⣦⣶⣷⣿';
 const WIDE = { '日': 2, '✅': 2, '🙂': 2, '♥️': 2, '▪️': 2, '️': 0 };
 
 test('widths: every glyph juice draws has its pinned column count', () => {

@@ -243,7 +243,7 @@ const first = install('first');
     const said = lines(juiceIn(x, ['set', kv]));
     assert.equal(said[0], `Changed: ${kv.split('=')[0]}`, kv);
     // A battery style is saved under Panel, which says it keeps its own shapes.
-    assert.deepEqual(said.slice(1), kv.startsWith('battery=') ? ['Warning: battery: saved, but the Panel layout keeps its own shapes; styles show in Status bar and Tightest first (layout=bar or layout=focus)'] : [], kv);
+    assert.deepEqual(said.slice(1), kv.startsWith('battery=') ? ['Warning: battery: saved, but the Panel layout keeps its own shapes; styles show in Status bar, Tightest first and Two-row (layout=bar or layout=focus or layout=stack)'] : [], kv);
     lineOk(x, kv);
   }
   const nope = juiceIn(x, ['set', 'look=nope']).stdout;
@@ -362,4 +362,53 @@ const first = install('first');
   assert.equal(S(x).statusLine.refreshInterval, 60, 'the update left the refresh at every second');
   assert.match(juiceIn({ ...x, plugin: next }, ['doctor']).stdout, new RegExp(`^✓ The status line runs juice ${V}$`, 'm'));
   console.log('ok an update from an older juice');
+}
+
+// 2.0 standalone CLI commands (preview, status, export/import, reset, doctor --json) and Antigravity CLI dual-host E2E.
+{
+  const home2 = join(temp(), 'agy-e2e');
+  const agyConfig = join(home2, '.gemini'), agyPlugin = join(agyConfig, 'config', 'plugins', 'juice');
+  for (const f of ['bin', 'src', 'package.json', '.antigravity-plugin']) copy(join(repo, 'plugin', f), join(agyPlugin, f));
+  const agyEnv = { ...process.env, HOME: home2, USERPROFILE: home2, AGY_CONFIG_DIR: agyConfig, JUICE_HOST: 'antigravity' };
+  delete agyEnv.CLAUDE_CONFIG_DIR;
+  const runAgy = (args, code = 0) => {
+    const r = spawnSync(process.execPath, [join(agyPlugin, 'bin', 'juice.js'), ...args], { env: agyEnv, cwd: parse(home2).root, encoding: 'utf8' });
+    assert.equal(r.status, code, `agy juice ${args.join(' ')} exited ${r.status}: ${r.stdout}${r.stderr}`);
+    return r;
+  };
+  assert.match(runAgy(['setup']).stdout, /juice is now your status line/);
+  const agySettings = JSON.parse(readFileSync(join(agyConfig, 'settings.json'), 'utf8'));
+  const agyStdin = JSON.stringify({
+    product: 'antigravity',
+    conversation_id: 'e2e-conv',
+    cwd: home2,
+    terminal_width: 160,
+    model: { id: 'gemini-3.1-pro', display_name: 'Gemini 3.1 Pro (High)', effort: 'high' },
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.55, reset_in_seconds: 7200 },
+      'gemini-weekly': { remaining_fraction: 0.70, reset_in_seconds: 259200 },
+      '3p-5h': { remaining_fraction: 0.05, reset_in_seconds: 3600 },
+    },
+    context_window: { used_percentage: 42, context_window_size: 200000 },
+  });
+  const drawn = spawnSync('bash', ['-c', agySettings.statusLine.command], { env: agyEnv, input: agyStdin, encoding: 'utf8', timeout: 20000 });
+  assert.equal(drawn.status, 0, drawn.stderr);
+  const plain = drawn.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  assert.match(plain, /Gemini 3\.1 Pro/);
+  assert.match(plain, /Session .*45%/);
+  assert.match(plain, /3P Session .*95%/);
+
+  // `juice status` reads both cached pools without network calls.
+  const stJson = JSON.parse(runAgy(['status', '--json']).stdout);
+  assert.equal(stJson.host, 'antigravity');
+  assert.ok(stJson.limits.some((l) => l.pool === 'gemini') && stJson.limits.some((l) => l.pool === '3p'));
+  assert.match(runAgy(['status', '--tmux']).stdout, /#\[/);
+
+  // `export` produces ?host=antigravity, `doctor --json` reports ok, `restore` cleans up cleanly.
+  assert.match(runAgy(['export']).stdout, /\?host=antigravity#c=/);
+  const docJson = JSON.parse(runAgy(['doctor', '--json']).stdout);
+  assert.equal(docJson.host, 'antigravity');
+  assert.equal(docJson.ok, true, JSON.stringify(docJson.issues));
+  assert.match(runAgy(['restore']).stdout, /Removed juice/);
+  console.log('ok Antigravity CLI 2.0 E2E (setup, draw, dual-pool status, export, doctor --json, restore)');
 }

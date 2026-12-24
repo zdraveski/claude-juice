@@ -1,8 +1,19 @@
-// Pace rules: is a limit fine, going fast, or about to run out (spec 6.2).
+// Pace rules: is a limit fine, going fast, or about to run out (spec 6.2), with optional alert sensitivity and rolling burst detection.
 // Whole percents, with 100 reserved for genuinely used up (99.6% rounds to 99, matching data.js).
 const clampPct = (v) => (Number.isFinite(v) ? (v >= 100 ? 100 : Math.min(99, Math.round(Math.max(0, v)))) : 0);
+const TOLERANCE = 60000;
+const BURST_MIN_SPAN_MS = 10 * 60000;
+const BURST_MIN_DELTA = 5;
 
-export function assess(limit, now) {
+export const ALERT_PRESETS = Object.freeze({
+  default: Object.freeze({ memWarn: 70, memCrit: 85, warnProj: 85, critUsed: 90, critPaceFloor: 50 }),
+  early: Object.freeze({ memWarn: 55, memCrit: 75, warnProj: 75, critUsed: 80, critPaceFloor: 40 }),
+  late: Object.freeze({ memWarn: 80, memCrit: 92, warnProj: 92, critUsed: 95, critPaceFloor: 65 }),
+});
+const presetOf = (alerts) => ALERT_PRESETS[alerts] ?? ALERT_PRESETS.default;
+
+export function assess(limit, now, alerts = 'default') {
+  const th = presetOf(alerts);
   const used = clampPct(limit.used);
   const resetsMs = limit.resetsAt?.getTime?.();
   const resetsAt = Number.isFinite(resetsMs) ? limit.resetsAt : null;
@@ -17,21 +28,57 @@ export function assess(limit, now) {
   if (win && secsLeft !== null) {
     elapsed = win - secsLeft;
     out.elapsed = Math.min(1, Math.max(0, elapsed / win)); // where an even pace would have the fill by now
+    if (elapsed >= 60 && used > 0) out.paceMultiplier = (used / 100) / (elapsed / win);
     // Early pace is noisy, so it is ignored in the first tenth of a window, unless half is already gone:
     // then it is real (84% used 24 minutes in is not "plenty left"). Wait at least 60 s so server reset-time
     // rounding jitter at the very start of a window cannot invent an absurd burn rate.
     // The grace is at most 3 hours: a tenth of a week (17 hours) would show a fast drain as "plenty left".
-    if (elapsed >= 60 && (elapsed >= Math.min(win * 0.1, 3 * 3600) || used >= 50)) out.projected = projected = (used / elapsed) * win;
+    if (elapsed >= 60 && (elapsed >= Math.min(win * 0.1, 3 * 3600) || used >= th.critPaceFloor)) out.projected = projected = (used / elapsed) * win;
   }
-  // Amber and red say when a limit runs out, and pace alone only reaches red once half is gone AND it runs out
+  // Rolling recent-burn burst check: catches sudden spikes after days idle (same window, >=10 min span, >=5% delta, no drop, recent activity).
+  let burstOutAtMs = null, burstRunsOutEarly = false;
+  if (used >= 20 && used < 100 && resetsAt && Number.isFinite(nowMs) && secsLeft > 60 && Array.isArray(limit.history) && limit.history.length >= 2) {
+    const maxSpanMs = win && win <= 18000 ? 2 * 3600e3 : 24 * 3600e3;
+    const same = limit.history.filter((e) => Array.isArray(e) && Number.isFinite(e[0]) && Number.isFinite(e[1]) && Number.isFinite(e[2])
+      && Math.abs(e[2] - resetsMs) <= TOLERANCE && e[0] <= nowMs && nowMs - e[0] <= maxSpanMs);
+    if (same.length >= 2) {
+      const oldest = same[0], newest = same.at(-1);
+      const spanMs = (nowMs - oldest[0] >= BURST_MIN_SPAN_MS ? nowMs : newest[0]) - oldest[0];
+      const deltaUsed = used - oldest[1];
+      if (used >= newest[1] && nowMs - newest[0] <= 30 * 60000 && spanMs >= BURST_MIN_SPAN_MS && deltaUsed >= BURST_MIN_DELTA) {
+        const ratePerSec = deltaUsed / (spanMs / 1000);
+        const burstProj = used + ratePerSec * secsLeft;
+        out.burstRatePerHr = ratePerSec * 3600;
+        if (burstProj >= 100) {
+          const est = nowMs + ((100 - used) / ratePerSec) * 1000;
+          if (resetsMs - est >= 60000) {
+            burstOutAtMs = est;
+            burstRunsOutEarly = true;
+            out.burst = true;
+            out.projected = Math.max(out.projected ?? projected, burstProj);
+          }
+        }
+      }
+    }
+  }
+  // Amber and red say when a limit runs out, and pace alone only reaches red once past the floor AND it runs out
   // at least a minute before the reset (matching the 60 s reset-time tolerance so even-pace jitter never flickers red).
   const outAtMs = used > 0 && used < 100 && win && resetsAt && Number.isFinite(nowMs) && elapsed >= 60
     ? nowMs + ((100 - used) / used) * elapsed * 1000 : null;
   const runsOutEarly = projected > 100 && outAtMs !== null && resetsMs - outAtMs >= 60000;
-  out.level = used >= 90 || (used >= 50 && runsOutEarly) ? 'crit' : projected >= 85 ? 'warn' : 'ok';
-  // Amber is under half used, so its run-out guess waits for a full tenth of the window, not the 3-hour cap above.
-  if (runsOutEarly && (out.level === 'crit' || elapsed >= win * 0.1)) out.outAt = new Date(outAtMs);
+  const effectiveOutMs = runsOutEarly && burstRunsOutEarly ? Math.min(outAtMs, burstOutAtMs)
+    : runsOutEarly ? outAtMs : burstRunsOutEarly ? burstOutAtMs : null;
+  const anyRunsOutEarly = runsOutEarly || burstRunsOutEarly;
+  out.level = used >= th.critUsed || (used >= th.critPaceFloor && anyRunsOutEarly) ? 'crit'
+    : projected >= th.warnProj || burstRunsOutEarly ? 'warn' : 'ok';
+  // Amber is under the crit floor, so linear run-out waits for a full tenth of the window; burst already waited >=10m.
+  if (effectiveOutMs !== null && (out.level === 'crit' || burstRunsOutEarly || (win && elapsed >= win * 0.1))) {
+    out.outAt = new Date(effectiveOutMs);
+  }
   return out;
 }
 
-export const memLevel = (used) => (!Number.isFinite(used) ? 'ok' : used >= 85 ? 'crit' : used >= 70 ? 'warn' : 'ok');
+export const memLevel = (used, alerts = 'default') => {
+  const th = presetOf(alerts);
+  return !Number.isFinite(used) ? 'ok' : used >= th.memCrit ? 'crit' : used >= th.memWarn ? 'warn' : 'ok';
+};

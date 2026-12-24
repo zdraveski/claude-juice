@@ -4,52 +4,48 @@
 
 ## Is juice official?
 
-No. It is free and not made by Anthropic.
+No. It is free, open source (MIT), and not made by Anthropic or Google.
 
-## Do I need a Max plan?
+## Which apps and plans work?
 
-No. juice is for Claude Code on a Pro or Max plan. Only Max has been checked against Anthropic's usage page. Pro is not checked.
+- **Claude Code** (terminal `claude`): Pro, Max, Gateway/Budget (shows `$used/$limit`), and API keys (shows cost).
+- **Antigravity CLI** (terminal `agy`): tracks Gemini and third-party (3P) 5-hour and weekly quota pools separately; shows cost on PAYG/API tiers.
+- **Standalone terminal tools**: `juice status` (`--oneline`, `--tmux`, `--json`) works anywhere in your shell, tmux, Starship, Waybar, or SketchyBar using your local cached readings.
+
+## Does juice work in the Claude Desktop App or Antigravity Desktop App?
+
+Not as a live status bar under the chat input. Neither desktop app exposes a custom `statusLine` hook (nor does the VS Code chat panel). In the Antigravity Desktop App, `/juice` slash commands still work in chat to configure or inspect your CLI status line, and running `agy` inside the Desktop App's integrated terminal shows juice normally.
 
 ## Does juice use my limits?
 
-The status line is a small script, not a Claude request, so it uses none. The optional Fable battery makes one usage lookup about every 5 minutes. A `/juice` command is a short chat turn and uses a little.
+The status line itself is a local Node script and uses zero LLM tokens. Running standalone `juice` commands in your terminal (`juice status`, `juice looks --color`, `juice set ...`) also uses zero tokens. A `/juice` chat command is one short turn. On Claude Code, the optional Fable battery makes one lightweight usage lookup about every 5 minutes.
 
 ## Does it read my prompts or code?
 
-No. juice reads only what Claude Code hands every status line: model, folder, limits, context and cost. It does not read your prompts, replies or files. See [Privacy](privacy.md).
+No. juice reads only the status-line JSON your host hands it (model, folder, limits, context, cost) and—only if you turn on `branch`—the single line inside `.git/HEAD`. It never reads your prompts, replies or source files. See [Privacy](privacy.md).
 
-## Does it slow Claude Code down?
+## Does it slow my CLI down?
 
-Not noticeably. juice has no dependencies and adds about 60 ms to Node starting on an old laptop (`node scripts/bench.js` measures yours). It refreshes once a minute. With `/juice set motion=on` it refreshes every second, which costs about a sixth of one processor core for each open Claude Code window. See [Motion and refresh](guide.md#motion-and-refresh).
+No. juice has zero external dependencies and adds about 60 ms to Node startup (`node scripts/bench.js` enforces a 75 ms budget in CI). Built-in git branch reads `.git/HEAD` directly in under 0.3 ms without spawning `git`.
 
-## Does it work with an API key?
+## Why does it warn me when my overall percentage looks low?
 
-Partly. juice is for Claude Code on a Pro or Max plan. If you pay with an API key, it shows your cost instead of limits.
+juice watches both your **even pace** across the window and **rolling burn bursts** (short-term spikes over 10+ minutes). If you were idle for days and suddenly burn quota fast enough to hit empty before the reset, juice warns you early. You can tune sensitivity with `/juice set alerts=early` or `/juice set alerts=late`.
 
-## Why does it differ from /usage?
+## Why does it differ from `/usage`?
 
-Session, Weekly and Memory come from the numbers Claude Code gives the status line, and Claude Code sends them after a reply. The numbers were checked once against Anthropic's usage page, on a Max account. A gap of a few percent right after a reply is normal, because juice refreshes about once a minute and `/usage` is read live. If yours stay far off for several minutes, type `/juice doctor` and [open an issue](https://github.com/zdraveski/claude-juice/issues/new?template=bug_report.yml) with what it says.
-
-## Why is Weekly out of date in an idle window?
-
-With the Fable battery off, Session and Weekly come only from Claude Code, so an idle window or a new chat can show older numbers until the next reply. With the Fable battery on, juice reads your usage about every 5 minutes, which keeps both up to date in every window. See [Privacy](privacy.md).
-
-## Why is the line empty?
-
-The batteries fill in after Claude's first reply. If the line stays empty, type `/juice doctor`.
+Session, Weekly and Memory come from the host's own status-line payload, and juice refreshes once a minute on Claude Code (and on every redraw in `agy`). A gap of a few percent right after a reply is normal. If numbers stay far off for several minutes, run `/juice doctor` and [open an issue](https://github.com/zdraveski/claude-juice/issues/new?template=bug_report.yml).
 
 ## Which terminals work?
 
-juice runs in the terminal where you type `claude`, on Windows, macOS and Linux. It does not show in the VS Code chat panel or the desktop app. Rounded battery ends show on their own in VS Code. Elsewhere you get plain ends, and `/juice use round ends` turns them on. The macOS Terminal app before macOS 26 does not draw full colour, so juice uses 256 colours there and the colours are close. You need to do nothing. iTerm2, Windows Terminal, VS Code and kitty draw full colour. tmux is not tested. If colours look wrong anywhere, see [Troubleshooting](troubleshooting.md). More in the [guide](guide.md#by-system).
+Any terminal on Windows, macOS or Linux. Rounded battery ends turn on automatically in VS Code, Kitty, WezTerm and Ghostty; elsewhere `/juice use round ends` turns them on. Inside `tmux`, pass `truecolor=on` if colours look muted, or put `juice status --tmux` in your tmux status bar. If your terminal font shows boxes for Unicode shapes, try `/juice set battery=ascii ends=plain`.
 
-## Which Node and Claude Code versions do I need?
+## Which Node version do I need?
 
-Node 24 or newer. This is separate from Claude Code. Type `node --version` to check yours. Claude Code: juice was tested by hand when 1.0.0 shipped, with 2.1.316 on Windows; CI tests every release on Windows, macOS and Linux. No older minimum is known.
+Node 24 or newer (`node --version`).
 
-## How do I update or remove it?
+## How do I update, reset or remove it?
 
-To remove it, type `/juice restore` first, then remove juice in `/plugin`. Your old status line comes back. juice's own files stay in your Claude folder until you delete them. [Troubleshooting](troubleshooting.md#update-undo-and-uninstall) has the steps, including updating.
-
-## Does it send my data anywhere?
-
-Only while the Fable battery is on: one usage request to `api.anthropic.com`, using your Claude login, and juice asks before it reads the login, unless you already had the Fable battery before 1.4.0 on Windows or Linux. There is no telemetry. [Privacy](privacy.md) has the details.
+- Update: open `/plugin`, update juice, and restart Claude Code or `agy`.
+- Reset look & visual settings: `/juice reset` (keeps Fable and badges).
+- Remove: `/juice restore`, then uninstall in `/plugin`. See [Troubleshooting](troubleshooting.md#update-undo-and-uninstall).

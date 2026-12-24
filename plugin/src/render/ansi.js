@@ -189,3 +189,44 @@ export const to16 = (s, dark) => {
     return `${E}${out.join(';')}m`;
   });
 };
+
+// Converts ANSI SGR colour/bold escapes emitted by ansi.js into native tmux #[fg=...,bg=...,bold] status-line tags.
+export function toTmux(s) {
+  let f = null, b = null, bo = false;
+  const tag = () => {
+    const parts = [f ? `fg=${f}` : 'fg=default', b ? `bg=${b}` : 'bg=default', bo ? 'bold' : 'nobold'];
+    return `#[${parts.join(',')}]`;
+  };
+  let out = '';
+  for (const m of String(s).matchAll(/\x1b\[([0-9;]*)m|([^\x1b]+)/g)) {
+    if (m[2] !== undefined) {
+      // Escape literal # in text so tmux never parses it as a format directive.
+      out += m[2].replaceAll('#', '##');
+      continue;
+    }
+    const raw = (m[1] || '0').split(';'), p = raw.map(Number);
+    for (let i = 0; i < p.length; i++) {
+      const c = p[i];
+      if (c === 0) { f = b = null; bo = false; }
+      else if (c === 1) bo = true;
+      else if (c === 22) bo = false;
+      else if (c === 39) f = null;
+      else if (c === 49) b = null;
+      else if (c >= 30 && c <= 37) f = `colour${c - 30}`;
+      else if (c >= 90 && c <= 97) f = `colour${c - 82}`;
+      else if (c >= 40 && c <= 47) b = `colour${c - 40}`;
+      else if (c >= 100 && c <= 107) b = `colour${c - 92}`;
+      else if ((c === 38 || c === 48) && p[i + 1] === 2 && i + 4 < p.length) {
+        const hex = '#' + [p[i + 2], p[i + 3], p[i + 4]].map((v) => Math.min(255, Math.max(0, v | 0)).toString(16).padStart(2, '0')).join('');
+        if (c === 38) f = hex; else b = hex;
+        i += 4;
+      } else if ((c === 38 || c === 48) && p[i + 1] === 5 && i + 2 < p.length) {
+        const col = `colour${Math.min(255, Math.max(0, p[i + 2] | 0))}`;
+        if (c === 38) f = col; else b = col;
+        i += 2;
+      }
+    }
+    out += tag();
+  }
+  return out + '#[default]';
+}

@@ -11,7 +11,7 @@ import { assess } from '../plugin/src/render/limits.js';
 
 
 // The forms: shapes instead of a battery, the number after them.
-const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7], clock: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, led: [10, 6], blocks: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, twin: [10, 6], tiers: [10, 6], forecast: [12, 8], redline: [14, 9], fire: [10, 6] };
+const FORM_W = { pie: [1, 1], sand: [5, 3], slider: [8, 5], race: [9, 6], lives: [5, 3], dots: [8, 5], chevrons: [6, 4], ruler: [10, 7], clock: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, led: [10, 6], blocks: { 18000: [5, 5], 604800: [7, 7], none: [10, 5] }, twin: [10, 6], tiers: [10, 6], forecast: [12, 8], redline: [14, 9], fire: [10, 6], spark: [8, 5], vu: [8, 5], fuse: [9, 6], ascii: [10, 7] };
 const widthAt = (id, windowSec, small) => { const w = FORM_W[id]; return (Array.isArray(w) ? w : w[windowSec ?? 'none'])[+small]; };
 const fm = (style, pct, small = false, elapsed, extra) => strip(form(sk(style, 'dark', extra), { used: pct, paint: 'ok', elapsed }, small));
 

@@ -23,7 +23,7 @@ const tmpPaths = () => paths({ CLAUDE_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'ju
 
 test('detects everything from env', () => {
   assert.deepEqual(det({ COLUMNS: '80', TERM_PROGRAM: 'vscode', COLORTERM: 'truecolor' }, DEFAULTS, 'dark'),
-    { columns: 76, theme: 'dark', ends: 'round', colorDepth: 'truecolor' }, "four columns stay free for Claude Code's indent");
+    { columns: 76, theme: 'dark', ends: 'round', inTmux: false, colorDepth: 'truecolor' }, "four columns stay free for Claude Code's indent");
 });
 test('columns fallback', () => {
   assert.equal(det({}).columns, 116);

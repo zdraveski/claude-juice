@@ -21,6 +21,9 @@ const slots = (windowSec, small) => (windowSec === 18000 ? 5 : windowSec === 604
 const TWIN = { used: '█', ahead: '▀', saved: G(0x2584) };
 const EDGE = G(0x2593) + G(0x2592) + '░';
 const CLOCK = ['●', G(0x25d0), '○'];
+const SPARK = '▁▂▃' + G(0x2584) + '▅▆' + G(0x2587) + '█';
+const VU5 = '▁▂' + G(0x2584) + '▆█';
+const FUSE_X = G(0x00d7);
 // Sorts each of w cells given k used cells, the "now" cell g and the forecast end f: used (before now), ahead (used, but at or
 // past now), saved (unused, but before now: time gone that you did not use), forecast (unused, up to f) or free.
 // With no clock, g is k: nothing is ahead or saved. With no forecast, f is 0.
@@ -99,10 +102,62 @@ const FORMS = {
   }],
   // Used and gone is full, used ahead of the clock keeps the top half, time gone you did not use keeps the bottom half.
   twin: [[10, 6], (ctx, c, u, w, e) => paceKinds(u, w, e).map((kind) => (kind === 'free' ? fg(ctx.P.mute, '·') : fg(c, TWIN[kind]))).join('')],
+  // Burn sparkline: plots rolling recent burn samples into k lit bars (smooth curve fallback before history accumulates).
+  spark: [[8, 5], (ctx, c, u, w, e, m) => {
+    const k = at(u, w);
+    if (k === 0) return fg(ctx.P.mute, '·'.repeat(w));
+    const hist = Array.isArray(m.history) ? m.history.filter((p) => Array.isArray(p) && Number.isFinite(p[1])) : [];
+    let bars = '';
+    if (hist.length >= 2) {
+      const vals = hist.slice(-k).map((p) => p[1]);
+      const lo = Math.min(...vals), hi = Math.max(...vals, lo + 1);
+      for (let i = 0; i < k; i++) {
+        const v = vals[Math.min(vals.length - 1, Math.floor((i * vals.length) / k))];
+        const idx = Math.min(7, Math.max(0, Math.round(((v - lo) / (hi - lo)) * 7)));
+        bars += SPARK[idx];
+      }
+    } else {
+      for (let i = 0; i < k; i++) {
+        const idx = Math.min(7, Math.max(0, Math.round(((i + 1) / w) * 7)));
+        bars += SPARK[idx];
+      }
+    }
+    return fg(c, bars) + (k < w ? fg(ctx.P.mute, '·'.repeat(w - k)) : '');
+  }],
+  // Stepped audio VU meter: climbs in bar height and shifts green -> amber -> red at high cells.
+  vu: [[8, 5], (ctx, c, u, w, e, m) => {
+    const k = at(u, w), ramp = w === 5 ? VU5 : SPARK, P = ctx.P;
+    let out = '';
+    for (let i = 0; i < w; i++) {
+      if (i >= k) { out += fg(P.mute, '·'); continue; }
+      const z = (i + 1) / w;
+      const col = m.paint === 'crit' ? c : z >= 0.85 ? P.bad : z >= 0.65 ? (m.paint === 'warn' ? c : P.watch) : c;
+      out += fg(col, ramp[Math.min(ramp.length - 1, i)]);
+    }
+    return out;
+  }],
+  // Burning fuse: ━ burned, x live spark, ─ remaining, ○ reset (● when used up).
+  fuse: [[9, 6], (ctx, c, u, w, e, m) => {
+    const P = ctx.P;
+    if (u <= 0) return fg(P.mute, '─'.repeat(w - 1) + '○');
+    if (u >= 1) return fg(c, '━'.repeat(w - 1) + '●');
+    const inner = w - 2;
+    const k = Math.min(inner, Math.max(0, Math.round(u * inner)));
+    const sparkCol = m.paint === 'crit' ? P.bad : m.paint === 'warn' ? P.watch : P.accent;
+    return (k > 0 ? fg(c, '━'.repeat(k)) : '') + bold(fg(sparkCol, FUSE_X)) + (inner - k > 0 ? fg(P.mute, '─'.repeat(inner - k)) : '') + fg(P.mute, '○');
+  }],
+  // Pure 7-bit ASCII progress bar: immune to missing Unicode fonts or CJK ambiguous widths everywhere.
+  ascii: [[10, 7], (ctx, c, u, w) => {
+    const P = ctx.P, inner = w - 2;
+    if (u <= 0) return fg(P.sub, '[') + fg(P.mute, '-'.repeat(inner)) + fg(P.sub, ']');
+    if (u >= 1) return fg(P.sub, '[') + fg(c, '='.repeat(inner)) + fg(P.sub, ']');
+    const k = Math.min(inner - 1, Math.max(0, Math.round(u * (inner - 1))));
+    return fg(P.sub, '[') + fg(c, '='.repeat(k) + '>') + (inner - 1 - k > 0 ? fg(P.mute, '-'.repeat(inner - 1 - k)) : '') + fg(P.sub, ']');
+  }],
 };
 export const isForm = (ctx) => Object.hasOwn(FORMS, ctx.style);
-// meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1, projected (% at the reset, at this pace), windowSec }; an elapsed of 0 (the reset a whole window or more away) is no clock, like undefined; the pace mark stays hidden until the climbing picture shows its whole fill.
-export function form(ctx, { used, paint, elapsed, projected, windowSec }, small) {
+// meter: { used 0..100, paint ok|warn|crit|fable, elapsed 0..1, projected (% at the reset, at this pace), windowSec, history }; an elapsed of 0 (the reset a whole window or more away) is no clock, like undefined; the pace mark stays hidden until the climbing picture shows its whole fill.
+export function form(ctx, { used, paint, elapsed, projected, windowSec, history }, small) {
   const [widths, draw] = FORMS[ctx.style];
-  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed > 0 ? elapsed : undefined), { paint, projected: paced(ctx, paint, projected) });
+  return draw(ctx, tone(ctx, paint), Math.max(0, Math.min(100, climb(ctx, used || 0, paint))) / 100, typeof widths === 'function' ? widths(windowSec, small) : widths[small ? 1 : 0], paced(ctx, paint, elapsed > 0 ? elapsed : undefined), { paint, projected: paced(ctx, paint, projected), history });
 }

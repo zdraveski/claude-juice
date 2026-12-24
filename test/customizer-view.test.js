@@ -63,14 +63,14 @@ test('a row draws what clicking it gives: the look on top of the start; the chos
   assert.equal(lookRow(a, 'basics'), lookRow(args(), 'basics'), 'the others do not');
 });
 
-test('a chip shows only its looks and always the Yours row; All shows all 15', () => {
+test('a chip shows only its looks and always the Yours row; All shows all 18', () => {
   assert.equal(ids(lookRows(args())).length, LOOKS.length);
-  assert.equal(LOOKS.length, 15);
+  assert.equal(LOOKS.length, 18);
   for (const c of CHIPS) {
     const got = ids(lookRows(args({ filter: c.id, yours: true })));
     assert.deepEqual(got, ['yours', ...LOOKS.map((l) => l.id).filter((id) => c.looks.includes(id))], c.id);
   }
-  assert.equal(ids(lookRows(args({ yours: true }))).length, 16);
+  assert.equal(ids(lookRows(args({ yours: true }))).length, 19);
   assert.equal(ids(lookRows(args({ yours: false })))[0] === 'yours', false);
 });
 
@@ -184,26 +184,27 @@ const withLayout = (id) => choose(start, 'layout', id);
 test('a style tile draws one battery in the current layout, or in Status bar when the layout draws its own', () => {
   const one = (st, id) => lineOf({ ...st.s, show: ['session'], refills: 'warnings', layout: STYLE_LAYOUTS.includes(st.s.layout) ? st.s.layout : 'bar', battery: id }, view, 60);
   assert.ok(STYLE_LAYOUTS.includes('focus'));
+  assert.ok(STYLE_LAYOUTS.includes('stack'));
   for (const [st, id] of [[start, 'sand'], [withLayout('focus'), 'pie'], [withLayout('panel'), 'sand']]) {
     assert.ok(styleSection(A({ st })).includes(one(st, id)), `${st.s.layout} ${id}`);
   }
-  assert.equal((styleSection(A()).match(/data-k="battery"/g) || []).length, 22);
-  assert.equal(FORM_IDS.length, 16);
+  assert.equal((styleSection(A()).match(/data-k="battery"/g) || []).length, 26);
+  assert.equal(FORM_IDS.length, 20);
 });
 
-test('outside Status bar and Tightest first, both style groups are disabled and point at the note', () => {
+test('outside Status bar, Tightest first and Two-row, both style groups are disabled and point at the note', () => {
   const ok = styleSection(A());
   assert.doesNotMatch(ok, /disabled|aria-describedby/);
   const html = styleSection(A({ st: withLayout('panel') }));
   assert.equal((html.match(/aria-label="(Battery|Shape)"[^>]*aria-describedby="hint-battery"/g) || []).length, 2);
-  assert.equal((html.match(/data-k="battery"[^>]*disabled/g) || []).length, 22);
+  assert.equal((html.match(/data-k="battery"[^>]*disabled/g) || []).length, 26);
   assert.match(html, /id="hint-battery">[^<]*Panel keeps its own shapes/);
   assert.match(html, /data-k="layout" data-v="bar">Switch to Status bar/);
 });
 
 test('a layout tile is described by its note', () => {
   const html = layoutSection(A());
-  assert.equal((html.match(/data-k="layout"/g) || []).length, 6);
+  assert.equal((html.match(/data-k="layout"/g) || []).length, 7);
   assert.match(html, /data-v="panel"[^>]*aria-describedby="ln-panel"/);
   assert.match(html, /id="ln-panel">One row each, everything spelled out</);
   assert.match(html, /data-v="bar" aria-pressed="true"/);
@@ -213,10 +214,10 @@ test('More settings has one row per detail with its hint, then the Preview group
   const html = moreSection(A());
   const hints = [...html.matchAll(/<small id="hint-(\w+)">([^<]+)</g)];
   assert.deepEqual(hints.map((m) => m[1]), DETAILS.map(([k]) => k));
-  assert.deepEqual(DETAILS.map(([k]) => k), ['order', 'cost', 'ends', 'marks', 'refills', 'motion', 'terminal']);
+  assert.deepEqual(DETAILS.map(([k]) => k), ['order', 'cost', 'ends', 'marks', 'refills', 'clock', 'resets', 'alerts', 'motion', 'terminal', 'truecolor']);
   assert.ok(hints.every((m) => m[2].length > 10));
   const pg = html.indexOf('class="pg"');
-  assert.ok(pg > html.lastIndexOf('id="hint-terminal"'));
+  assert.ok(pg > html.lastIndexOf('id="hint-truecolor"'));
   for (const label of ['Numbers', 'Plan', 'Window width']) assert.ok(html.indexOf(`aria-label="${label}"`) > pg, label);
   assert.ok(html.indexOf('id="pmodel"') > pg);
   assert.ok(html.includes('<option>Gemini 4 Neon</option>'));

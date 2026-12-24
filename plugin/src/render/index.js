@@ -16,7 +16,7 @@ export function render(data, settings, terminal) {
   // so the line says why it is short instead of looking broken. Only after something shown (empty or bad input
   // stays empty) and only when it fits: it is the least important part.
   const [first, ...rest] = text.split('\n'), add = '    ' + (data.host === 'antigravity' ? WAIT_AGY : WAIT);
-  const batteries = settings.show.some((id) => id !== 'model' && id !== 'effort');
+  const batteries = settings.show.some((id) => !['model', 'effort', 'folder', 'branch', 'tokens', 'duration'].includes(id));
   if (batteries && data.memoryUsed === null && !Object.keys(data.limits).length && vis(first) && vis(first) + vis(add) <= cols) {
     text = [first + fg(ctx.P.sub, add), ...rest].join('\n');
   }

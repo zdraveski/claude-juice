@@ -2,46 +2,55 @@
 import { PRESETS, NEUTRAL } from './render/palette.js';
 import { contrast } from './render/ansi.js';
 import { LABELS } from './render/words.js';
-export const LAYOUT_IDS = ['bar', 'segments', 'focus', 'panel', 'pills', 'tank'];
+export const LAYOUT_IDS = ['bar', 'segments', 'focus', 'panel', 'pills', 'tank', 'stack'];
 // The layouts that draw the battery style; the others keep their own shapes.
-export const STYLE_LAYOUTS = ['bar', 'focus'];
+export const STYLE_LAYOUTS = ['bar', 'focus', 'stack'];
 // What each choice is called, on the customizer's buttons and in juice's own messages (one name per id in CHOICES).
 export const NAMES = {
-  layout: { bar: 'Status bar', segments: 'Classic segments', focus: 'Tightest first', panel: 'Panel', pills: 'Capsules', tank: 'Fuel tank' },
+  layout: { bar: 'Status bar', segments: 'Classic segments', focus: 'Tightest first', panel: 'Panel', pills: 'Capsules', tank: 'Fuel tank', stack: 'Two-row' },
   order: { yours: 'As above', urgent: 'Needs you first', fullest: 'Fullest first' },
   cost: { auto: 'Auto', on: 'On', off: 'Off' },
   ends: { auto: 'Automatic', round: 'Rounded', plain: 'Plain' },
   battery: { glossy: 'Glossy', classic: 'Classic', outline: 'Outline', hot: 'Hot tip', liquid: 'Liquid edge', pace: 'Pace glow',
     pie: 'Pie', sand: 'Sand', slider: 'Slider', race: 'Pace race', lives: 'Lives', dots: 'Dots', chevrons: 'Chevrons', ruler: 'Ruler',
-    clock: 'Clock dots', led: 'LED dots', blocks: 'Time blocks', twin: 'Twin track', tiers: 'Pace tiers', forecast: 'Forecast', redline: 'Redline', fire: 'Fire edge' },
+    clock: 'Clock dots', led: 'LED dots', blocks: 'Time blocks', twin: 'Twin track', tiers: 'Pace tiers', forecast: 'Forecast', redline: 'Redline', fire: 'Fire edge',
+    spark: 'Burn spark', vu: 'VU meter', fuse: 'Fuse', ascii: 'ASCII bar' },
   marks: { classic: '! and !!', faces: 'Faces', shapes: 'Shapes', spine: 'Spine' },
   refills: { always: 'Always', warnings: 'Only when needed' },
+  clock: { auto: '12-hour', '12h': '12-hour', '24h': '24-hour' },
+  resets: { auto: 'Smart', countdown: 'Countdown', clock: 'Clock time' },
+  alerts: { default: 'Balanced', early: 'Early', late: 'Relaxed' },
   motion: { off: 'Still', on: 'Animated' },
   terminal: { auto: 'Automatic', dark: 'Dark', light: 'Light' },
+  truecolor: { auto: 'Automatic', on: 'Full colour', off: '256 colours' },
 };
 // yours: the order of show; urgent: the one that needs you most first; fullest: the most used first.
 export const ORDER_IDS = ['yours', 'urgent', 'fullest'];
 export const PRESET_IDS = Object.keys(PRESETS);
-// How the bar and focus batteries are drawn; classic is the flat look juice started with.
+// How the bar, focus and stack batteries are drawn; classic is the flat look juice started with.
 // The forms draw a shape instead of a battery (see FORMS in render/forms.js).
-export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire'];
+export const FORM_IDS = ['pie', 'sand', 'slider', 'race', 'lives', 'dots', 'chevrons', 'ruler', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire', 'spark', 'vu', 'fuse', 'ascii'];
 export const BATTERY_IDS = ['glossy', 'classic', 'outline', 'hot', 'liquid', 'pace', ...FORM_IDS];
 // How an item that needs you is marked beside its number (see render/marks.js).
 export const MARK_IDS = ['classic', 'faces', 'shapes', 'spine'];
-export const SHOW_IDS = Object.freeze(['model', 'effort', 'memory', 'session', 'fable', 'week', 'budget']);
+export const SHOW_IDS = Object.freeze(['model', 'effort', 'folder', 'branch', 'memory', 'tokens', 'session', 'fable', 'week', 'budget', 'duration']);
+export const DEFAULT_SHOW = Object.freeze(['model', 'effort', 'memory', 'session', 'fable', 'week', 'budget']);
+export const BADGE_SHELLS = Object.freeze(['auto', 'cmd', 'pwsh', 'bash']);
+export const BADGE_POSITIONS = Object.freeze(['left', 'right']);
 // Said by set, setup and the doctor alike, with the one fix the /juice skill knows.
 export const NOTHING_SHOWN = 'Your juice settings choose nothing to show, so the line stays empty. Type /juice show all the batteries to bring them back.';
 export const CUSTOMIZER_URL = 'https://zdraveski.github.io/claude-juice/web/';
 
 export const DEFAULTS = Object.freeze({
-  layout: 'bar', show: SHOW_IDS, order: 'yours', cost: 'auto', colors: 'claude',
-  ends: 'auto', battery: 'glossy', marks: 'classic', terminal: 'auto', truecolor: 'auto', refills: 'always', fable: 'auto', badges: [],
+  layout: 'bar', show: DEFAULT_SHOW, order: 'yours', cost: 'auto', colors: 'claude',
+  ends: 'auto', battery: 'glossy', marks: 'classic', terminal: 'auto', truecolor: 'auto', refills: 'always',
+  clock: 'auto', resets: 'auto', alerts: 'default', fable: 'auto', badges: [],
   // Off: the line stands at its true fill and refreshes once a minute. On: it climbs, refreshing every second.
   motion: 'off',
 });
 
-// A look sets these seven in one go; terminal, fable and badges stay the person's own, and so does battery, except that Sand sets it and any other look then puts sand back to glossy (see applySet).
-const LOOK_BASE = { layout: 'bar', show: SHOW_IDS, order: 'yours', colors: 'claude', cost: 'auto', refills: 'always', ends: 'auto' };
+// A look sets these seven in one go; terminal, fable and badges stay the person's own, and so does battery, except that looks with a battery (Sand, Pulse) set it and any other look then puts it back to glossy (see applySet).
+const LOOK_BASE = { layout: 'bar', show: DEFAULT_SHOW, order: 'yours', colors: 'claude', cost: 'auto', refills: 'always', ends: 'auto' };
 const look = (id, name, note, o = {}) => Object.freeze({ id, name, note, set: Object.freeze({ ...LOOK_BASE, ...o }) });
 export const LOOKS = Object.freeze([
   look('juice', 'Juice', 'The standard look, what you get out of the box'),
@@ -59,6 +68,9 @@ export const LOOKS = Object.freeze([
   look('capsule', 'Capsule', 'Each battery a rounded capsule that fills with colour when it needs you', { layout: 'pills', colors: 'candy' }),
   look('roadtrip', 'Road trip', 'A fuel gauge: shows what is left, not what is used', { layout: 'tank', colors: 'forest' }),
   look('sand', 'Sand', 'Batteries that fill like an hourglass, in bold colours', { colors: 'bold', battery: 'sand' }),
+  look('split', 'Split pane', 'Two rows built for narrow split panes and tmux', { layout: 'stack', show: ['model', 'effort', 'folder', 'branch', 'memory', 'session', 'fable', 'week', 'budget'], colors: 'ocean' }),
+  look('dev', 'Developer', 'Folder, git branch and token count beside your batteries', { layout: 'stack', show: ['model', 'effort', 'folder', 'branch', 'memory', 'tokens', 'session', 'fable', 'week', 'budget', 'duration'], colors: 'midnight' }),
+  look('pulse', 'Burn pulse', 'Sparkline gauges that show how fast you are burning quota', { colors: 'sunset', battery: 'spark' }),
 ]);
 
 export const COLOR_KEYS = ['plentyLeft', 'goingFast', 'almostEmpty', 'accent'];
@@ -80,6 +92,9 @@ const CHECK = {
   terminal: oneOf(['auto', 'dark', 'light']),
   truecolor: oneOf(['auto', 'on', 'off']),
   refills: oneOf(['always', 'warnings']),
+  clock: oneOf(['auto', '12h', '24h']),
+  resets: oneOf(['auto', 'countdown', 'clock']),
+  alerts: oneOf(['default', 'early', 'late']),
   fable: oneOf(['auto', 'on', 'off']),
   motion: oneOf(['off', 'on']),
   show(v) {
@@ -111,10 +126,11 @@ const showWarning = (bad, then = 'so it was left out') => `show: ${bad.map(show)
 
 // The name of an extra environment variable a badge may see (badges.js).
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/, MAX_ENV = 20;
+const cleanBadgeLabel = (s) => (typeof s === 'string' ? s.replace(/[\x00-\x1f\x7f-\x9f]+/g, '').trim().slice(0, 16) : '');
 
 export function sanitize(x, { allowBadges }) {
   const src = isObj(x) ? x : {};
-  const settings = { ...DEFAULTS, show: [...SHOW_IDS], badges: [] };
+  const settings = { ...DEFAULTS, show: [...DEFAULT_SHOW], badges: [] };
   const warnings = [];
   for (const k of Object.keys(CHECK)) {
     if (!(k in src)) continue;
@@ -133,7 +149,19 @@ export function sanitize(x, { allowBadges }) {
       .filter((b) => isObj(b) && typeof b.command === 'string' && b.command.length >= 1 && b.command.length <= 500)
       .map((b) => {
         const env = Array.isArray(b.env) ? [...new Set(b.env.filter((n) => typeof n === 'string' && ENV_NAME.test(n)))].slice(0, MAX_ENV) : [];
-        return { command: b.command, ...(typeof b.sig === 'string' && /^[0-9a-f]{64}$/.test(b.sig) ? { sig: b.sig } : {}), ...(env.length ? { env } : {}) };
+        const interval = Number.isInteger(b.interval) && b.interval >= 5 && b.interval <= 300 ? b.interval : undefined;
+        const position = BADGE_POSITIONS.includes(b.position) && b.position !== 'left' ? b.position : undefined;
+        const label = cleanBadgeLabel(b.label) || undefined;
+        const shell = BADGE_SHELLS.includes(b.shell) && b.shell !== 'auto' ? b.shell : undefined;
+        return {
+          command: b.command,
+          ...(typeof b.sig === 'string' && /^[0-9a-f]{64}$/.test(b.sig) ? { sig: b.sig } : {}),
+          ...(env.length ? { env } : {}),
+          ...(interval !== undefined ? { interval } : {}),
+          ...(position !== undefined ? { position } : {}),
+          ...(label !== undefined ? { label } : {}),
+          ...(shell !== undefined ? { shell } : {}),
+        };
       });
   }
   return { settings, warnings };
@@ -154,8 +182,12 @@ const PARSE = { show: (t) => t.split(',').filter(Boolean), colors: parseColors }
 
 // Only Status bar and Tightest first draw the battery style: in the others a style picked shows nothing. Said by
 // /juice set and by the customizer, each in its own words around these.
+const listNames = (ids) => {
+  const ns = ids.map((id) => NAMES.layout[id]);
+  return ns.length > 2 ? `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : ns.join(' and ');
+};
 export const hidesStyle = (s) => s.battery !== DEFAULTS.battery && !STYLE_LAYOUTS.includes(s.layout);
-export const STYLE_WHERE = `styles show in ${STYLE_LAYOUTS.map((id) => NAMES.layout[id]).join(' and ')}`;
+export const STYLE_WHERE = `styles show in ${listNames(STYLE_LAYOUTS)}`;
 
 export function applySet(settings, pairs, { hostName = 'Claude Code' } = {}) {
   const newer = newerMsg(hostName);
@@ -225,16 +257,17 @@ const colorWord = (c) => (typeof c === 'string' ? c
 
 // Everything the customizer has a control for. Not fable: switching it on reads the person's login (from the
 // Keychain on a Mac), which only they should decide, with /juice set, never a pasted command or a shared link.
-const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion'];
+const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'truecolor', 'refills', 'clock', 'resets', 'alerts', 'motion'];
 
-// terminal=auto and motion=off go in only when the person chose them on the page: the public page starts there,
-// and pasting a look from it must not undo the "/juice set terminal=light" or "motion=on" they chose earlier.
-const UNLESS_CHOSEN = { terminal: 'auto', motion: 'off' };
+// Settings at their neutral defaults go in only when explicitly chosen on the page, so pasting a look never
+// clobbers per-machine terminal/truecolor/clock/motion choices the person set earlier.
+const UNLESS_CHOSEN = { terminal: 'auto', truecolor: 'auto', clock: 'auto', resets: 'auto', alerts: 'default', motion: 'off' };
 // One setting as /juice set and applySet take it: key=value.
 export const toPair = (k, v) => `${k}=${k === 'show' ? v.join(',') : k === 'colors' ? colorWord(v) : v}`;
-export function toCommand(s, { terminalChosen = false, motionChosen = false } = {}) {
-  const chosen = { terminal: terminalChosen, motion: motionChosen };
-  return '/juice set ' + COMMAND_KEYS.filter((k) => s[k] !== UNLESS_CHOSEN[k] || chosen[k]).map((k) => toPair(k, s[k])).join(' ');
+export function toCommand(s, { terminalChosen = false, motionChosen = false, truecolorChosen = false, clockChosen = false, resetsChosen = false, alertsChosen = false, cli = false } = {}) {
+  const chosen = { terminal: terminalChosen, motion: motionChosen, truecolor: truecolorChosen, clock: clockChosen, resets: resetsChosen, alerts: alertsChosen };
+  const prefix = cli ? 'juice set ' : '/juice set ';
+  return prefix + COMMAND_KEYS.filter((k) => s[k] !== UNLESS_CHOSEN[k] || chosen[k]).map((k) => toPair(k, s[k])).join(' ');
 }
 
 // Badges run shell commands and fable reads the login, so neither travels in a link.

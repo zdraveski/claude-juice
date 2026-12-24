@@ -3,7 +3,8 @@ import { MARK_PARTS } from './marks.js';
 
 // [ctx.fit flag, label shown to the user], least important first. The batteries are what juice is for,
 // so hiding the ones that are fine is the very last step, after every word and space has given way.
-export const FIT_STEPS = [['badges', 'badges'], ['noRefills', 'reset times'], ['noEffortWord', 'the effort word'], ['noCost', 'cost'],
+export const FIT_STEPS = [['badges', 'badges'], ['noDuration', 'session duration'], ['noFolder', 'the folder name'],
+  ['noTokens', 'token count'], ['noBranch', 'the git branch'], ['noRefills', 'reset times'], ['noEffortWord', 'the effort word'], ['noCost', 'cost'],
   ['noEffort', 'the effort level'], ['noModel', 'the model name'], ['tight', 'spacing'], ['small', 'battery size'],
   ['noAmberOut', 'amber run-out times'], ['outOnly', 'reset times beside a run-out time'], ['shortWords', 'warning words'],
   ['bare', 'battery pictures'], ['onlyTrouble', 'batteries that are fine'], ['onlyRed', 'batteries going a bit fast'],

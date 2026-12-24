@@ -4,13 +4,13 @@
     "name": "zdraveski"
   },
   "metadata": {
-    "description": "juice: a Claude Code status line that shows your usage limits as batteries."
+    "description": "juice: usage limits as batteries for Claude Code and Antigravity CLI, with zero-spawn git branch, reset times and burst warnings."
   },
   "plugins": [
     {
       "name": "juice",
       "source": "./plugin",
-      "description": "A Claude Code status line that shows your usage limits as batteries: your 5-hour session, your weekly and Fable limits, and how full your chat is. It says when each limit resets and warns you before you run out."
+      "description": "A battery-style status line for Claude Code and Antigravity CLI: session, weekly and model limits, context fullness, zero-spawn folder and git branch, reset times, burst warnings and standalone terminal dashboards."
     }
   ]
 }

@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
+import { strip } from './render/ansi.js';
 import { readJson, writeJsonAtomic, sweepTemp, holdLock } from './cache.js';
 import { FABLE_REFRESH, KEYCHAIN_TIMEOUT_MS, FETCH_TIMEOUT_MS, WAIT_MS, MAX_RETRY_AFTER_MS, waitAfter } from './fetched.js';
 
@@ -235,7 +236,10 @@ export async function fetchFable(token, fetchImpl, version, timeoutMs = FETCH_TI
     }
     const body = await readJsonLimited(res, ac);
     if (body === TOO_LARGE) return 'offline';
-    const e = Array.isArray(body?.limits) && body.limits.find((l) => l?.kind === 'weekly_scoped' && /fable/i.test(l.scope?.model?.display_name)); // same loose match as data.js, so "Fable 5.1" still counts
+    const scoped = Array.isArray(body?.limits)
+      ? (body.limits.find((l) => l?.kind === 'weekly_scoped' && /fable/i.test(l.scope?.model?.display_name))
+        ?? body.limits.find((l) => l?.kind === 'weekly_scoped' && Number.isFinite(l.percent)))
+      : null;
     // Stored as the date juice understood, not as sent: the cache is read on every draw, so it must stay small.
     const reading = (used, at) => {
       if (!Number.isFinite(used)) return null;
@@ -243,11 +247,18 @@ export async function fetchFable(token, fetchImpl, version, timeoutMs = FETCH_TI
       return typeof at === 'string' && at.length <= 40 && !Number.isNaN(Date.parse(at)) ? { used, resetsAt: new Date(at).toISOString() } : null;
     };
     // The same answer carries Session and Weekly, which keep idle and new windows current.
-    const fable = e ? reading(e.percent, e.resets_at) : null;
+    const fable = scoped ? reading(scoped.percent, scoped.resets_at) : null;
+    const rawScopeName = typeof scoped?.scope?.model?.display_name === 'string'
+      ? strip(scoped.scope.model.display_name).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) : '';
+    const scopeName = rawScopeName && !/fable/i.test(rawScopeName) ? rawScopeName : null;
     const session = reading(body?.five_hour?.utilization, body?.five_hour?.resets_at);
     const week = reading(body?.seven_day?.utilization, body?.seven_day?.resets_at);
+    const eu = body?.extra_usage && typeof body.extra_usage === 'object' ? body.extra_usage : null;
+    const extraUsage = eu && eu.is_enabled === true && Number.isFinite(eu.utilization)
+      ? { used: eu.utilization, ...(Number.isFinite(eu.used_credits) && { usedCredits: eu.used_credits }), ...(Number.isFinite(eu.monthly_limit) && { monthlyLimit: eu.monthly_limit }) }
+      : null;
     if (!fable && !session && !week) return 'changed';
-    return { ...fable, ...(session && { session }), ...(week && { week }) };
+    return { ...fable, ...(scopeName && { scopeName }), ...(session && { session }), ...(week && { week }), ...(extraUsage && { extraUsage }) };
   } catch { return 'offline'; } finally { clearTimeout(timer); } // no answer, or a page (a proxy's, a hotel's) instead of one
 }
 
@@ -264,8 +275,13 @@ export async function refreshFable({ p, platform, env, fetchImpl = globalThis.fe
       writeJsonAtomic(file, { ...fresh, fetchedAt: t });
       return true;
     }
-    const { used, resetsAt, session, week, fetchedAt } = readJson(file) ?? {};
-    const keep = fetchedAt === undefined ? {} : { used, resetsAt, session, week, fetchedAt };
+    const { used, resetsAt, scopeName, extraUsage, session, week, fetchedAt } = readJson(file) ?? {};
+    const keep = fetchedAt === undefined ? {} : {
+      used, resetsAt,
+      ...(scopeName ? { scopeName } : {}),
+      ...(extraUsage ? { extraUsage } : {}),
+      session, week, fetchedAt,
+    };
     const wait = fresh === 'busy' && retryAfterMs !== null ? retryAfterMs : waitAfter(fresh);
     writeJsonAtomic(file, { ...keep, backoffUntil: t + wait, why: fresh, ...(fresh === 'busy' && wait > WAIT_MS.busy && { retryAfterMs: wait }) });
   } catch {
