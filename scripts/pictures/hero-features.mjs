@@ -24,13 +24,13 @@ const hero = (theme) => page(theme, W, 640, `${WINDOW_CSS}
 <div class="ai"><b>&#9679;</b>Edited src/checkout.js. All 12 tests pass.</div></div></div>
 <div>${prompt('')}<div class="under">${term(heroLine(theme))}</div></div></div>`);
 
-// ---------- Looks: 6 cards in 2 columns, the same Session and Weekly in each ----------
-const GRID = ['juice', 'spotlight', 'everything', 'retro', 'capsule', 'colorblind'];
+// ---------- Looks: 6 cards in 2 columns, featuring 2.0 looks alongside favourites ----------
+const GRID = ['juice', 'split', 'dev', 'pulse', 'spotlight', 'capsule'];
 const grid = (theme) => page(theme, W, 4000, `.g{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .card{border:1.5px solid var(--line);border-radius:12px;background:var(--term);overflow:hidden}
 .top{padding:18px 24px 6px}.top b{font-size:26px;font-weight:700;letter-spacing:-.01em}.top p{font-size:21px;color:var(--sub);line-height:1.35;margin-top:4px;min-height:2.7em}
 .card .term{padding:14px 0 22px 16px;font-size:19.3px}`,
-`<div class="g">${GRID.map((id) => { const l = look(id); return `<div class="card"><div class="top"><b>${l.name}</b><p>${l.note}</p></div>${term(line(demo, { ...l.set, show: ['session', 'week'], cost: 'off', refills: 'warnings' }, 53, theme).html)}</div>`; }).join('')}</div>`);
+`<div class="g">${GRID.map((id) => { const l = look(id); const show = l.set.layout === 'stack' ? ['model', 'branch', 'session', 'week'] : ['session', 'week']; return `<div class="card"><div class="top"><b>${l.name}</b><p>${l.note}</p></div>${term(line(demo, { ...l.set, show, cost: 'off', refills: 'warnings' }, 53, theme).html)}</div>`; }).join('')}</div>`);
 
 // ---------- Social: the link card, in the page's dark brand. Syne (inlined, from web/fonts), the gradient mark, a faint planet; 40px safe margins ----------
 const SYNE = readFileSync(join(import.meta.dirname, '../../web/fonts/syne-latin.woff2')).toString('base64');
@@ -43,7 +43,7 @@ const social = page('dark', W, 640, `@font-face{font-family:Syne;font-weight:400
 h1{font-family:Syne,sans-serif;font-size:76px;line-height:1.08;font-weight:800;letter-spacing:-.025em;margin-top:26px}
 .by{margin-top:14px;font-size:26px;font-weight:500;color:var(--sub)}
 .box{padding:0;position:relative}.box .term{font-size:28px;padding:34px 30px}`,
-`${PLANET}<div class="in"><div><div class="mk">${MARK_G}<span>juice</span></div><h1>See your Claude Code limits as batteries.</h1><p class="by">github.com/zdraveski/claude-juice</p></div>
+`${PLANET}<div class="in"><div><div class="mk">${MARK_G}<span>juice 2.0</span></div><h1>Claude Code &amp; Antigravity limits as batteries.</h1><p class="by">github.com/zdraveski/claude-juice</p></div>
 <div class="box">${term(line(demo, { show: ['memory', 'session', 'week'], cost: 'off' }, 70, 'dark').html)}</div></div>`);
 
 const br = await browser();

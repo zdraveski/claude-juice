@@ -48,7 +48,13 @@ export function readFetched(p, setting, platform, now) {
   const checkedAt = fetchedAt !== null && fetchedAt > 0 ? new Date(fetchedAt) : null;
   return {
     on: true,
-    reading: age <= COUNTS_MS ? { fable: { used: c.used, resetsAt: c.resetsAt }, session: c.session, week: c.week } : null,
+    reading: age <= COUNTS_MS ? {
+      fable: { used: c.used, resetsAt: c.resetsAt },
+      ...(typeof c.scopeName === 'string' && c.scopeName ? { scopeName: c.scopeName } : {}),
+      ...(c.extraUsage && typeof c.extraUsage === 'object' && Number.isFinite(c.extraUsage.used) ? { extraUsage: c.extraUsage } : {}),
+      session: c.session,
+      week: c.week,
+    } : null,
     checkedAt: checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt : null,
     due: (!c || age > FRESH_MS) && !backedOff,
     failed: backedOff ? { why: c.why, retryAt: new Date(c.backoffUntil) } : null,

@@ -15,7 +15,7 @@ test('the battery-style hint shows only when a picked style is hidden, and agree
   assert.equal(hidesStyle(st.s), false, 'the default style: nothing to warn about');
   st = choose(st, 'battery', 'pie');
   assert.equal(hidesStyle(st.s), true);
-  assert.match(applySet(choose(reset(), 'battery', 'pie').s, ['layout=segments']).warnings.join(), /styles show in Status bar and Tightest first/);
+  assert.match(applySet(choose(reset(), 'battery', 'pie').s, ['layout=segments']).warnings.join(), /styles show in Status bar, Tightest first and Two-row/);
   assert.equal(hidesStyle(choose(st, 'layout', 'focus').s), false);
 });
 
@@ -143,12 +143,13 @@ const PINNED_SAND = '#c=eyJsYXlvdXQiOiJiYXIiLCJzaG93IjpbIm1vZGVsIiwiZWZmb3J0Iiwi
 const odd = () => ({ ...reset().s, layout: 'tank', battery: 'pie', cost: 'on' });
 
 test('the filter chips are the spec table: every look is in one, every chip has a look', () => {
-  assert.deepEqual(CHIPS.map((c) => [c.id, c.name]), [['simple', 'Simple'], ['colourful', 'Colourful'], ['easy', 'Easy to read'], ['detail', 'More detail']]);
+  assert.deepEqual(CHIPS.map((c) => [c.id, c.name]), [['simple', 'Simple'], ['dev', 'Developer'], ['colourful', 'Colourful'], ['easy', 'Easy to read'], ['detail', 'More detail']]);
   assert.deepEqual(CHIPS.map((c) => c.looks), [
     ['juice', 'basics', 'quiet', 'anywhere'],
-    ['retro', 'nightowl', 'capsule', 'roadtrip', 'sand', 'fablefirst'],
+    ['split', 'dev', 'pulse', 'costwatch'],
+    ['retro', 'nightowl', 'capsule', 'roadtrip', 'sand', 'fablefirst', 'pulse'],
     ['easy', 'colorblind', 'spotlight', 'everything'],
-    ['everything', 'costwatch'],
+    ['everything', 'costwatch', 'dev'],
   ]);
   for (const l of LOOKS) assert.ok(CHIPS.some((c) => c.looks.includes(l.id)), `${l.id} is in no chip`);
   for (const c of CHIPS) assert.ok(c.looks.length > 0 && c.looks.every((id) => LOOKS.some((l) => l.id === id)), c.id);
@@ -158,8 +159,9 @@ test('changed means the copied command differs', () => {
   const a = reset().s;
   assert.equal(differs(a, { ...a }), false);
   assert.equal(differs(a, { ...a, battery: 'pie' }), true);
-  assert.equal(differs(a, { ...a, truecolor: 'off' }), false, 'a field the command never carries');
+  assert.equal(differs(a, { ...a, fable: 'on' }), false, 'a field the command never carries');
   assert.equal(differs(a, { ...a, terminal: 'light' }), true);
+  assert.equal(differs(a, { ...a, clock: '24h' }), true);
 });
 
 test('every row draws what clicking it gives, and the chosen flags stay', () => {

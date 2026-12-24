@@ -53,7 +53,7 @@ test('refreshBadges writes cache that readBadges returns', async () => {
   assert.equal(readBadges(p, 'k', new Date(), ['rtk']).stale, false);
   assert.equal(readBadges(p, 'k', new Date(Date.now() + 20000), ['rtk']).stale, false, 'fresh for 30 s, so commands do not re-run on every redraw');
   assert.equal(readBadges(p, 'k', new Date(Date.now() + 31000), ['rtk']).stale, true);
-  assert.deepEqual(readBadges(p, 'none', NOW, ['rtk']), { texts: [''], stale: true });
+  assert.deepEqual(readBadges(p, 'none', NOW, ['rtk']), { texts: [''], left: [''], right: [], stale: true, minFresh: 30000 });
 });
 
 test('a failed run keeps the previous text', async () => {

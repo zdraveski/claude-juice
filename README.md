@@ -1,10 +1,10 @@
 <div align="center">
 
-# juice: usage limits for Claude Code
+# juice: usage limits as batteries
 
-**See your Claude Code limits as batteries, and get warned before they run out.**
+**See your Claude Code and Antigravity CLI limits as batteries, and get warned before they run out.**
 
-Free and unofficial. Not made by Anthropic.
+Free and unofficial. Not made by Anthropic or Google.
 
 [![Tests](https://github.com/zdraveski/claude-juice/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/zdraveski/claude-juice/actions/workflows/test.yml) [![Latest release](https://img.shields.io/github/v/release/zdraveski/claude-juice?label=release)](https://github.com/zdraveski/claude-juice/releases/latest) [![License: MIT](https://img.shields.io/github/license/zdraveski/claude-juice)](LICENSE) ![node >=24](https://img.shields.io/badge/node-%3E%3D24-339933) ![Windows, macOS, Linux](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) ![dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen)
 
@@ -14,27 +14,43 @@ Free and unofficial. Not made by Anthropic.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="A Claude Code window with juice under the prompt: Memory 64% and Session 47% in green, Weekly 52% in amber with ! and a reset time, Fable 41% in violet.">
+  <img src="docs/images/hero-light.png" alt="A terminal window with juice under the prompt: Memory 64% and Session 47% in green, Weekly 52% in amber with ! and a reset time, Fable 41% in violet.">
 </picture>
 
-juice is a status line for Claude Code. It shows your limits as batteries under the prompt. It turns a battery amber, then red, when you are using it faster than the reset allows, and it shows when it resets.
+juice is a zero-dependency status line for **Claude Code** and **Antigravity CLI (`agy`)**, plus standalone terminal dashboards for **tmux, Starship and scripts**. It turns your limits into batteries under the prompt, turns a battery amber then red when your pace (or a sudden burn burst) heads for empty, and tells you when it resets.
 
-- **Session** is your 5-hour limit and **Weekly** is your weekly limit.
-- **Memory** is how full this chat is.
-- **Fable** is the separate weekly limit for the Fable model.
+- **Session** is your 5-hour limit and **Weekly** is your weekly limit (tracked separately for Gemini and 3P pools in Antigravity CLI).
+- **Memory** is how full this chat is, with optional **Tokens** (`128k/200k`), **Folder**, **Duration**, and zero-spawn **Git branch** (read straight from `.git/HEAD`).
+- **Fable** (Claude Code) is the separate weekly limit for the Fable model; **Budget** shows enterprise spend limits (`$314/$500`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/before-after-dark.png">
   <img src="docs/images/before-after-light.png" alt="A status line without limits shows only the model and folder. The same window with juice shows Memory, Session, Weekly and Fable batteries, with Weekly in amber and its reset time.">
 </picture>
 
+## New in 2.0
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-forms-dark.png">
+  <img src="docs/images/terminal-forms-light.png" alt="Juice 2.0 highlights: Two-row Developer look with zero-spawn folder, git branch, tokens and duration; Antigravity CLI with Gemini 4 Neon; and standalone juice status dashboard.">
+</picture>
+
+- **Full Antigravity CLI (`agy`) parity**: Separate Gemini and 3P quota buckets, clear `3P` pool labels, automatic critical secondary-pool alerts, and host-aware `/juice looks`, `/juice customize` and `/juice doctor`.
+- **Two-row `stack` layout & zero-spawn metadata**: Built-in `folder`, `branch` (`.git/HEAD`, `< 0.3 ms`, zero shell spawns), `tokens` (`128k/200k`), and `duration` (`14m`)—built for 80–110 column split panes and tmux.
+- **20 battery shapes & 18 looks**: New `spark` (rolling burn-velocity sparkline), `vu` (audio VU meter), `fuse` (burning fuse), and `ascii` (pure 7-bit ASCII) shapes, plus `split`, `dev`, and `pulse` looks.
+- **Standalone terminal forms (zero LLM tokens)**: Run `juice status` (rich dashboard), `juice status --oneline` (Starship / shell prompt), `juice status --tmux` (native tmux `#[fg=...]` bar), `juice status --json` (Waybar / SketchyBar / Raycast), `juice looks --color`, and `juice preview --width 80`.
+- **Burst pace detection, 24-hour clocks & sensitivity presets**: Rolling burn-burst warnings catch sudden spikes after idle days; pick `clock=24h`, `resets=countdown|clock`, and `alerts=early|default|late`.
+- **Customizer 2.0**: Live width scrubber (50–180 cols), Claude Code / Antigravity host switcher, self-hosted monospace Google Fonts (`JetBrains Mono`, `Fira Code`, `IBM Plex Mono`), Command Import, Gateway/Budget preview, and live `motion=on` climb preview.
+
 ## Is it for you?
 
-- You use Claude Code on a Pro or Max plan. With an API key, juice shows cost instead of limits.
-- You run `claude` in a terminal on Windows, macOS or Linux. It does not show in the VS Code chat panel or the desktop app.
-- You have Node 24 or newer. This is separate from Claude Code. `node --version` shows yours.
+- You use **Claude Code** (Pro, Max, Gateway/Budget, or API key) or **Antigravity CLI (`agy`)** in a terminal on Windows, macOS or Linux.
+- Terminal only: juice does not draw a live status bar in the Claude desktop app, the Antigravity desktop app chat UI, or the VS Code chat panel (though `/juice` commands still work in Antigravity Desktop chat to inspect or configure your CLI status line).
+- You have **Node 24 or newer** (`node --version` checks yours).
 
 ## Install
+
+### Claude Code
 
 Type these into Claude Code, one at a time:
 
@@ -45,66 +61,84 @@ Type these into Claude Code, one at a time:
 /juice setup
 ```
 
-Setup saves a copy of your current status line, then switches to juice. The batteries fill in after Claude's first reply. Every release is tested on Windows, macOS and Linux.
+### Antigravity CLI (`agy`)
 
-To undo it, `/juice restore` puts your old status line back. Then remove juice in `/plugin`.
+Install the `juice` plugin into your Antigravity plugins folder (`~/.gemini/config/plugins/juice`, `~/.agents/plugins/juice`, or `AGY_GLOBAL_CONFIG_DIR/plugins/juice`), then type inside `agy`:
+
+```
+/juice setup
+```
+
+Setup saves a copy of your current status line first, then switches to juice. The batteries fill in after the first reply. To undo it anytime, `/juice restore` puts your old status line back.
 
 [Try it in your browser first, nothing to install.](https://zdraveski.github.io/claude-juice/web/)
 
-[![The live customizer: click a look, fine-tune it, then copy one command](docs/images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
+[![The live customizer 2.0: click a look, scrub width, fine-tune it, then copy one command](docs/images/customizer.gif)](https://zdraveski.github.io/claude-juice/web/)
 
 ## What the colours mean
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/colours-dark.png">
-  <img src="docs/images/colours-light.png" alt="Green means plenty left, amber with ! means a bit fast, and red with !! means nearly out and says when it runs out.">
+  <img src="docs/images/colours-light.png" alt="Green means plenty left, amber with ! means a bit fast, violet is Fable while fine, and red with !! means nearly out and says when it runs out.">
 </picture>
 
-- Green: plenty left. A thin line on the battery marks an even pace.
-- Amber with `!` (or the face or shape you picked): you are going a bit fast. At this pace you will use most of it before it resets.
-- Red with `!!` (or the face or shape you picked): nearly empty, or half used and heading for empty before the reset.
+- **Green**: plenty left. A thin line on the battery marks an even pace.
+- **Amber with `!`** (or the face, shape or edge you picked): going fast or burning in a burst—at this pace you will use most of it before it resets.
+- **Red with `!!`**: nearly empty, or heading for empty before the reset.
 
-An amber or red battery also says when it runs out, for example "runs out ~4:04 PM, resets in 2h 10m". The [guide](docs/guide.md#what-the-batteries-mean) has the exact rules.
+An amber or red battery on track to run out also says when, for example `runs out ~4:04 PM · resets in 2h 10m` (or `~16:04` with `clock=24h`). The [guide](docs/guide.md#what-the-batteries-mean) has the exact rules.
 
-Session, Weekly and Memory come from Claude Code. Fable comes from one extra request to Anthropic, so it may stop working if that changes. The other three keep working. Session, Weekly and Memory were checked once against Anthropic's usage page, on a Max account. Pro is not checked. [FAQ](docs/faq.md#why-does-it-differ-from-usage) says what to compare.
+Session, Weekly and Memory come directly from Claude Code or Antigravity CLI. On Claude Code, Fable comes from one optional background lookup to Anthropic (`api.anthropic.com`), so it may stop working if that changes while the others keep working.
 
 ## Make it yours
 
-Pick one of 15 ready-made looks, then change the layout, colours or battery style. Each card is drawn only 53 columns wide, so a look that needs more room shortens its reset wording to fit.
+Pick one of **18 ready-made looks**, **7 layouts** (including Two-row `stack`), **14 colour sets** (or custom `#rrggbb`), **6 battery skins**, and **20 shapes**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/looks-grid-dark.png">
-  <img src="docs/images/looks-grid-light.png" alt="Six of the 15 ready-made looks as cards: Juice, Spotlight, Everything, Retro phone, Capsule and Colour-blind friendly. Each shows Session 47% and Weekly 52% in its own style.">
+  <img src="docs/images/looks-grid-light.png" alt="Six of the 18 ready-made looks as cards: Juice, Split pane, Developer, Burn pulse, Spotlight and Capsule.">
 </picture>
 
-Type `/juice` and say what you want in your own words:
+Type `/juice` in chat (or run `juice` directly in your terminal with zero LLM tokens):
 
 ```
-/juice looks                       # list all 15 looks, numbered
-/juice look 7                      # switch to number 7
-/juice use the quiet look
+/juice looks                       # list all 18 looks, numbered
+/juice look 16                     # switch to Split pane (two rows)
+/juice use the developer look      # folder, git branch, tokens & batteries
+/juice set clock=24h alerts=early  # 24-hour clock & earlier warnings
+/juice status                      # local usage & pace dashboard
 /juice my terminal is light        # if the text is hard to read
 ```
 
-All commands are in [docs/commands.md](docs/commands.md). Every look, layout and colour set is in the [guide](docs/guide.md).
+Use juice outside chat too:
 
-The pictures here show VS Code's round battery ends. Other terminals show plain ends. `/juice use round ends` switches the round ones on.
+```bash
+juice status                       # rich dashboard (zero tokens)
+juice status --tmux                # native tmux status-right bar
+juice status --oneline --width 60  # Starship / shell prompt
+juice status --json                # Waybar / SketchyBar / scripts
+juice looks --color                # truecolor previews in your own terminal
+```
+
+All commands are in [docs/commands.md](docs/commands.md). Every look, layout, shape and colour set is in the [guide](docs/guide.md).
+
+The pictures here show rounded battery ends (on automatically in VS Code, Kitty, WezTerm and Ghostty). Other terminals show plain ends until `/juice use round ends` turns them on.
 
 ## Safe to try
 
-- Setup saves your old status line first. `/juice restore` puts it back. It also writes files only in your Claude folder.
-- The only thing juice sends anywhere is one usage request to `api.anthropic.com`, and only while the Fable battery is on. juice asks before it reads your Claude login for that, unless you already had the Fable battery before 1.4.0 on Windows or Linux. No telemetry, no analytics.
-- It has no dependencies, and adds about 60 ms to Node starting on an old laptop. It refreshes once a minute.
-- Open source under MIT. Over 500 automated tests run in CI on Windows, macOS and Linux.
+- Setup saves your old status line first. `/juice restore` puts it back. All files stay inside your Claude (`~/.claude`) or Antigravity (`~/.gemini/antigravity-cli`) folder.
+- **Privacy**: Zero telemetry, zero analytics, zero external font requests in the customizer. The only network request juice ever makes is one optional usage lookup to `api.anthropic.com` on Claude Code while Fable is on—only after you say yes.
+- **Fast & zero dependencies**: Adds ~60 ms on top of Node startup (budget enforced at <= 75 ms in CI). Built-in git branch reads `.git/HEAD` directly in `< 0.3 ms` with zero shell spawns.
+- Open source under MIT. Over 700 automated tests, dual-host E2E checks, and Playwright browser checks run in CI on Windows, macOS and Linux.
 
-juice is new and small. Bug reports are read. [Privacy](docs/privacy.md) has the details, with links to the code that reads your login.
+[Privacy](docs/privacy.md) has the details, with links to the exact code.
 
 <details>
 <summary>Update, fix or remove juice</summary>
 
-- Update: open `/plugin`, pick juice, update it, then restart Claude Code. [What's new](CHANGELOG.md) lists each version.
-- Fix: type `/juice doctor`. [Troubleshooting](docs/troubleshooting.md) covers common problems and uninstalling.
-- If Claude Code does not know `/juice` after install, restart it and type `/juice setup` again.
+- **Update**: open `/plugin`, pick juice, update it, then restart Claude Code or `agy`. [What's new](CHANGELOG.md) lists each version.
+- **Fix**: type `/juice doctor` (or `juice doctor --json`). [Troubleshooting](docs/troubleshooting.md) covers common problems and uninstalling.
+- **Reset or move settings**: `/juice reset` restores visual defaults (keeping Fable and badges); `/juice export` and `/juice import` move settings cleanly between machines.
 
 </details>
 

@@ -8,6 +8,7 @@ import { loadSettings } from './settings.js';
 import { readFetched, FABLE_REFRESH } from './fetched.js';
 import { detectTerminal, readClaudeTheme, columnsOf } from './terminal.js';
 import { remember } from './lastseen.js';
+import { readGitBranch } from './git.js';
 import { normalize } from './data.js';
 import { render } from './render/index.js';
 import { strip, dim, vis, cut } from './render/ansi.js';
@@ -39,15 +40,24 @@ export async function runStatusLine({ stdinText, env, now, platform, spawnDetach
     const fetched = isAgy ? { reading: null, due: false } : readFetched(p, settings.fable, platform, now);
     if (fetched.reading) extras.fetched = fetched.reading;
 
+    // Zero-spawn git branch reader runs only when branch is enabled in show.
+    if (stdin && settings.show.includes('branch')) {
+      const branch = readGitBranch(stdin?.workspace?.current_dir || stdin?.cwd);
+      if (branch) extras.branch = branch;
+    }
+
     // A badge that fails to load costs the badges, never the line.
     let key = null, badges = null, bd = null;
     try {
       bd = stdin && settings.badges.length > 0 ? await import('./badges.js') : null;
       const mine = bd ? bd.approved(p, settings.badges) : []; // only badges this computer approved ever run
       key = mine.length ? bd.badgeKey(stdin) : null;
-      badges = mine.length ? bd.readBadges(p, key, now, mine.map((b) => b.command)) : null;
+      badges = mine.length ? bd.readBadges(p, key, now, mine) : null;
     } catch { key = badges = null; }
-    if (badges) extras.badges = badges.texts;
+    if (badges) {
+      extras.badges = badges.left;
+      if (badges.right.length) extras.badgesRight = badges.right;
+    }
 
     const data = normalize(stdin, { ...extras, host: p.host }, now);
     const terminal = detectTerminal({ env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: stdin?.terminal_width });
@@ -58,7 +68,8 @@ export async function runStatusLine({ stdinText, env, now, platform, spawnDetach
     if (!isAgy && data.account === 'subscriber' && fetched.due && takeLock(p, FABLE_REFRESH.lock, now, FABLE_REFRESH.holdMs)) {
       quiet(() => spawnDetached([FABLE_REFRESH.command]));
     }
-    if (badges?.stale && takeLock(p, bd.BADGE_REFRESH.lock(key), now, bd.BADGE_REFRESH.holdMs)) {
+    const badgeHold = Math.min(bd?.BADGE_REFRESH.holdMs ?? 6000, badges?.minFresh ?? 6000);
+    if (badges?.stale && takeLock(p, bd.BADGE_REFRESH.lock(key), now, badgeHold)) {
       quiet(() => {
         writeAtomic(bd.BADGE_REFRESH.stash(p, key), stdinText, HOT_WRITE); // raw text: the refresher pipes it to each command
         spawnDetached(isAgy ? ['--host', 'antigravity', bd.BADGE_REFRESH.command, key] : [bd.BADGE_REFRESH.command, key]);

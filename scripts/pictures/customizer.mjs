@@ -60,8 +60,8 @@ const click = async (sel) => {
   await pg.mouse.click(cur[0], cur[1]); await pg.waitForTimeout(120); await frame(1); await frame(0.5); await hold(0.9); };
 
 await hold(0.5);
-await click(look('spotlight'));
-await click(look('basics'));
+await click(look('split'));
+await click(look('pulse'));
 await click('[data-preset=ocean]');
 await click('#copy');
 await click(look('juice'));

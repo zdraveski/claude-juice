@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { cut, ESCAPES } from './render/ansi.js';
 import { readJson, readText, writeAtomic, writeJsonAtomic, withFileLock, removeOld, holdLock } from './cache.js';
 import { loadSettings, updateSettings } from './settings.js';
-import { sanitize, ENV_NAME, MAX_ENV } from './schema.js';
+import { sanitize, ENV_NAME, MAX_ENV, BADGE_SHELLS, BADGE_POSITIONS } from './schema.js';
 
 // Escapes control chars, BiDi overrides, and invisible/zero-width marks into visible tokens
 // so reviewing or listing a badge command can never hide payloads or emit terminal escapes.
@@ -58,7 +58,9 @@ export const BADGE_REFRESH = {
 };
 
 export function badgeKey(stdin) {
-  const text = `${stdin?.session_id}\0${stdin?.workspace?.current_dir}`;
+  const sid = stdin?.session_id || stdin?.conversation_id;
+  const cwd = stdin?.workspace?.current_dir || stdin?.cwd;
+  const text = `${sid}\0${cwd}`;
   return createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 // What refresh-badges accepts as a key: what badgeKey makes, and nothing that could reach outside the cache folder.
@@ -69,11 +71,37 @@ const file = (p, key) => join(p.cacheDir, 'badges', `${key}.json`);
 // Texts are matched by command, not position, so removing a badge never shows its text in another's place.
 const textFor = (c, command) => (Array.isArray(c?.commands) && Array.isArray(c.texts) ? c.texts[c.commands.indexOf(command)] : undefined);
 
-export function readBadges(p, key, now, commands) {
+export function readBadges(p, key, now, badgesOrCommands) {
   const c = readJson(file(p, key));
-  const age = now.getTime() - c?.at;
+  const tNow = now.getTime();
+  const age = tNow - c?.at;
+  const list = badgesOrCommands.map((b) => (typeof b === 'string' ? { command: b } : b));
+  const freshMs = (b) => (Number.isInteger(b.interval) ? b.interval * 1000 : FRESH_MS);
+  const minFresh = list.length ? list.reduce((min, b) => Math.min(min, freshMs(b)), Infinity) : FRESH_MS;
+  const ranAtFor = (cmd) => {
+    const idx = Array.isArray(c?.commands) ? c.commands.indexOf(cmd) : -1;
+    const t = idx >= 0 && Array.isArray(c?.ranAt) ? c.ranAt[idx] : undefined;
+    return typeof t === 'number' ? t : c?.at;
+  };
+  const format = (b) => {
+    const t = textFor(c, b.command);
+    if (typeof t !== 'string' || !t) return '';
+    const cleaned = cleanBadge(t);
+    if (!cleaned) return '';
+    return b.label ? cleanBadge(`${b.label} ${cleaned}`) : cleaned;
+  };
+  const left = [], right = [], texts = [];
+  let stale = list.length ? false : !(age >= 0 && age <= FRESH_MS);
+  for (const b of list) {
+    const out = format(b);
+    texts.push(out);
+    if (b.position === 'right') right.push(out);
+    else left.push(out);
+    const bAge = tNow - ranAtFor(b.command);
+    if (!(bAge >= 0 && bAge <= freshMs(b))) stale = true;
+  }
   // Cleaned again: the cache is a file anyone could have edited, and the terminal obeys what it is sent.
-  return { texts: commands.map((cmd) => { const t = textFor(c, cmd); return typeof t === 'string' ? cleanBadge(t) : ''; }), stale: !(age >= 0 && age <= FRESH_MS) };
+  return { texts, left, right, stale, minFresh };
 }
 
 // child_process is loaded only when a command runs: the status line reads badges far more often than it runs them.
@@ -89,13 +117,27 @@ function killTree(child) {
   try { child.stdout.destroy(); } catch {}
 }
 
-export function run(command, { input, timeoutMs, cwd, env }) {
+function spawnSpec(command, shell, platform = process.platform, env = process.env) {
+  if (!shell || shell === 'auto') return { file: command, args: null, shellOpt: true };
+  if (shell === 'cmd') return platform === 'win32'
+    ? { file: command, args: null, shellOpt: env?.ComSpec || process.env.ComSpec || join(env?.SystemRoot ?? process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe') }
+    : { file: command, args: null, shellOpt: true };
+  if (shell === 'pwsh') return { file: platform === 'win32' ? 'pwsh.exe' : 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', command], shellOpt: false };
+  if (shell === 'bash') return { file: 'bash', args: ['-c', command], shellOpt: false };
+  return { file: command, args: null, shellOpt: true };
+}
+
+export function run(command, { input, timeoutMs, cwd, env, shell = 'auto' }) {
   return new Promise((resolve) => {
     let out = '', done = false;
     const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
     let child;
+    const spec = spawnSpec(command, shell, process.platform, env);
     // stderr is never read, so it is not opened: a helper the command starts could otherwise hold it, and us, open.
-    try { child = spawn(command, { shell: true, cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return resolve({ ok: false, stdout: '' }); }
+    try {
+      const opts = { cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] };
+      child = spec.args ? spawn(spec.file, spec.args, opts) : spawn(spec.file, { ...opts, shell: spec.shellOpt });
+    } catch { return resolve({ ok: false, stdout: '' }); }
     const timer = setTimeout(() => { killTree(child); finish({ ok: false, stdout: '' }); }, timeoutMs);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => { if (out.length < MAX_OUT) out = (out + d).slice(0, MAX_OUT); });
@@ -155,14 +197,23 @@ function secret(p, create) {
     return replacement;
   });
 }
-const sign = (key, command) => createHmac('sha256', key).update(command).digest('hex');
+const signV1 = (key, command) => createHmac('sha256', key).update(command).digest('hex');
+const signV2 = (key, command, shell = 'auto') => createHmac('sha256', key).update(`v2\0${shell}\0${command}`).digest('hex');
 
-// The command, approved on this computer.
-export const approve = (p, command) => ({ command, sig: sign(secret(p, true), command) });
+// The command (plus optional non-default shell), approved on this computer.
+export const approve = (p, command, shell = 'auto') => ({
+  command,
+  sig: shell && shell !== 'auto' ? signV2(secret(p, true), command, shell) : signV1(secret(p, true), command),
+});
 
 export function approved(p, badges) {
   const key = badges.some((b) => b.sig) ? secret(p, false) : null;
-  return key ? badges.filter((b) => b.sig === sign(key, b.command)) : [];
+  if (!key) return [];
+  return badges.filter((b) => {
+    const shell = b.shell ?? 'auto';
+    if (shell !== 'auto') return b.sig === signV2(key, b.command, shell);
+    return b.sig === signV1(key, b.command) || b.sig === signV2(key, b.command, 'auto');
+  });
 }
 
 export async function refreshBadges({ p, settings, key, stdinText, runImpl = run, now = Date.now(), env = process.env }) {
@@ -170,21 +221,46 @@ export async function refreshBadges({ p, settings, key, stdinText, runImpl = run
     const prev = readJson(file(p, key));
     const ok = approved(p, settings.badges), commands = ok.map((b) => b.command);
     // The old text of a failing command is kept only briefly after its last success: an old branch name is not current.
-    const okAtFor = (c) => prev?.okAt?.[prev.commands?.indexOf(c)];
+    const idxFor = (c) => (Array.isArray(prev?.commands) ? prev.commands.indexOf(c) : -1);
+    const okAtFor = (c) => { const i = idxFor(c); return i >= 0 ? prev?.okAt?.[i] : undefined; };
+    const ranAtFor = (c) => { const i = idxFor(c); return i >= 0 ? prev?.ranAt?.[i] : undefined; };
     const keep = (c) => {
       const okAt = okAtFor(c);
-      return typeof okAt === 'number' && now - okAt >= 0 && now - okAt <= GRACE_MS ? [textFor(prev, c) ?? '', okAt] : ['', undefined];
+      return typeof okAt === 'number' && now - okAt >= 0 && now - okAt <= GRACE_MS ? [textFor(prev, c) ?? '', okAt, now] : ['', undefined, now];
     };
-    // Claude's current folder, which the cache key already uses: a command like git branch must see that repo.
+    // Host's current folder, which the cache key already uses: a command like git branch must see that repo.
     let cwd;
-    try { const d = JSON.parse(stdinText)?.workspace?.current_dir; if (typeof d === 'string' && statSync(d).isDirectory()) cwd = d; } catch {}
-    const results = await Promise.all(ok.map(async ({ command, env: extra }) => {
+    try {
+      const parsed = JSON.parse(stdinText);
+      const d = parsed?.workspace?.current_dir || parsed?.cwd;
+      if (typeof d === 'string' && statSync(d).isDirectory()) cwd = d;
+    } catch {}
+    const intervalMsOf = (b) => (Number.isInteger(b.interval) ? b.interval * 1000 : FRESH_MS);
+    const isDue = (b) => {
+      const prevRan = ranAtFor(b.command);
+      return !(typeof prevRan === 'number' && now - prevRan >= 0 && now - prevRan < intervalMsOf(b));
+    };
+    const selective = ok.some(isDue);
+    const results = await Promise.all(ok.map(async (b) => {
+      const { command, env: extra, shell } = b;
+      // When a faster badge triggers a refresh, keep still-fresh slower badges without re-running them.
+      if (selective && !isDue(b)) {
+        return [textFor(prev, command) ?? '', okAtFor(command), ranAtFor(command)];
+      }
       try {
-        const r = await runImpl(command, { input: stdinText, timeoutMs: TIMEOUT_MS, cwd, env: badgeEnv(env, extra) });
-        return r.ok ? [cleanBadge(r.stdout), now] : keep(command);
+        const r = await runImpl(command, { input: stdinText, timeoutMs: TIMEOUT_MS, cwd, env: badgeEnv(env, extra), shell: shell ?? 'auto' });
+        return r.ok ? [cleanBadge(r.stdout), now, now] : keep(command);
       } catch { return keep(command); }
     }));
-    try { writeJsonAtomic(file(p, key), { texts: results.map((r) => r[0]), commands, okAt: results.map((r) => r[1] ?? null), at: now }); } catch {
+    try {
+      writeJsonAtomic(file(p, key), {
+        texts: results.map((r) => r[0]),
+        commands,
+        okAt: results.map((r) => r[1] ?? null),
+        ranAt: results.map((r) => r[2] ?? now),
+        at: now,
+      });
+    } catch {
       holdLock(p, BADGE_REFRESH.lock(key), now, GRACE_MS); // not saved, so every draw would run the commands again
     }
   } catch {}
@@ -207,6 +283,21 @@ export function checkEnv(env) {
   if (env.length > MAX_ENV) throw new Error(`A badge can see at most ${MAX_ENV} extra variables.`);
 }
 
+export function checkBadgeOpts({ interval, position, label, shell } = {}) {
+  if (interval !== undefined && (!Number.isInteger(interval) || interval < 5 || interval > 300)) {
+    throw new Error('Badge --interval must be a whole number of seconds from 5 to 300.');
+  }
+  if (position !== undefined && !BADGE_POSITIONS.includes(position)) {
+    throw new Error(`Badge --position must be one of: ${BADGE_POSITIONS.join(', ')}.`);
+  }
+  if (shell !== undefined && !BADGE_SHELLS.includes(shell)) {
+    throw new Error(`Badge --shell must be one of: ${BADGE_SHELLS.join(', ')}.`);
+  }
+  if (label !== undefined && (typeof label !== 'string' || label.trim().length > 16)) {
+    throw new Error('Badge --label must be at most 16 characters.');
+  }
+}
+
 // The badges as juice.json holds them, and where each one this version can read sits: add and remove edit these, so an
 // entry it can't read (a newer juice's, or one gone wrong) and any field it doesn't know stay as they are.
 function rawBadges(file) {
@@ -214,19 +305,38 @@ function rawBadges(file) {
   return { all, valid: all.flatMap((b, i) => (sanitize({ badges: [b] }, { allowBadges: true }).settings.badges.length ? [i] : [])) };
 }
 
-export function addBadge(p, command, env = []) {
+export function addBadge(p, command, env = [], opts = {}) {
   updateSettings(p, ({ file, settings }) => {
     if (typeof command !== 'string' || command.length < 1 || command.length > 500) throw new Error('A badge command must be 1 to 500 characters.');
     checkEnv(env);
-    const badge = { ...approve(p, command), ...(env.length ? { env } : {}) };
-    // The same command again takes its new variables in place. A copy this computer never approved (from a copied
+    checkBadgeOpts(opts);
+    const shell = opts.shell && opts.shell !== 'auto' ? opts.shell : undefined;
+    const position = opts.position && opts.position !== 'left' ? opts.position : undefined;
+    const interval = Number.isInteger(opts.interval) ? opts.interval : undefined;
+    const label = typeof opts.label === 'string' && opts.label.trim() ? opts.label.replace(/[\x00-\x1f\x7f-\x9f]+/g, '').trim().slice(0, 16) : undefined;
+    const badge = {
+      ...approve(p, command, shell ?? 'auto'),
+      ...(env.length ? { env } : {}),
+      ...(interval !== undefined ? { interval } : {}),
+      ...(position !== undefined ? { position } : {}),
+      ...(label !== undefined ? { label } : {}),
+      ...(shell !== undefined ? { shell } : {}),
+    };
+    // The same command again takes its new variables/options in place. A copy this computer never approved (from a copied
     // juice.json) is approved where it stands, so it keeps its place.
     const ok = new Set(approved(p, settings.badges)), same = (b) => b.command === command;
     const i = [settings.badges.findIndex((b) => same(b) && ok.has(b)), settings.badges.findIndex(same)].find((n) => n >= 0) ?? -1;
     const { all, valid } = rawBadges(file);
     const badges = [...all];
     if (i < 0) badges.push(badge);
-    else { badges[valid[i]] = { ...all[valid[i]], ...badge }; if (!env.length) delete badges[valid[i]].env; }
+    else {
+      badges[valid[i]] = { ...all[valid[i]], ...badge };
+      if (!env.length) delete badges[valid[i]].env;
+      if (interval === undefined) delete badges[valid[i]].interval;
+      if (position === undefined) delete badges[valid[i]].position;
+      if (label === undefined) delete badges[valid[i]].label;
+      if (shell === undefined) delete badges[valid[i]].shell;
+    }
     return { changes: { badges } };
   });
 }
@@ -236,7 +346,16 @@ export function addBadge(p, command, env = []) {
 export function badgeList(p, settings = loadSettings(p).settings) {
   const { badges } = settings, ok = new Set(approved(p, badges));
   const first = (c) => badges.findIndex((b) => b.command === c && ok.has(b)) + 1;
-  return badges.map((b) => ({ command: b.command, env: b.env ?? [], approved: ok.has(b), first: first(b.command) }));
+  return badges.map((b) => ({
+    command: b.command,
+    env: b.env ?? [],
+    ...(b.interval !== undefined ? { interval: b.interval } : {}),
+    ...(b.position !== undefined ? { position: b.position } : {}),
+    ...(b.label !== undefined ? { label: b.label } : {}),
+    ...(b.shell !== undefined ? { shell: b.shell } : {}),
+    approved: ok.has(b),
+    first: first(b.command),
+  }));
 }
 
 export function removeBadge(p, n) {

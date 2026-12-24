@@ -2,69 +2,60 @@
 
 [juice](../README.md) · [Guide](guide.md) · [Commands](commands.md) · [FAQ](faq.md) · [Badges](badges.md) · [Troubleshooting](troubleshooting.md) · [Privacy](privacy.md)
 
-A badge shows the output of a command you choose, at the start of the status line. For example:
+> **Tip**: If you only want your current git branch or project folder, you don't need a badge anymore—use the built-in zero-spawn `branch` and `folder` items (`/juice set look=dev` or add `folder,branch` to `show`).
 
-```
-/juice badges add 'git branch --show-current'
-```
-
-juice shows you the command first, then adds it. The current branch name then shows in your status line.
-
-Badges are optional. They update about every 30 seconds while you work.
-
-## Add, list and remove
-
-- Add one with `/juice badges add`.
-- See yours, numbered, with `/juice badges list`. It shows the first word of each command. `/juice badges list --show` shows the whole command and asks first.
-- Remove the first one with `/juice badges remove 1`. It asks first.
-
-Don't put passwords or API keys in a badge command. juice runs it as typed, and the chat can see it.
-
-## Limits
-
-- Only the first line of the output shows, up to 40 characters.
-- A command that takes longer than 2 seconds is stopped. It keeps its last text.
-- The command gets the same details Claude Code gives the status line: the folder, chat and cost.
-- A badge runs in the folder Claude Code is working in. A `git` badge there also follows that folder's own git settings, which can start other programs. Take care in a folder someone handed you. A cloned project does not bring its settings along.
-- Badges are the first thing a narrow window hides.
-
-## Environment variables
-
-A badge command sees only the basics a shell and everyday programs need, such as `PATH`, your home folder, the temp folder, the language, your `CLAUDE_CONFIG_DIR` and certificate paths.
-
-Keys and tokens your terminal holds stay out, like `ANTHROPIC_API_KEY` or `GITHUB_TOKEN`. So do proxy addresses (`HTTPS_PROXY`), because they can hold a password.
-
-If a badge needs one, name it when you add the badge:
-
-```
-/juice badges add 'aws sts get-caller-identity --query Account' --env AWS_PROFILE
-```
-
-| You need | Do this |
-|---|---|
-| Several variables | Join them with commas and no spaces: `--env HTTPS_PROXY,HTTP_PROXY` |
-| A `gh` badge | Nothing, if you signed in with `gh auth login`. Add `--env GH_TOKEN` only if you sign in with that variable. |
-| A `git` badge over ssh | `--env SSH_AUTH_SOCK` |
-| To change the list | Add the same command again with the new list, or without `--env` to take them away |
-
-Only that badge sees the variable. `/juice badges list` shows the names, never the values.
-
-## On Windows
-
-Badge commands run in the Windows command prompt (cmd), not Git Bash, so write them for cmd. The single quotes around the whole command stay. Inside it, use double quotes, because cmd has no single quotes:
+A badge shows the output of a custom shell command at the start (or end) of the status line. For example:
 
 ```
 /juice badges add 'node -p "process.version"'
 ```
 
-cmd's own commands, like `echo`, turn letters such as e with an accent into plain ones. Programs like `git` show them as they are.
+juice shows you the command first, then adds it. Badges are optional and refresh every 30 seconds by default.
 
-Windows no longer searches the project folder for commands, so a program in your project folder is not found unless you write its full path. cmd also cannot start in a UNC folder, such as `\\wsl.localhost\...` or a network share, so badges there start in `C:\Windows` and a command like `git branch --show-current` does not see your project. UNC project folders are not supported.
+## Add, list and remove
+
+- Add or update one with `/juice badges add`.
+- See yours, numbered, with `/juice badges list`. It shows the first word of each command plus any options (`[15s, right, label:env, shell:pwsh]`). `/juice badges list --show` shows the whole command and asks first.
+- Remove the first one with `/juice badges remove 1`. It asks first.
+
+Don't put passwords or API keys in a badge command. juice runs it as typed, and the chat can see it.
+
+## Options (Badges v2)
+
+Pass any of these trailing flags after the quoted command (and before `--yes`):
+
+| Flag | Values | What it does |
+|:---|:---|:---|
+| `--env NAME,NAME` | Comma-separated variable names | Lets only this badge see those extra environment variables |
+| `--interval N` | `5` to `300` seconds (default `30`) | Custom refresh cadence for this badge |
+| `--position` | `left` (default) or `right` | Places the badge at the start or end of the line |
+| `--label TEXT` | Up to 16 characters | Short prefix printed before the command's output |
+| `--shell` | `auto` (default), `cmd`, `pwsh`, `bash` | Picks which shell runs the command (handy on Windows to use PowerShell 7 or Git Bash instead of `cmd.exe`) |
+
+Example:
+
+```
+/juice badges add 'git rev-list --count @{u}..HEAD' --interval 15 --position right --label ahead --shell bash
+```
+
+## Limits
+
+- Only the first line of the output shows, up to 40 characters.
+- A command that takes longer than 2 seconds is stopped. It keeps its last text briefly.
+- The command receives the host's status-line JSON on stdin (folder, chat, cost).
+- A badge runs in the current project folder (`workspace.current_dir` or `cwd`).
+- Badges are the first thing a narrow window hides.
+
+## Environment variables
+
+A badge command sees only basic environment variables (`PATH`, home/temp folders, locale, `CLAUDE_CONFIG_DIR`, `AGY_CONFIG_DIR`, `JUICE_HOST`, certificate paths). Keys and tokens (`ANTHROPIC_API_KEY`, `GITHUB_TOKEN`) and proxy URLs (`HTTPS_PROXY`) stay out unless you name them with `--env`.
+
+## On Windows
+
+By default (`--shell auto`), badge commands run in `cmd.exe`, where UNC paths (`\\wsl.localhost\...`) aren't supported. Pass `--shell bash` (Git Bash) or `--shell pwsh` (PowerShell 7) when you want POSIX or PowerShell syntax. Windows never searches the project folder for executables (`NoDefaultCurrentDirectoryInExePath=1`), so a planted `git.bat` in a cloned repo cannot hijack `git`.
 
 ## Badges only run where you added them
 
-Badges run only on the computer where you added them. If you copy `juice.json` somewhere else, add each badge again there.
-
-`/juice badges list` marks every badge that is not approved on this computer. To approve one, add the same command again. It keeps its place in the list. If the list calls a badge a copy of another one, remove that copy instead.
+Badges are signed with an HMAC secret in your local `juice-cache` (including any non-default `--shell` choice, so tampering `juice.json` cannot change how an approved command is parsed). If you copy `juice.json` to another computer, approve each badge again with `/juice badges add`.
 
 Questions? See the [FAQ](faq.md) or [Privacy](privacy.md).

@@ -2,26 +2,31 @@
 
 [juice](../README.md) · [Guide](guide.md) · [Commands](commands.md) · [FAQ](faq.md) · [Badges](badges.md) · [Troubleshooting](troubleshooting.md) · [Privacy](privacy.md)
 
-Type `/juice` in Claude Code, then a command or plain words. `/juice` is a Claude skill: Claude reads what follows, runs juice's local script and tells you what changed. That is one short chat turn, so it uses a little of your limits. The status line itself is a plain script and uses none. Badge changes ask you first. `/juice restore` puts your old status line back.
+Type `/juice` in Claude Code or Antigravity CLI (`agy`), then a command or plain words. You can also run `juice` directly from your terminal (`node <plugin>/bin/juice.js ...` or `juice ...` if linked via npm bin) using **zero LLM tokens**. Use `--host antigravity` or `--host claude` when targeting a specific app from a standalone shell.
 
 ## Commands
 
 | Command | What it does | Example |
 |:---|:---|:---|
 | `/juice` | Shows what is set and offers a look, the customizer or setup. | `/juice` |
-| `/juice get` | Shows your current settings. | `/juice get` |
-| `/juice looks` | Lists the 15 looks, numbered, with a preview of each. | `/juice looks` |
-| `/juice look <number>` | Switches to that look. | `/juice look 7` |
-| `/juice set key=value` | Changes one or more settings (see the next table). | `/juice set layout=panel colors=ocean` |
-| `/juice customize` | Opens the live customizer with your current settings. | `/juice customize` |
-| `/juice setup` | Makes juice your status line. It saves a copy of your current one first. | `/juice setup` |
+| `/juice get` | Shows your current settings as JSON. | `/juice get` |
+| `/juice looks` | Lists all 18 looks, numbered, with a preview of each. Add `--color` in a terminal for truecolor output. | `/juice looks` |
+| `/juice look <number>` | Switches to that look. | `/juice look 16` |
+| `/juice preview` | Renders your current settings in your terminal (`--width N`, `--state quiet\|busy\|trouble`, `--plan pro\|max\|gateway\|payg`, `--color`). | `juice preview --width 80 --color` |
+| `/juice status` | Local usage & pace dashboard from cached readings (`--oneline`, `--tmux`, `--json`, `--width N`). | `juice status --tmux` |
+| `/juice set key=value` | Changes one or more settings (see the table below). | `/juice set layout=stack clock=24h` |
+| `/juice customize` | Opens the live customizer with your current settings (and host). | `/juice customize` |
+| `/juice reset` | Resets visual settings to defaults (keeps Fable and badges; asks first). | `/juice reset` |
+| `/juice export` | Prints a shareable customizer link (`--json` for clean JSON; never includes Fable or badges). | `/juice export` |
+| `/juice import <link\|json>` | Safely imports visual settings from a link or JSON (never enables Fable or imports badges; asks first). | `/juice import 'https://...#c=...'` |
+| `/juice setup` | Makes juice your status line. Saves a copy of your current one first. | `/juice setup` |
 | `/juice restore` | Puts your old status line back. | `/juice restore` |
-| `/juice doctor` | Checks Node, your settings and what could hide the line, and says what to fix. | `/juice doctor` |
-| `/juice badges list` | Lists your badges. `--show` prints the full commands. | `/juice badges list` |
-| `/juice badges add` | Adds a badge. It shows the command and asks first. Add `--env NAME,NAME` after the command to let it see those variables (see [Badges](badges.md)). | `/juice badges add 'git branch --show-current'` |
-| `/juice badges remove <number>` | Removes a badge. It asks first. | `/juice badges remove 1` |
+| `/juice doctor` | Checks Node, your install, settings, badges and last error (`--json` for structured output). | `/juice doctor` |
+| `/juice badges list` | Lists your badges. `--show` prints full commands. | `/juice badges list` |
+| `/juice badges add` | Adds or updates a badge. Supports `--env`, `--interval`, `--position`, `--label`, `--shell`. | `/juice badges add 'git status -s' --interval 15 --position right` |
+| `/juice badges remove <number>` | Removes a badge (asks first). | `/juice badges remove 1` |
 
-In plain words, the same things work: `/juice use the quiet look`, `/juice hide the cost`, `/juice my terminal is light`. Badges are covered in [Badges](badges.md).
+In plain words, the same things work in chat: `/juice use the split pane look`, `/juice use 24-hour time`, `/juice warn me earlier`, `/juice my terminal is light`. Badges are covered in [Badges](badges.md).
 
 ## Settings
 
@@ -29,29 +34,28 @@ Each row is one `key=value` for `/juice set`. The default is first.
 
 | Key | Values | Example |
 |:---|:---|:---|
-| `layout` | `bar` (default), `segments`, `focus`, `panel`, `pills`, `tank` | `/juice set layout=pills` |
-| `show` | A comma list, in order, from `model`, `effort`, `memory`, `session`, `fable`, `week`, `budget` | `/juice set show=model,session,week` |
+| `layout` | `bar` (default), `segments`, `focus`, `panel`, `pills`, `tank`, `stack` | `/juice set layout=stack` |
+| `show` | Comma list, in order, from `model`, `effort`, `folder`, `branch`, `memory`, `tokens`, `session`, `fable`, `week`, `budget`, `duration` | `/juice set show=model,folder,branch,memory,tokens,session,week` |
 | `order` | `yours` (default), `urgent`, `fullest` | `/juice set order=urgent` |
 | `cost` | `auto` (default), `on`, `off` | `/juice set cost=off` |
-| `look` | ([pictures and notes](guide.md#ready-made-looks)) `juice`, `basics`, `spotlight`, `everything`, `retro`, `quiet`, `nightowl`, `easy`, `colorblind`, `anywhere`, `costwatch`, `fablefirst`, `capsule`, `roadtrip`, `sand` | `/juice set look=quiet` |
+| `look` | ([pictures and notes](guide.md#ready-made-looks)) `juice`, `basics`, `spotlight`, `everything`, `retro`, `quiet`, `nightowl`, `easy`, `colorblind`, `anywhere`, `costwatch`, `fablefirst`, `capsule`, `roadtrip`, `sand`, `split`, `dev`, `pulse` | `/juice set look=dev` |
 | `colors` | ([colour sets](guide.md#colour-sets)) `claude` (default), `frost`, `calm`, `safe`, `bold`, `ocean`, `midnight`, `vampire`, `candy`, `forest`, `sunset`, `solar`, `rose`, `terminal`, or your own | `/juice set colors=ocean` |
 | `ends` | `auto` (default), `round`, `plain` | `/juice set ends=plain` |
-| `battery` | `glossy` (default), `classic`, `outline`, `hot`, `liquid`, `pace`, `pie`, `sand`, `slider`, `race`, `lives`, `dots`, `chevrons`, `ruler`, `clock`, `led`, `blocks`, `twin`, `tiers`, `forecast`, `redline`, `fire` | `/juice set battery=outline` |
+| `battery` | `glossy` (default), `classic`, `outline`, `hot`, `liquid`, `pace`, `pie`, `sand`, `slider`, `race`, `lives`, `dots`, `chevrons`, `ruler`, `clock`, `led`, `blocks`, `twin`, `tiers`, `forecast`, `redline`, `fire`, `spark`, `vu`, `fuse`, `ascii` | `/juice set battery=spark` |
 | `marks` | `classic` (default), `faces`, `shapes`, `spine` | `/juice set marks=faces` |
 | `terminal` | `auto` (default), `dark`, `light` | `/juice set terminal=light` |
 | `truecolor` | `auto` (default), `on`, `off` | `/juice set truecolor=on` |
 | `refills` | `always` (default), `warnings` (reset times only when something needs you) | `/juice set refills=warnings` |
-| `motion` | `off` (default), `on` | `/juice set motion=on` |
-| `fable` | `auto` (default), `on`, `off` | `/juice set fable=on` |
+| `clock` | `auto` (default, 12-hour), `12h`, `24h` | `/juice set clock=24h` |
+| `resets` | `auto` (default, smart), `countdown`, `clock` | `/juice set resets=countdown` |
+| `alerts` | `default` (default, balanced), `early`, `late` | `/juice set alerts=early` |
+| `motion` | `off` (default), `on` (Claude Code only; stays still on Antigravity) | `/juice set motion=on` |
+| `fable` | `auto` (default), `on`, `off` (Claude Code only) | `/juice set fable=on` |
 
 Notes:
 
-- `look` sets layout, show, order, colors, cost, refills and ends in one go. `look=sand` also sets `battery=sand`, and any other look puts `battery=sand` back to `glossy`. Put other keys after it. See the [guide](guide.md#ready-made-looks).
-- `layout` names: `pills` is Capsules, `tank` is Fuel tank, `focus` is Tightest first, `segments` is Classic segments.
-- `show` uses `week` for Weekly.
-- The setting is spelled `colors`. The text elsewhere says colours.
-- `colors` of your own: `dark:#rrggbb,#rrggbb,#rrggbb,#rrggbb/light:#rrggbb,#rrggbb,#rrggbb,#rrggbb`. The four colours are plenty left, going fast, almost empty, accent. juice saves what you type and warns when one is hard to read.
-- `fable=on` reads your Claude login. See [Privacy](privacy.md). Only you can turn it on, with `/juice set`. A shared customizer link never does.
-- Battery styles draw only in the `bar` and `focus` layouts.
-- `truecolor` forces full colour on or off for terminals that report it wrongly.
-- `/juice set` with a value juice cannot use changes nothing and says why. A `show` list with one wrong name keeps the right names and says which one it left out.
+- `look` sets `layout`, `show`, `order`, `colors`, `cost`, `refills` and `ends` in one go. `look=sand` also sets `battery=sand` and `look=pulse` sets `battery=spark`; picking any other look puts those back to `glossy`. Put other keys after `look=`.
+- `layout` names: `stack` is Two-row, `pills` is Capsules, `tank` is Fuel tank, `focus` is Tightest first, `segments` is Classic segments.
+- Battery skins and shapes draw in `bar`, `focus` and `stack`.
+- `folder`, `branch`, `tokens` and `duration` are opt-in (not in the default `juice` look) and spawn zero subprocesses.
+- `fable=on` reads your Claude login (Claude Code only). See [Privacy](privacy.md). Only you can turn it on with `/juice set`; share links and `/juice import` never do.

@@ -3,9 +3,18 @@ const NOW = new Date(2026, 9, 28, 14, 20);
 const H5 = 5 * 3600, D7 = 7 * 86400;
 const lim = (used, secsLeft, windowSec) => ({ used, resetsAt: new Date(NOW.getTime() + secsLeft * 1000), windowSec });
 // Fable resets together with the weekly limit, as it does for real accounts.
-const sample = (effort, memoryUsed, costUsd, session, week, fableUsed) => ({
-  now: NOW, model: { name: 'Opus 5.5', isFable: false }, effort, memoryUsed, costUsd,
-  account: 'subscriber', badges: [], limits: { session: lim(...session, H5), week: lim(...week, D7), fable: lim(fableUsed, week[1], D7) },
+const sample = (effort, memoryUsed, costUsd, session, week, fableUsed, extra = {}) => ({
+  now: NOW, model: { name: 'Opus 5.5', isFable: false }, effort,
+  folder: 'checkout-app', branch: 'main',
+  memoryUsed, tokens: { used: Math.round((memoryUsed / 100) * 200000), size: 200000 }, cacheHitPct: 84,
+  durationMs: 14 * 60000, costUsd,
+  account: 'subscriber', badges: [],
+  limits: {
+    session: lim(...session, H5),
+    week: lim(...week, D7),
+    fable: lim(fableUsed, week[1], D7),
+  },
+  ...extra,
 });
 
 export const SAMPLES = {
@@ -18,5 +27,20 @@ export function withAccount(data, plan) {
   const out = { ...data, limits: { ...data.limits } };
   if (plan === 'pro') delete out.limits.fable;
   if (plan === 'payg') { out.account = 'payg'; out.limits = {}; }
+  if (plan === 'gateway') {
+    out.account = 'gateway';
+    out.limits = {
+      budget: { used: 63, resetsAt: new Date(NOW.getTime() + 10 * 86400 * 1000), windowSec: null, usedUsd: 314.12, limitUsd: 500, period: 'monthly' },
+    };
+  }
+  return out;
+}
+
+export function withHost(data, host) {
+  if (host !== 'antigravity') return data;
+  const out = { ...data, host: 'antigravity', pool: 'gemini', hasBothPools: true, limits: { ...data.limits } };
+  delete out.limits.fable;
+  out.model = { name: 'Gemini 4 Neon', isFable: false };
+  out.tokens = { used: Math.round((out.memoryUsed / 100) * 1048576), size: 1048576 };
   return out;
 }

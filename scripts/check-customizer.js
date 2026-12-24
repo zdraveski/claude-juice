@@ -69,11 +69,11 @@ const cmd = (page) => page.textContent('#cmd');
 // ---- the customizer page, web/index.html ----
 const NEXT_ORIGIN = () => new URL(url).origin;
 
-test('loads with no errors, stays on its own origin, and both fonts load', async () => {
+test('loads with no errors, stays on its own origin, and bundled fonts load', async () => {
   const { page, errors, requests } = await open();
   await page.evaluate(() => document.fonts.ready);
-  assert.ok(await page.evaluate(() => document.fonts.check('700 20px Syne') && document.fonts.check('16px "Instrument Sans"')));
-  assert.equal(await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length), 2);
+  assert.ok(await page.evaluate(() => document.fonts.check('700 20px Syne') && document.fonts.check('16px "Instrument Sans"') && document.fonts.check('14px "JetBrains Mono"')));
+  assert.equal(await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length), 3);
   assert.deepEqual(requests.filter((u) => !u.startsWith(NEXT_ORIGIN()) && !u.startsWith('data:')), []);
   assert.deepEqual(errors, []);
 });
@@ -158,13 +158,13 @@ test('a click inside the dialog stays open, a click on the backdrop closes it, a
   assert.equal(await page.evaluate(() => document.getElementById('install').open), false, 'a click on the backdrop closes it');
 });
 
-test('Install opens a dialog of four commands, each Copy puts its own command on the clipboard, Esc gives focus back', async () => {
+test('Install opens a dialog of four Claude commands, each Copy puts its own command on the clipboard, Esc gives focus back', async () => {
   const { page } = await open();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
   await page.getByRole('button', { name: 'First time? Install juice' }).click();
   assert.equal(await page.evaluate(() => document.getElementById('install').open), true);
-  assert.equal(await page.locator('#install [data-copy]').count(), 4);
-  const names = await page.$$eval('#install [data-copy]', (bs) => bs.map((b) => b.getAttribute('aria-label')));
+  assert.equal(await page.locator('#install #inst-claude [data-copy]').count(), 4);
+  const names = await page.$$eval('#install #inst-claude [data-copy]', (bs) => bs.map((b) => b.getAttribute('aria-label')));
   assert.ok(names.every((n) => /^Copy /.test(n || '')), String(names));
   assert.equal(new Set(names).size, 4, 'no two alike');
   for (const id of ['install1', 'install2', 'install3', 'install4']) {
@@ -200,7 +200,7 @@ const focused = (page) => page.evaluate(() => document.activeElement.dataset.loo
 test('the looks are one radio group with one Tab stop; arrows, Home and End choose and keep focus', async () => {
   const { page, errors } = await open();
   assert.equal(await page.locator('[role=radiogroup][aria-label=Looks]').count(), 1);
-  assert.equal(await page.locator('.look[role=radio]').count(), 15);
+  assert.equal(await page.locator('.look[role=radio]').count(), 18);
   assert.equal(await page.locator('.look[tabindex="0"]').count(), 1);
   assert.equal(await checked(page), 'juice');
   await page.focus('[data-look=juice]');
@@ -217,14 +217,14 @@ test('the looks are one radio group with one Tab stop; arrows, Home and End choo
   assert.deepEqual(errors, []);
 });
 
-test('a chip filters the rows and All brings back 15; a chosen row that is filtered out stays chosen and the pick strip shows it', async () => {
+test('a chip filters the rows and All brings back 18; a chosen row that is filtered out stays chosen and the pick strip shows it', async () => {
   const { page } = await open();
   await page.click('[data-chip=detail]');
-  assert.deepEqual((await page.$$eval('.look', (rs) => rs.map((r) => r.dataset.look))).sort(), ['costwatch', 'everything']);
+  assert.deepEqual((await page.$$eval('.look', (rs) => rs.map((r) => r.dataset.look))).sort(), ['costwatch', 'dev', 'everything']);
   assert.equal(await page.getAttribute('[data-chip=detail]', 'aria-pressed'), 'true');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.chip), 'detail', 'focus stays on the chip after the redraw');
   await page.click('[data-chip=all]');
-  assert.equal(await page.locator('.look').count(), 15);
+  assert.equal(await page.locator('.look').count(), 18);
   await page.click('[data-look=sand]');
   await page.click('[data-chip=detail]');
   assert.equal(await page.locator('.look[aria-checked=true]').count(), 0, 'Sand is not listed');
@@ -261,13 +261,16 @@ test('the pick strip hides while the hero or the chosen row is in view and shows
   const { page } = await open(1280);
   assert.equal(await page.evaluate(() => document.getElementById('chosen').hidden), true, 'at the top');
   assert.equal(await page.getAttribute('#chosen', 'aria-hidden'), 'true');
-  await page.click('[data-look=costwatch]');
+  await page.click('[data-look=pulse]');
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   await page.waitForTimeout(150);
   assert.equal(await page.evaluate(() => document.getElementById('chosen').hidden), true, 'the chosen row is in view');
-  await page.evaluate(() => scrollTo(0, 700));
+  await page.evaluate(() => {
+    const heroBottom = document.getElementById('hero').getBoundingClientRect().bottom + scrollY;
+    scrollTo(0, Math.round(heroBottom + 60));
+  });
   await page.waitForFunction(() => !document.getElementById('chosen').hidden);
-  assert.match(await page.textContent('#chosen'), /Your pick\s*Cost watch/i);
+  assert.match(await page.textContent('#chosen'), /Your pick\s*Burn pulse/i);
   await page.click('[data-jump]');
   await page.waitForFunction(() => document.getElementById('chosen').hidden);
 });
@@ -298,7 +301,7 @@ test('Light terminal redraws every row and the hero on the light terminal colour
     assert.equal(await page.getAttribute(`[data-term=${term}]`, 'aria-pressed'), 'true');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.term), term, 'focus stays on the toggle');
     const rows = await page.$$eval('.look .term', (ts) => ts.map((t) => getComputedStyle(t).backgroundColor));
-    assert.equal(rows.length, 15);
+    assert.equal(rows.length, 18);
     assert.deepEqual([...new Set(rows)], [term === 'light' ? 'rgb(255, 255, 255)' : 'rgb(14, 14, 21)']);
     assert.equal(await page.evaluate(() => document.getElementById('hero').classList.contains('light')), term === 'light');
     const words = await page.evaluate(() => ['.hh span:nth-child(2)', '.hh b', '.hh .hint'].map((q) => getComputedStyle(document.querySelector(`#hero ${q}`)).color));
@@ -436,7 +439,7 @@ test('the address holds the settings after a link comes in (old #10, first half)
 // ---- the rebuilt page, step 5: the Fine-tune frame and Copy ----
 const clip = (page) => page.evaluate(() => navigator.clipboard.readText());
 const grant = (page) => page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: NEXT_ORIGIN() });
-const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion'];
+const COMMAND_KEYS = ['layout', 'show', 'order', 'cost', 'colors', 'ends', 'battery', 'marks', 'terminal', 'refills', 'motion', 'clock', 'resets', 'alerts'];
 const copyLabel = (page) => page.textContent('#copy');
 
 test('Copy command puts exactly the shown command on the clipboard, and says what it copies', async () => {
@@ -729,11 +732,11 @@ test('focus stays on the chip, the pill and the tile you used', async () => {
 });
 
 // ---- the rebuilt page, step 7: Battery style, Layout and More settings ----
-test('loads with no errors: 15 rows, 22 style tiles (6 + 16), 6 layout tiles, 14 colour sets plus your own (old #2)', async () => {
+test('loads with no errors: 18 rows, 26 style tiles (6 + 20), 7 layout tiles, 14 colour sets plus your own (old #2)', async () => {
   const { page, errors } = await open();
-  assert.equal(await page.locator('.look').count(), 15);
-  assert.equal(await page.locator('[data-k=battery]').count(), 22);
-  assert.equal(await page.locator('[data-k=layout]').count(), 6);
+  assert.equal(await page.locator('.look').count(), 18);
+  assert.equal(await page.locator('[data-k=battery]').count(), 26);
+  assert.equal(await page.locator('[data-k=layout]').count(), 7);
   assert.equal(await page.locator('[data-preset]').count(), 15);
   assert.equal(await page.locator('[data-bat]').count(), 4);
   assert.deepEqual(errors, []);
@@ -746,15 +749,15 @@ test('in Panel the battery note names Panel, and Switch to Status bar switches t
   assert.equal(await page.locator('[data-k=battery]:not([disabled])').count(), 0);
   await page.click('.warn button');
   assert.equal(await page.getAttribute('[data-k=layout][data-v=bar]', 'aria-pressed'), 'true');
-  assert.equal(await page.locator('[data-k=battery]:not([disabled])').count(), 22);
+  assert.equal(await page.locator('[data-k=battery]:not([disabled])').count(), 26);
   assert.doesNotMatch(await page.textContent('#hint-battery'), /keeps its own/);
 });
 
-test('the two style groups, Battery (6) and Shape (16), dim and point at the note outside Status bar and Tightest first (old #6, #7)', async () => {
+test('the two style groups, Battery (6) and Shape (20), dim and point at the note outside Status bar, Two-row and Tightest first (old #6, #7)', async () => {
   const { page } = await open();
   const group = (label) => page.locator(`[role=group][aria-label="${label}"]:has([data-k=battery])`);
   assert.equal(await group('Battery').locator('button').count(), 6);
-  assert.equal(await group('Shape').locator('button').count(), 16);
+  assert.equal(await group('Shape').locator('button').count(), 20);
   const dimmed = () => page.locator('.grid.dim:has([data-k=battery])').count();
   assert.equal(await dimmed(), 0);
   await page.click('[data-k=layout][data-v=segments]');
@@ -1092,5 +1095,64 @@ test('rendered battery cells have real visible pixel width and colour preset lab
   const clipped = await page.evaluate(() => [...document.querySelectorAll('.pill.col')]
     .filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim()));
   assert.deepEqual(clipped, [], `clipped colour preset buttons: ${clipped.join(', ')}`);
+  assert.deepEqual(errors, []);
+});
+
+// ---- 2.0 customizer additions ----
+test('host switcher toggles Claude Code vs Antigravity CLI, honours ?host=antigravity, and toggles dual Copy mode', async () => {
+  const { page, errors } = await open(1280, `${url}?host=antigravity`);
+  assert.equal(await page.getAttribute('.top [data-host=antigravity]', 'aria-pressed'), 'true');
+  assert.equal(await page.isDisabled('[data-show=fable]'), true);
+  assert.match(await page.textContent('#hterm'), /Gemini 4 Neon/);
+  await openMore(page);
+  assert.equal(await page.isDisabled('[data-pplan=gateway]'), true);
+  await page.click('[data-cmode=cli]');
+  assert.match(await cmd(page), /^juice set /);
+  await page.click('[data-cmode=skill]');
+  assert.match(await cmd(page), /^\/juice set /);
+  await page.click('.top [data-host=claude]');
+  assert.equal(await page.isDisabled('[data-show=fable]'), false);
+  assert.deepEqual(errors, []);
+});
+
+test('live width scrubber narrows the hero preview without changing the command', async () => {
+  const { page, errors } = await open();
+  const beforeCmd = await cmd(page);
+  const beforeHero = await page.textContent('#hterm');
+  await page.locator('#wscrub').fill('56');
+  await page.locator('#wscrub').dispatchEvent('input');
+  assert.equal(await page.textContent('#wval'), '56 cols');
+  assert.equal(await cmd(page), beforeCmd);
+  assert.notEqual(await page.textContent('#hterm'), beforeHero);
+  assert.deepEqual(errors, []);
+});
+
+test('Command Import applies /juice set and #c= links on Enter, and rejects fable=on', async () => {
+  const { page, errors } = await open();
+  await page.click('.impbox summary');
+  await page.fill('#imp-in', '/juice set look=dev clock=24h fable=on');
+  await page.locator('#imp-in').press('Enter');
+  assert.match(await cmd(page), /clock=24h/);
+  assert.doesNotMatch(await cmd(page), /fable=/);
+  assert.match(await page.textContent('#imp-msg'), /Loaded with note: Skipped fable\/badges/);
+  assert.deepEqual(errors, []);
+});
+
+test('Reset offers Undo to restore previous settings, and self-hosted preview fonts load from same origin', async () => {
+  const { page, errors, requests } = await open();
+  await page.click('.look[data-look=pulse]');
+  const pulseCmd = await cmd(page);
+  await page.click('[data-reset]');
+  assert.equal(await checked(page), 'juice');
+  assert.equal(await page.locator('[data-undo]').isVisible(), true);
+  await page.click('[data-undo]');
+  assert.equal(await cmd(page), pulseCmd);
+  await openMore(page);
+  await page.selectOption('#pfont', 'fira');
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(await page.evaluate(() => document.fonts.check('14px "Fira Code"')));
+  await page.click('[data-pplan=gateway]');
+  assert.match(await page.textContent('#hterm'), /Budget/);
+  assert.deepEqual(requests.filter((u) => !u.startsWith(NEXT_ORIGIN()) && !u.startsWith('data:')), []);
   assert.deepEqual(errors, []);
 });

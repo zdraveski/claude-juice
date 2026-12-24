@@ -32,7 +32,7 @@ export function ago(ms) {
 }
 
 
-export function doctor(p, { env, platform, now, cwd, version, node = process.versions.node }) {
+function inspectDoctor(p, { env, platform, now, cwd, version, node = process.versions.node }) {
   const out = [];
   const t = now.getTime();
   const h = hostInfo(p);
@@ -82,7 +82,7 @@ export function doctor(p, { env, platform, now, cwd, version, node = process.ver
       if (runs && runs !== version) out.push(bad(`These /juice commands are juice ${version} but the status line runs ${runs}. Restarting ${h.name} usually lines them up.`));
     }
   }
-  if (settings) out.push(...overrides(p, settings, cwd, platform).map((o) => bad(/in that project\.$/.test(o) ? `${o} To use juice there, take that setting out of that file (Claude can do it for you).` : o)));
+  if (settings) out.push(...overrides(p, settings, cwd, platform).map((o) => bad(/in that project\.$/.test(o) ? `${o} To use juice there, take that setting out of that file (${h.agent} can do it for you).` : o)));
 
   // 2. juice's own settings (read once, above), and whether drawing works with them.
   // An unreadable juice.json is never overwritten (it may hold badges), so only a bad value is fixed by changing a setting.
@@ -101,9 +101,13 @@ export function doctor(p, { env, platform, now, cwd, version, node = process.ver
     out.push(bad(`Drawing with your settings failed: ${e?.message}. Type /juice reset the look to start over.`));
   }
   out.push(info(`Terminal, as seen from here: ${term.theme} background, ${COLOURS[term.colorDepth] ?? term.colorDepth}, ${term.ends} ends`));
-  // COLORTERM, which says a terminal draws full colour, is lost over ssh and sudo (and may be missing here only).
+  // COLORTERM, which says a terminal draws full colour, is lost over ssh, sudo and some tmux configs.
   // Terminal.app before macOS 26 really draws 256, so the hint is an if, with the way back.
-  if (term.colorDepth === '256' && mine.truecolor === 'auto') out.push(info('Only if your terminal draws full colour (iTerm2, Windows Terminal, VS Code, kitty and most others; not the macOS Terminal app before macOS 26): /juice set truecolor=on makes the colours exact. Undo it with truecolor=off.'));
+  if (term.colorDepth === '256' && mine.truecolor === 'auto') {
+    out.push(info(term.inTmux
+      ? 'Inside tmux, COLORTERM may not pass through. If your outer terminal supports full colour, set /juice set truecolor=on (or enable tmux RGB overrides). Undo with truecolor=off.'
+      : 'Only if your terminal draws full colour (iTerm2, Windows Terminal, VS Code, kitty and most others; not the macOS Terminal app before macOS 26): /juice set truecolor=on makes the colours exact. Undo it with truecolor=off.'));
+  }
   // A problem from more than a day ago has passed; one this recent is worth a look.
   const err = readJson(p.lastErrorFile);
   if (Number.isFinite(err?.at) && typeof err.message === 'string' && t - err.at >= 0 && t - err.at < DAY) {
@@ -146,5 +150,47 @@ export function doctor(p, { env, platform, now, cwd, version, node = process.ver
   if (off) out.push(bad(`${off} badge${off === 1 ? " isn't" : "s aren't"} approved on this computer, so ${off === 1 ? 'it never runs' : 'they never run'}. See /juice badges list.`));
 
   out.push(out.some((l) => l.startsWith('!')) ? 'Lines starting with ! need attention; each says what to do.' : 'Everything looks fine.');
-  return out.map((l) => hideHome(l, env, platform));
+  const lines = out.map((l) => hideHome(l, env, platform));
+  return { lines, settings: mine, warnings, install: s, term, list };
+}
+
+export function doctor(p, opts) {
+  return inspectDoctor(p, opts).lines;
+}
+
+export function doctorJson(p, opts) {
+  const { env, platform, version, node = process.versions.node } = opts;
+  const { lines, settings, warnings, install, term, list } = inspectDoctor(p, opts);
+  const issues = lines.filter((l) => l.startsWith('! ')).map((l) => l.slice(2));
+  return {
+    ok: issues.length === 0,
+    host: p.host,
+    version,
+    node,
+    platform,
+    install: {
+      owner: install.owner,
+      current: install.current,
+      runs: install.launcher.runs,
+      off: install.launcher.off,
+      wrongHost: install.launcher.wrongHost,
+      found: install.launcher.found,
+    },
+    terminal: term,
+    settings: {
+      layout: settings.layout,
+      show: settings.show,
+      colors: typeof settings.colors === 'string' ? settings.colors : 'custom',
+      battery: settings.battery,
+      marks: settings.marks,
+      clock: settings.clock,
+      resets: settings.resets,
+      alerts: settings.alerts,
+      motion: settings.motion,
+      fable: settings.fable,
+    },
+    badges: { total: list.length, unapproved: list.filter((b) => !b.approved).length },
+    warnings: warnings.map((w) => hideHome(w, env, platform)),
+    issues,
+  };
 }

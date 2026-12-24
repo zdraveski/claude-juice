@@ -25,18 +25,20 @@ const ended = (r, now) => {
 };
 
 // What to save after a session sends `seen`. `news`: a session juice knows sent something different from last
-// time, so it is really new and wins even when lower (a new plan, another account). Anything else (an idle window
-// repeating itself, or a session seen for the first time, which may carry old numbers after /clear or an upgrade)
-// only fills a gap, raises the same window, or brings a later window once the saved one has ended. A reading from
-// a window that has already ended never replaces anything.
-export function toSave(kept, seen, { known, news }, now) {
+// time, so it is really new and wins even when lower (a new plan, another account). `bounce`: this session
+// alternated back to its previous signature (same chat open in two windows via `claude -c`), so within the same
+// window the higher reading wins instead of flip-flopping on every redraw. Anything else (an idle window repeating
+// itself, or a session seen for the first time, which may carry old numbers after /clear or an upgrade) only fills
+// a gap, raises the same window, or brings a later window once the saved one has ended. A reading from a window
+// that has already ended never replaces anything.
+export function toSave(kept, seen, { known, news, bounce = false }, now) {
   if (!seen) return kept;
   if (!kept) return seen;
   if (ended(seen, now)) return kept;
-  // shortcut: the same chat open in two windows (claude -c in both) sends two numbers under one session id, so each
-  // redraw counts as news and the saved number flips between them. From here that looks exactly like a plan change,
-  // which must win even when lower; a fresh Fable reading still shows the higher one. Fix if people report it.
-  if (news) return seen;
+  if (news) {
+    if (bounce && sameWindow(seen, kept)) return seen.used > kept.used ? seen : kept;
+    return seen;
+  }
   if (sameWindow(seen, kept)) return known || seen.used <= kept.used ? kept : seen;
   const ts = time(seen), tk = time(kept);
   return ended(kept, now) && (ts === null || (tk !== null && ts > tk)) ? seen : kept;

@@ -1,6 +1,6 @@
 import { fg, bg, bold, inkOn, readable, vis } from './ansi.js';
 import { assess, memLevel } from './limits.js';
-import { limitNote, memoryNote, saysOut, LABELS, EFFORT } from './words.js';
+import { limitNote, memoryNote, saysOut, formatTokens, formatDuration, LABELS, EFFORT } from './words.js';
 import { tone } from './palette.js';
 import { ramp, chip, battery, batteryPct, batterySeg, batteryLow, climb } from './pieces.js';
 import { form, isForm } from './forms.js';
@@ -21,6 +21,7 @@ const money = (n) => {
 };
 
 const badges = (data, ctx) => (ctx.fit.badges ? '' : data.badges.filter(Boolean).map((b) => fg(ctx.P.sub, b)).join(' '));
+const badgesRight = (data, ctx) => (ctx.fit.badges || !Array.isArray(data.badgesRight) ? '' : data.badgesRight.filter(Boolean).map((b) => fg(ctx.P.sub, b)).join(' '));
 
 function head(data, ctx, word = true) {
   const { P, settings, fit } = ctx, show = settings.show;
@@ -28,7 +29,15 @@ function head(data, ctx, word = true) {
     ? chip(ctx, data.model.name) : '';
   const effort = show.includes('effort') && !fit.noEffort && data.effort
     ? ramp(ctx, data.effort, word && !fit.noEffortWord) + (word && !fit.noEffortWord ? ' ' + fg(P.sub, EFFORT[data.effort][1]) : '') : '';
-  return join([model, effort], '  ');
+  const folder = show.includes('folder') && !fit.noFolder && data.folder
+    ? fg(P.sub, data.folder) : '';
+  const branch = show.includes('branch') && !fit.noBranch && data.branch
+    ? fg(P.accent, data.branch) : '';
+  const loneTokens = show.includes('tokens') && !show.includes('memory') && !fit.noTokens && data.tokens
+    ? fg(P.sub, formatTokens(data.tokens)) : '';
+  const dur = show.includes('duration') && !fit.noDuration && data.durationMs > 0
+    ? fg(P.mute, formatDuration(data.durationMs)) : '';
+  return join([model, effort, folder, branch, loneTokens, dur], '  ');
 }
 
 const costShown = (data, ctx) => !ctx.fit.noCost && Number.isFinite(data.costUsd) && data.costUsd > 0
@@ -48,24 +57,30 @@ const blocksAt = (i) => (!i.assessed ? Infinity : i.used >= 100 ? -Infinity
 const byNeed = (a, b) => RANK[b.level] - RANK[a.level] || (a.level !== 'ok' ? blocksAt(a) - blocksAt(b) : 0) || b.used - a.used;
 
 function items(data, ctx) {
-  const { settings, fit } = ctx, squeezed = !!fit.shortWords;
+  const { settings, fit } = ctx, squeezed = !!fit.shortWords, alerts = settings.alerts ?? 'default';
+  const showTokens = settings.show.includes('tokens') && !fit.noTokens && data.tokens ? formatTokens(data.tokens) : '';
+  const poolPrefix = data.host === 'antigravity' && data.pool === '3p' && data.hasBothPools ? '3P ' : '';
   const make = {
     memory: () => {
       if (!Number.isFinite(data.memoryUsed)) return null;
       const used = data.memoryUsed >= 100 ? 100 : Math.min(99, Math.round(Math.max(0, data.memoryUsed)));
-      const level = memLevel(used), text = memoryNote(level, squeezed);
-      return { id: 'memory', short: LABELS.memory[0], long: LABELS.memory[1], used, level, note: text ? { text, tone: level === 'crit' ? 'bad' : 'watch' } : null, hot: false };
+      const level = memLevel(used, alerts), warnText = memoryNote(level, squeezed);
+      const text = showTokens && warnText ? `${showTokens} · ${warnText}` : showTokens || warnText;
+      return { id: 'memory', short: LABELS.memory[0], long: LABELS.memory[1], used, level, note: text ? { text, tone: level === 'crit' ? 'bad' : level === 'warn' ? 'watch' : 'mute' } : null, hot: false };
     },
   };
   for (const id of LIMIT_IDS) {
     make[id] = () => {
       const limit = data.limits[id];
       if (!limit || (id === 'budget' && data.account !== 'gateway')) return null;
-      const assessed = assess(limit, data.now), runsOut = assessed.outAt;
+      const assessed = assess(limit, data.now, alerts), runsOut = assessed.outAt;
       // Squeezed words would hide amber's run-out time anyway, so it goes first and the words stay whole.
       // The order still knows it (runsOut): the battery that runs out keeps its lead.
       if (fit.noAmberOut && assessed.level !== 'crit') delete assessed.outAt;
-      return { id, short: (squeezed && LABELS[id][2]) || LABELS[id][0], long: LABELS[id][1], used: assessed.used, level: assessed.level, assessed, runsOut, hot: id === 'fable' && !!data.model?.isFable };
+      const pfx = id === 'session' || id === 'week' ? poolPrefix : '';
+      const short = id === 'fable' && limit.scopeName ? limit.scopeName : `${pfx}${(squeezed && LABELS[id][2]) || LABELS[id][0]}`;
+      const long = id === 'fable' && limit.scopeName ? `${limit.scopeName} weekly` : `${pfx}${LABELS[id][1]}`;
+      return { id, short, long, used: assessed.used, level: assessed.level, assessed, runsOut, hot: id === 'fable' && !!data.model?.isFable };
     };
   }
   let out = settings.show.map((id) => make[id]?.()).filter(Boolean);
@@ -75,6 +90,16 @@ function items(data, ctx) {
     if (settings.show.includes(id) || (id === 'fable' && !data.model?.isFable)) continue;
     const i = make[id]();
     if (i && i.used >= 100) out.push(i);
+  }
+  // On Antigravity, if the inactive pool (e.g. 3P while on Gemini, or Gemini while on 3P) reaches crit, surface it.
+  if (data.otherPool?.items?.length && settings.show.length) {
+    const gLabel = data.otherPool.group === '3p' ? '3P' : 'Gemini';
+    for (const oc of data.otherPool.items) {
+      const assessed = assess(oc, data.now, alerts);
+      if (assessed.level !== 'crit') continue;
+      const tag = oc.kind === 'week' ? (squeezed ? 'Week' : 'Weekly') : 'Session';
+      out.push({ id: `other_${oc.kind}`, short: `${gLabel} ${tag}`, long: `${gLabel} ${tag}`, used: assessed.used, level: assessed.level, assessed, runsOut: assessed.outAt, hot: false });
+    }
   }
   if (settings.order === 'urgent' || fit.urgentFirst) out.sort(byNeed);
   else if (settings.order === 'fullest') out.sort((a, b) => b.used - a.used);
@@ -97,15 +122,21 @@ const name = (ctx, i, long) => (i.hot ? fg(ctx.P.accent, long ? i.long : i.short
 // A battery that shares its reset with one on screen still says when it runs out, just not the repeated countdown.
 // noNotes, the very last fit step: no words at all, so a red battery's number stays on screen.
 const wants = (ctx, i) => !ctx.fit.noNotes && (!i.sameReset || saysOut(i.assessed, !!ctx.fit.shortWords))
-  && (i.level !== 'ok' || ((ctx.fit.noRefills ? 'warnings' : ctx.settings.refills) === 'always' && !!i.assessed));
+  && (i.level !== 'ok' || (!!i.note && !i.assessed) || ((ctx.fit.noRefills ? 'warnings' : ctx.settings.refills) === 'always' && !!i.assessed));
 function say(ctx, i) {
   const n = i.assessed
-    ? limitNote(i.assessed, ctx.now, { squeezed: !!ctx.fit.shortWords, noReset: !!i.sameReset || (!!ctx.fit.outOnly && saysOut(i.assessed, !!ctx.fit.shortWords)) }) : i.note;
+    ? limitNote(i.assessed, ctx.now, {
+        squeezed: !!ctx.fit.shortWords,
+        noReset: !!i.sameReset || (!!ctx.fit.outOnly && saysOut(i.assessed, !!ctx.fit.shortWords)),
+        clockMode: ctx.settings.clock ?? 'auto',
+        resetsMode: ctx.settings.resets ?? 'auto',
+      })
+    : i.note;
   return n && n.text ? fg(ctx.P[n.tone], n.text) : '';
 }
 const withSay = (ctx, i, sep) => (wants(ctx, i) && say(ctx, i) ? sep + say(ctx, i) : '');
-// What a shape needs of one item: the amount, its paint, and the pace.
-const meter = (i) => ({ used: i.used, paint: paint(i), elapsed: i.assessed?.elapsed, projected: i.assessed?.projected, windowSec: i.assessed?.windowSec });
+// What a shape needs of one item: the amount, its paint, the pace, and recent history for sparklines.
+const meter = (i) => ({ used: i.used, paint: paint(i), elapsed: i.assessed?.elapsed, projected: i.assessed?.projected, windowSec: i.assessed?.windowSec, history: i.assessed?.history });
 // An item with its marks (amber and red get one, so the warning never depends on colour alone): the lead goes before
 // its name and the close after its last part; build gets the tail, which goes after the number.
 const marked = (ctx, i, where, build) => { const m = marksFor(ctx, i, { where }); return m.lead + build(m.tail) + m.close; };
@@ -118,29 +149,31 @@ const barPicture = (ctx, i) => (isForm(ctx)
   ? form(ctx, meter(i), ctx.fit.small) + ' ' + num(ctx, `${i.used}%`, i.level)
   : batteryPct(ctx, i.used, paint(i), ctx.fit.small ? 5 : 7, i.assessed?.elapsed));
 
+const barSep = (ctx) => (ctx.fit.tight ? '  ' : ctx.mono || ctx.settings.marks === 'spine' ? '    ' : fg(ctx.P.groove, '  │  '));
+const barItem = (ctx, i) => (ctx.fit.bare ? bare(ctx, i, ' ')
+  : marked(ctx, i, 'spaced', (tail) => name(ctx, i) + ' ' + barPicture(ctx, i) + tail + withSay(ctx, i, ' ')));
+
 export const LAYOUTS = {
   bar: (data, ctx) => join([badges(data, ctx), head(data, ctx),
-    ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
-      : marked(ctx, i, 'spaced', (tail) => name(ctx, i) + ' ' + barPicture(ctx, i) + tail + withSay(ctx, i, ' ')))),
-    // Once spacing is squeezed the plain gap is back: a divider costs the column a battery picture needs.
-    // Without colour a │ divider looks like the pace tick, and with spine marks it doubles up beside ▎/▊ edges.
-    cost(data, ctx)], ctx.fit.tight ? '  ' : ctx.mono || ctx.settings.marks === 'spine' ? '    ' : fg(ctx.P.groove, '  │  ')),
+    ...items(data, ctx).map((i) => barItem(ctx, i)),
+    cost(data, ctx), badgesRight(data, ctx)], barSep(ctx)),
 
   segments: (data, ctx) => join([badges(data, ctx), head(data, ctx),
     ...items(data, ctx).map((i) => (ctx.fit.bare ? bare(ctx, i, ' ')
       : marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + batterySeg(ctx, i.used, paint(i), ctx.fit.small ? 3 : 5) + ' ' + num(ctx, `${i.used}%`, i.level) + tail + withSay(ctx, i, lbl(ctx, ' · '))))),
-    cost(data, ctx)], ctx.fit.tight ? '  ' : '   '),
+    cost(data, ctx), badgesRight(data, ctx)], ctx.fit.tight ? '  ' : '   '),
 
   focus: (data, ctx) => {
     const it = items(data, ctx).sort(byNeed);
-    if (!it.length) return join([badges(data, ctx), head(data, ctx), cost(data, ctx)]);
+    if (!it.length) return join([badges(data, ctx), head(data, ctx), cost(data, ctx), badgesRight(data, ctx)]);
     // Focus shows the others without countdowns, so the big one keeps its own even when it shares a reset.
     const [shown, ...rest] = it, big = { ...shown, sameReset: false }, bigNote = wants(ctx, big) ? say(ctx, big) : '', t = ctx.fit.tight;
     const picture = ctx.fit.bare ? '' : (isForm(ctx) ? form(ctx, meter(big), ctx.fit.small)
       : battery(ctx, big.used, paint(big), ctx.fit.small ? 6 : 12, big.assessed?.elapsed)) + ' ';
     return join([badges(data, ctx), head(data, ctx),
       marked(ctx, big, 'spaced', (tail) => name(ctx, big, true) + ' ' + picture + num(ctx, bold(`${big.used}% used`), big.level) + tail + (bigNote ? lbl(ctx, ' · ') + bigNote : '')),
-      rest.map((i) => marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail)).join(lbl(ctx, t ? ' · ' : '  ·  ')), cost(data, ctx)],
+      rest.map((i) => marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail)).join(lbl(ctx, t ? ' · ' : '  ·  ')),
+      cost(data, ctx), badgesRight(data, ctx)],
     lbl(ctx, t ? ' │ ' : '   │   '));
   },
 
@@ -156,7 +189,7 @@ export const LAYOUTS = {
       const used = !note && m.close ? lbl(ctx, ' used') + (m.tail ? ' ' + m.tail : '') : lbl(ctx, ' used ') + m.tail + ' '.repeat(m.room - vis(m.tail));
       return m.lead + name(ctx, i, true) + ' '.repeat(Math.max(1, 13 - i.long.length)) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + used + note + m.close;
     };
-    return [join([badges(data, ctx), head(data, ctx), cost(data, ctx)], lbl(ctx, '     ·     ')), ...items(data, ctx).map(row)].filter(Boolean).join('\n');
+    return [join([badges(data, ctx), head(data, ctx), cost(data, ctx), badgesRight(data, ctx)], lbl(ctx, '     ·     ')), ...items(data, ctx).map(row)].filter(Boolean).join('\n');
   },
 
   // Each battery a capsule: a fine one stays dark, a warning fills with its colour. Only one time is said,
@@ -179,7 +212,7 @@ export const LAYOUTS = {
     // The time sits right after its own capsule, so it needs no name.
     const told = it.slice().sort(byNeed).find((i) => wants(ctx, { ...i, sameReset: false }) && say(ctx, { ...i, sameReset: false }));
     return join([badges(data, ctx), head(data, ctx),
-      ...it.map((i) => pill(i, i === told ? ' ' + say(ctx, { ...i, sameReset: false }) : '')), cost(data, ctx)], '  ');
+      ...it.map((i) => pill(i, i === told ? ' ' + say(ctx, { ...i, sameReset: false }) : '')), cost(data, ctx), badgesRight(data, ctx)], '  ');
   },
 
   // A fuel gauge: what is left, not what is used, so the bar empties as you work. ▰ and ▱ differ by shape too.
@@ -193,6 +226,14 @@ export const LAYOUTS = {
         const gauge = ctx.fit.bare ? '' : fg(tone(ctx, paint(i)), '▰'.repeat(n)) + fg(ctx.P.segOff, '▱'.repeat(w - n)) + ' ';
         return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + gauge + num(ctx, `${left}% left`, i.level) + tail + (!ctx.fit.shortWords || i === told ? withSay(ctx, i, ' ') : ''));
       }),
-      cost(data, ctx)], ctx.fit.tight ? '  ' : '   ');
+      cost(data, ctx), badgesRight(data, ctx)], ctx.fit.tight ? '  ' : '   ');
+  },
+
+  // Two-row compact layout built for 80-110 col split panes and tmux: context/metadata on top, batteries below.
+  // Collapses to one line cleanly if the top row empties in very narrow panes.
+  stack: (data, ctx) => {
+    const top = join([badges(data, ctx), head(data, ctx), cost(data, ctx), badgesRight(data, ctx)], ctx.fit.tight ? '  ' : '   ');
+    const bottom = join(items(data, ctx).map((i) => barItem(ctx, i)), barSep(ctx));
+    return [top, bottom].filter(Boolean).join('\n');
   },
 };

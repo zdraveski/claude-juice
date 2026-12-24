@@ -2,7 +2,43 @@
 
 This page lists what changed in each version of juice, newest first.
 
-To update, type `/plugin`, update juice, then restart Claude Code.
+To update, type `/plugin`, update juice, then restart Claude Code (or Antigravity CLI).
+
+## 2.0.0 (2026-12-24)
+
+[Changes since 1.9.0](https://github.com/zdraveski/claude-juice/compare/v1.9.0...v2.0.0)
+
+### Added
+
+- **Standalone terminal forms (`juice status`) & CLI (`bin.juice`)**:
+  - Added a standalone `juice` binary (`"bin": { "juice": "./bin/juice.js" }`) plus `juice status` (multi-line usage dashboard from cached readings, zero network calls), `juice status --oneline` (shell prompt widget), `juice status --tmux` (native `#[fg=...,bg=...,bold]` tmux status-line widget supporting truecolor, 256-colour, and 16-colour), and `juice status --json` (machine-readable snapshot).
+  - Added `juice looks --color`, `juice preview [--width N] [--state quiet|busy|trouble] [--plan pro|max|payg|gateway] [--details]`, `juice reset [--yes]`, `juice export [--json]`, `juice import <link|json> [--yes]`, and `juice doctor --json`.
+- **Two-row layout, 4 new shapes & 3 new looks**:
+  - Added `layout=stack` (**Two-row**): metadata and badges on row 1, batteries on row 2 (built for 80–110 column split panes and tmux; collapses cleanly to one line when row 1 empties).
+  - Added 4 new battery shapes (20 shapes / 26 total styles): `spark` (rolling burn sparkline), `vu` (stepped audio VU meter), `fuse` (burning fuse with live spark), and `ascii` (pure 7-bit ASCII `[===>----]` bar).
+  - Added 3 new looks (18 total): **Split pane** (`split`), **Developer** (`dev`), and **Burn pulse** (`pulse`).
+- **Opt-in zero-spawn developer metadata (`show`)**:
+  - Added `folder`, `branch` (pure filesystem `.git/HEAD` and worktree reader with UNC NTLM-leak protection, <0.3 ms, zero subprocesses), `tokens` (`128k/200k`), and `duration` (`14m`, `1h 20m`). Default `show` is unchanged; metadata drops cleanly before `model` in narrow panes.
+- **Rolling burst pace, alert sensitivity, clock & reset controls**:
+  - Added bounded 12-point rolling usage history in `lastseen.json` for burst burn-rate detection (`>= 10 min` span, `>= 5%` delta) that catches sudden spikes after idle stretches while ignoring mid-window drops and stale spikes.
+  - Added `alerts=default|early|late`, `clock=auto|12h|24h`, and `resets=auto|countdown|clock`.
+- **Badges v2**:
+  - Added `--interval <5..300>` (with per-badge mixed-interval caching), `--position left|right`, `--label <text>`, and `--shell auto|cmd|pwsh|bash` (signed with HMAC v2 so tampering with the shell invalidates approval, while existing v1 signatures stay valid for `auto`).
+- **Redesigned Web Customizer 2.0 + self-hosted Google Fonts**:
+  - Rebuilt the Workbench customizer with a live Claude Code / Antigravity CLI host switcher (`?host=antigravity`), interactive terminal width scrubber (50–180 cols), live `motion=on` climb preview, dual copy (`/juice` chat vs `juice` terminal CLI), Command Import (`#c=` links and `/juice set ...`, rejecting `fable`/`badges`), Undo reset, Gateway/Budget & sample badge previews, and self-hosted SIL OFL monospace Google Fonts (`JetBrains Mono`, `Fira Code`, `IBM Plex Mono` in `web/fonts/`, zero external requests).
+- **Updated documentation & 2.0 visuals**:
+  - Refreshed `README.md`, `GLOSSARY.md`, all `docs/*.md`, `SKILL.md`, and all `docs/images/*` dark/light PNGs plus `customizer.gif` and `terminal-forms-{dark,light}.png`.
+
+### Changed
+
+- **Antigravity CLI parity**: Expanded third-party model detection (DeepSeek, Qwen, Llama, Mistral, Kimi, GLM, MiniMax, Grok, Cohere) while keeping Google codenames in the `gemini` pool; prefixed active 3P pools with `3P `; auto-surfaced critical inactive pools (respecting `alerts` and ignoring expired buckets); persisted both pools in `lastseen.json`; prioritized `PAYG`/`API` `plan_tier`; added `remaining_percentage` fallback, `subagent_usd`, `conversation_id`/`cwd` badge keys, and `.gemini/settings.json` project override checks.
+- **Terminal detection**: Auto-enabled rounded Powerline caps and truecolor on Ghostty, Kitty, and WezTerm alongside VS Code and Windows Terminal, and added tmux-specific truecolor guidance in `/juice doctor`.
+- **Gateway & Anthropic usage**: Gateway `spend_limit` now renders `$used/$limit` (and period when present); generalized Anthropic `weekly_scoped` limits (`scopeName` ANSI-stripped and preserved across transient fetch failures) and `extra_usage` reporting in `juice status`.
+
+### Fixed
+
+- Guarded same-session `A -> B -> A` multi-window flip-flops without blocking genuine plan-upgrade drops, and switched concurrent `lastseen.json` re-reads to non-blocking full-record checks.
+- Fixed Windows `--shell cmd` argument quoting via Node's native shell option, prevented mixed-slash UNC paths in `.git` pointers from triggering SMB requests, and eliminated redundant idle `lastseen.json` rewrites.
 
 ## 1.9.0 (2026-12-23)
 

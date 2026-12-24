@@ -8,21 +8,32 @@ const obj = (v) => (v && typeof v === 'object' ? v : {});
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const SESSION_SEC = 18000, WEEK_SEC = 604800;
 const DAY = 86400000;
-const THIRD_PARTY_MODEL = /(?:^|[^a-z])(?:claude|opus|sonnet|haiku|fable|gpt|chatgpt|openai)(?:[^a-z]|$)|(?:^|[^a-z0-9])o[134](?:[-_ ]?(?:mini|pro|preview))?(?:[^a-z0-9]|$)/i;
+// Match third-party model families explicitly (Claude, GPT/OpenAI, DeepSeek, Qwen, Llama, Mistral, Kimi, GLM, MiniMax, Grok, Cohere)
+// so Google/Gemini first-party IDs and internal codenames (e.g. pro1, neo3) stay in the gemini quota pool.
+const THIRD_PARTY_MODEL = /(?:^|[^a-z0-9])(?:claude|anthropic|sonnet|opus|haiku|fable|openai|gpt|codex|o[134](?![0-9])|deepseek|qwen|llama|mistral|mixtral|kimi|moonshot|glm|zhipu|minimax|grok|xai|cohere|command-?[ar])(?:[^a-z]|$)/i;
 const AGY_EFFORT_SUFFIX = /\s*\((?:none|low|medium|high|extra(?:\s+high)?|xhigh|max)\)\s*$/i;
+const folderOf = (p) => {
+  if (typeof p !== 'string') return null;
+  const trimmed = p.replace(/[\\/]+$/, '');
+  if (!trimmed || /^[A-Za-z]:$/.test(trimmed)) return null;
+  const base = trimmed.split(/[\\/]/).pop() ?? '';
+  const clean = strip(base.replace(/[\r\n\t]+/g, ' ')).trim();
+  return clean || null;
+};
 
 // resetsAt in epoch seconds, or an ISO string for the Fable extra or Antigravity quota.
-function limit(used, resetsAt, windowSec) {
+function limit(used, resetsAt, windowSec, extra) {
   used = pct(used);
   if (used === null) return undefined;
   const t = typeof resetsAt === 'string' ? Date.parse(resetsAt) : num(resetsAt) === null ? NaN : toMs(resetsAt);
   const d = new Date(t > 0 ? t : NaN); // out-of-range values (1e20) give an Invalid Date; zero or below is "unknown", not "long ago"
-  return { used, resetsAt: Number.isNaN(d.getTime()) ? null : d, windowSec };
+  return { used, resetsAt: Number.isNaN(d.getTime()) ? null : d, windowSec, ...(extra || {}) };
 }
 
 export function agyGroupOf(model) {
   const m = obj(model);
-  const text = `${typeof m.id === 'string' ? m.id : ''} ${typeof m.display_name === 'string' ? m.display_name : ''}`;
+  const text = `${typeof m.id === 'string' ? m.id : ''} ${typeof m.display_name === 'string' ? m.display_name : ''}`.trim();
+  if (!text) return 'gemini';
   return THIRD_PARTY_MODEL.test(text) ? '3p' : 'gemini';
 }
 
@@ -60,19 +71,34 @@ export function agyQuotaLimits(input, now) {
     const w = byKey[`${g}-weekly`] ?? null;
     return s || w ? { group: g, five: s, seven: w } : null;
   };
+  const gem = pick('gemini'), tp = pick('3p');
+  const hasBothGroups = !!(gem && tp);
   let chosen = order.map(pick).find(Boolean) ?? null;
   if (!chosen && entries.length) {
     const five = entries.find(([k]) => /(?:^|-)5h$/i.test(k))?.[1] ?? null;
     const seven = entries.find(([k]) => /(?:^|-)weekly$/i.test(k))?.[1] ?? null;
     if (five || seven) chosen = { group: preferred, five, seven };
   }
+  const toPool = (p) => (p ? {
+    session: p.five ? limit(p.five.used, p.five.resetsAt, SESSION_SEC) : undefined,
+    week: p.seven ? limit(p.seven.used, p.seven.resetsAt, WEEK_SEC) : undefined,
+  } : null);
+  const group = chosen?.group ?? preferred;
+  const otherGroup = group === '3p' ? 'gemini' : '3p';
+  const otherRaw = otherGroup === '3p' ? tp : gem;
   return {
-    group: chosen?.group ?? preferred,
+    group,
+    otherGroup,
+    hasBothGroups,
     hasQuota: entries.length > 0,
     five: chosen?.five ?? null,
     seven: chosen?.seven ?? null,
+    otherFive: otherRaw?.five ?? null,
+    otherSeven: otherRaw?.seven ?? null,
     session: chosen?.five ? limit(chosen.five.used, chosen.five.resetsAt, SESSION_SEC) : undefined,
     week: chosen?.seven ? limit(chosen.seven.used, chosen.seven.resetsAt, WEEK_SEC) : undefined,
+    other: toPool(otherRaw),
+    pools: { gemini: toPool(gem), '3p': toPool(tp) },
   };
 }
 
@@ -81,7 +107,7 @@ export function normalize(stdin, extras, now) {
   const ex = obj(extras);
   const isAgy = input.product === 'antigravity' || ex.host === 'antigravity';
   // fetched: readFetched's reading, present only while it counts.
-  const { lastSeen, fetched, badges } = ex;
+  const { lastSeen, fetched, badges, branch } = ex;
   const rl = obj(input.rate_limits);
   const seen = obj(lastSeen);
   const m = obj(input.model);
@@ -95,11 +121,17 @@ export function normalize(stdin, extras, now) {
         week: limit(obj(rl.seven_day).used_percentage, obj(rl.seven_day).resets_at, WEEK_SEC),
       };
   const spend = isAgy ? {} : obj(rl.spend_limit);
-  const budget = limit(spend.used_percentage, spend.resets_at, null);
+  const spendExtra = {};
+  const spendUsed = num(spend.used_usd), spendLimit = num(spend.limit_usd);
+  if (spendUsed !== null && spendUsed >= 0) spendExtra.usedUsd = spendUsed;
+  if (spendLimit !== null && spendLimit > 0) spendExtra.limitUsd = spendLimit;
+  if (typeof spend.period === 'string' && spend.period.trim()) spendExtra.period = strip(spend.period).trim().slice(0, 20);
+  const budget = limit(spend.used_percentage, spend.resets_at, null, Object.keys(spendExtra).length ? spendExtra : undefined);
   const subAt = num(seen.subscriberSeenAt);
   const subAge = subAt !== null ? now.getTime() - subAt : Infinity;
+  const isPaygTier = isAgy && /\b(?:payg|api)\b/i.test(String(input.plan_tier ?? ''));
   const account = isAgy
-    ? (fresh.session || fresh.week || agy.hasQuota || (subAge >= 0 && subAge <= 30 * DAY && !/\b(?:payg|api)\b/i.test(String(input.plan_tier ?? ''))) ? 'subscriber' : 'payg')
+    ? (!isPaygTier && (fresh.session || fresh.week || agy.hasQuota || (subAge >= 0 && subAge <= 30 * DAY)) ? 'subscriber' : 'payg')
     : accountOf({ input, hasLimits: !!(fresh.session || fresh.week), subscriberSeenAt: subAt, spendLimit: rl.spend_limit }, now);
 
   const limits = {};
@@ -109,25 +141,36 @@ export function normalize(stdin, extras, now) {
   const reading = (r, sec) => limit(obj(r).used, obj(r).resetsAt, sec);
   if (account === 'subscriber') {
     const show = (own, side, got, sec) => {
-      const { saved, sent } = obj(side);
-      return toShow({ own, saved: reading(saved, sec), fetched: live ? reading(got, sec) : undefined, sent: (Array.isArray(sent) ? sent : []).map((s) => reading(s, sec)).filter(Boolean) }, now);
+      const { saved, sent, history } = obj(side);
+      const res = toShow({ own, saved: reading(saved, sec), fetched: live ? reading(got, sec) : undefined, sent: (Array.isArray(sent) ? sent : []).map((s) => reading(s, sec)).filter(Boolean) }, now);
+      if (res && Array.isArray(history) && history.length) return { ...res, history };
+      return res;
     };
     const side = isAgy ? obj(obj(seen.groups)[agy.group]) : seen;
     const session = show(fresh.session, side.session, f.session, SESSION_SEC);
     const week = show(fresh.week, side.week, f.week, WEEK_SEC);
-    if (session) limits.session = session;
-    if (week) limits.week = week;
-    const fableLimit = live ? limit(obj(f.fable).used, obj(f.fable).resetsAt, WEEK_SEC) : undefined;
+    if (session) limits.session = isAgy ? { ...session, pool: agy.group } : session;
+    if (week) limits.week = isAgy ? { ...week, pool: agy.group } : week;
+    const scopeName = typeof f.scopeName === 'string' ? strip(f.scopeName).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) : '';
+    const fableLimit = live ? limit(obj(f.fable).used, obj(f.fable).resetsAt, WEEK_SEC, scopeName ? { scopeName } : undefined) : undefined;
     if (fableLimit) limits.fable = fableLimit;
   }
   if (budget) limits.budget = budget;
 
   let memoryUsed = pct(cw.used_percentage);
-  const u = obj(cw.current_usage), size = num(cw.context_window_size);
-  if (memoryUsed === null && size > 0) {
-    const parts = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].map(num);
-    if (parts.some((p) => p !== null)) memoryUsed = pct(((parts[0] ?? 0) + (parts[1] ?? 0) + (parts[2] ?? 0)) / size * 100);
+  if (memoryUsed === null && num(cw.remaining_percentage) !== null) {
+    memoryUsed = pct(100 - cw.remaining_percentage);
   }
+  const u = obj(cw.current_usage), size = num(cw.context_window_size);
+  const parts = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].map(num);
+  const hasUsageParts = parts.some((p) => p !== null);
+  const usageSum = hasUsageParts ? (parts[0] ?? 0) + (parts[1] ?? 0) + (parts[2] ?? 0) : null;
+  if (memoryUsed === null && size > 0 && usageSum !== null) {
+    memoryUsed = pct(usageSum / size * 100);
+  }
+  const tokensUsed = usageSum !== null ? usageSum : (size > 0 && memoryUsed !== null ? Math.round((memoryUsed / 100) * size) : null);
+  const tokens = size > 0 && tokensUsed !== null ? { used: tokensUsed, size } : null;
+  const cacheHitPct = usageSum > 0 && parts[2] !== null ? Math.min(100, Math.max(0, Math.round((parts[2] / usageSum) * 100))) : null;
 
   const rawEffort = obj(input.effort).level ?? (typeof m.effort === 'string' ? m.effort.toLowerCase() : null);
   const effort = EFFORTS.includes(rawEffort) ? rawEffort : null;
@@ -136,15 +179,32 @@ export function normalize(stdin, extras, now) {
     const stripped = name.replace(AGY_EFFORT_SUFFIX, '').trim();
     if (stripped) name = stripped;
   }
+  const costObj = obj(input.cost);
+  const wsDir = typeof obj(input.workspace).current_dir === 'string' && obj(input.workspace).current_dir
+    ? obj(input.workspace).current_dir : typeof input.cwd === 'string' ? input.cwd : null;
+  const cleanBranch = typeof branch === 'string' && branch.trim() ? strip(branch).replace(/[\r\n\t]+/g, ' ').trim() : null;
+  const otherItems = isAgy && agy.other && account === 'subscriber'
+    ? [agy.other.session && { kind: 'session', ...agy.other.session }, agy.other.week && { kind: 'week', ...agy.other.week }]
+      .filter((x) => x && (!x.resetsAt || x.resetsAt.getTime() > now.getTime()))
+    : [];
+
   return {
     now,
-    ...(isAgy ? { host: 'antigravity' } : {}),
+    ...(isAgy ? { host: 'antigravity', pool: agy.group, hasBothPools: agy.hasBothGroups, pools: agy.pools } : {}),
+    ...(otherItems.length ? { otherPool: { group: agy.otherGroup, items: otherItems } } : {}),
     model: name ? { name, isFable: !isAgy && /fable/i.test(typeof m.id === 'string' ? m.id : name) } : null,
     effort,
+    folder: folderOf(wsDir),
+    branch: cleanBranch,
     memoryUsed,
-    costUsd: num(obj(input.cost).total_cost_usd) ?? (isAgy ? num(obj(input.cost).total_usd) : null),
+    tokens,
+    cacheHitPct,
+    durationMs: num(costObj.total_duration_ms),
+    costUsd: num(costObj.total_cost_usd) ?? (isAgy ? num(costObj.total_usd) : null),
+    subagentCostUsd: isAgy ? num(costObj.subagent_usd) : null,
     account,
     limits,
     badges: Array.isArray(badges) ? badges.filter((b) => typeof b === 'string') : [],
+    ...(Array.isArray(ex.badgesRight) ? { badgesRight: ex.badgesRight.filter((b) => typeof b === 'string') } : {}),
   };
 }

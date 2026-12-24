@@ -55,8 +55,8 @@ h3{font-size:22px;font-weight:600;margin-bottom:4px}.dot{display:inline-block;wi
 // ---------- 3. All the looks, numbered as /juice look takes them, each showing the same Session and Weekly ----------
 const looks = (theme) => box(theme, `.row{display:grid;grid-template-columns:30px 250px 1fr;gap:24px;align-items:center;padding:11px 28px}
 .num{color:var(--sub);text-align:right;font-variant-numeric:tabular-nums}.name{font-weight:600}.hint .code{color:var(--ink)}`,
-`${LOOKS.length} ready-made looks`, 'Pick one in the customizer, or type <span class="code">/juice look 5</span> in Claude Code',
-LOOKS.map((l, n) => `<div class="row"><span class="num">${n + 1}</span><span class="name">${l.name}</span>${term(line(busy, { ...l.set, show: ['session', 'week'], cost: 'off', refills: 'warnings' }, 400, theme).html)}</div>`).join(''));
+`${LOOKS.length} ready-made looks`, 'Pick one in the customizer, or type <span class="code">/juice look 16</span> in Claude Code or Antigravity CLI',
+LOOKS.map((l, n) => `<div class="row"><span class="num">${n + 1}</span><span class="name">${l.name}</span>${term(line(busy, { ...l.set, show: l.set.layout === 'stack' ? ['model', 'branch', 'session', 'week'] : ['session', 'week'], cost: 'off', refills: 'warnings' }, 400, theme).html)}</div>`).join(''));
 
 // ---------- 4. Every colour set: a battery with plenty left, one going fast and one nearly out ----------
 const LEVELS = [withLimit(busy, 'session', 20), withLimit(busy, 'session', 55), withLimit(busy, 'session', 96)];
@@ -67,16 +67,16 @@ const sets = (theme) => box(theme, `.row{display:grid;grid-template-columns:440p
 `<div class="row cols"><span>Set</span><span>Plenty left</span><span>Going fast !</span><span>Nearly out !!</span></div>`
 + Object.entries(PRESETS).map(([id, p]) => `<div class="row"><div><span class="name">${p.name}</span><span class="sub">${p.note}</span></div>${LEVELS.map((d) => term(`<div class="ln">${pill(line(d, { colors: id, show: ['session'], refills: 'warnings' }, 400, theme).html)}</div>`)).join('')}</div>`).join(''));
 
-// ---------- 5. The eight newest shapes, then the three warning marks, one per row, at the same moment: Memory 74%, Session 47%, Weekly 88% ----------
+// ---------- 5. Newest 2.0 shapes plus signature shapes and the three warning marks, at Memory 74%, Session 47%, Weekly 88% ----------
 const shapeState = withLimit({ ...busy, memoryUsed: 74 }, 'week', 88);
-const SHAPES = ['clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire'], MARKS = ['faces', 'shapes', 'spine'];
+const SHAPES = ['spark', 'vu', 'fuse', 'ascii', 'clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire'], MARKS = ['faces', 'shapes', 'spine'];
 const shapes = (theme) => {
   // A whole line is wider than the picture, so each row is two: Memory and Session, then Weekly with its warning.
   const one = (o) => ['memory,session', 'week'].map((show) => term(line(shapeState, { layout: 'bar', show: show.split(','), cost: 'off', refills: 'warnings', ...o }, 400, theme).html)).join('');
   const row = (name, code, html) => `<div class="row"><span class="name">${name}<span class="sub">${code}</span></span><div>${html}</div></div>`;
   return box(theme, `.row{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:center;padding:11px 28px}
 .name{font-weight:600}.name .sub{display:block;font-weight:400;font-size:20px}.hint .code{color:var(--ink)}`,
-  'Shapes and warning marks', 'Type <span class="code">/juice set battery=clock marks=faces</span>',
+  'Shapes and warning marks', 'Type <span class="code">/juice set battery=spark marks=faces</span>',
   SHAPES.map((id) => row(NAMES.battery[id], `battery=${id}`, one({ battery: id }))).join('')
   + MARKS.map((id) => row(NAMES.marks[id], `marks=${id}`, one({ marks: id }))).join(''));
 };
