@@ -451,3 +451,23 @@ test('visual fidelity: 1% never looks empty and 90-99% never looks 100% full', (
   assert.notEqual(strip(batteryLow(mono, 97, 'crit', 14)), strip(batteryLow(mono, 100, 'crit', 14)));
   assert.notEqual(strip(batteryLow(mono, 94, 'crit', 8)), strip(batteryLow(mono, 100, 'crit', 8)));
 });
+
+test('RENDER-02: terminal preset light fable uses #a000a0 so glossy casing maps to neutral grey 47m in to16', () => {
+  assert.equal(palette({ ...DEFAULTS, colors: 'terminal' }, 'dark').fable, '#ff00ff');
+  assert.equal(palette({ ...DEFAULTS, colors: 'terminal' }, 'light').fable, '#a000a0');
+  const ctx = makeCtx(SAMPLES.busy, { ...DEFAULTS, colors: 'terminal', battery: 'glossy' }, { theme: 'light', ends: 'plain' });
+  const empty16 = to16(battery(ctx, 0, 'fable', 8), false);
+  assert.match(empty16, /;47m▀/, `expected neutral grey 47m casing: ${JSON.stringify(empty16)}`);
+  assert.doesNotMatch(empty16, /;45m▀/, `casing must not turn magenta: ${JSON.stringify(empty16)}`);
+});
+
+test('FUZZ-04 & FUZZ-08: prototype preset keys fall back safely; invalid Date disables animate and negative timestamps normalize frame', () => {
+  assert.equal(palette({ ...DEFAULTS, colors: 'toString' }, 'dark').good, PRESETS.claude.dark[0]);
+  assert.equal(palette({ ...DEFAULTS, colors: 'constructor' }, 'light').good, PRESETS.claude.light[0]);
+  assert.equal(makeCtx({ ...SAMPLES.busy, now: new Date('invalid') }, DEFAULTS, { theme: 'dark', animate: true }).animate, false);
+  for (const ms of [-1, -1000, -CLIMB_MS, -123456]) {
+    const neg = { ...mk(), animate: true, now: new Date(ms) };
+    assert.equal(vis(ramp(neg, 'high')), 5, `ramp @${ms}`);
+    assert.equal(vis(battery(neg, 50, 'ok', 8)), 9, `battery @${ms}`);
+  }
+});

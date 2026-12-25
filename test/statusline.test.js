@@ -242,3 +242,39 @@ test('the drawing path never loads badges.js by a static import', () => {
   assert.ok(seen.size > 5, 'the walk found the imports');
   assert.ok(![...seen].some((u) => u.endsWith('/badges.js')), [...seen].join());
 });
+
+test('TST-002: runStatusLine renders real .git/HEAD branch and position:right badges', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'juice-sl-git-'));
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/feat/real-branch\n');
+
+  const dir = mkdtempSync(join(tmpdir(), 'juice-sl-rb-'));
+  const p = paths({ CLAUDE_CONFIG_DIR: dir });
+  const rightBadge = approve(p, 'echo right', { position: 'right', label: 'TAG' });
+  writeFileSync(join(dir, 'juice.json'), JSON.stringify({
+    show: ['model', 'branch', 'memory', 'session'],
+    badges: [rightBadge],
+  }));
+  const stdinObj = {
+    ...fixture('busy'),
+    workspace: { current_dir: repo },
+  };
+  const key = badgeKey(stdinObj);
+  mkdirSync(join(dir, 'juice-cache', 'badges'), { recursive: true });
+  writeFileSync(join(dir, 'juice-cache', 'badges', `${key}.json`), JSON.stringify({
+    texts: ['v2'],
+    commands: ['echo right'],
+    ranAt: [NOW.getTime()],
+    at: NOW.getTime(),
+  }));
+
+  const out = strip(await runStatusLine({
+    stdinText: JSON.stringify(stdinObj),
+    env: { CLAUDE_CONFIG_DIR: dir, NO_COLOR: '1', COLUMNS: '140' },
+    now: NOW,
+    platform: 'linux',
+    spawnDetached() {},
+  }));
+  assert.match(out, /feat\/real-branch/);
+  assert.match(out, /TAG v2$/);
+});

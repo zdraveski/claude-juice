@@ -11,7 +11,16 @@ When juice itself hits a problem, the status line prints `juice: /juice doctor` 
 ### Claude Code or Antigravity CLI doesn't know `/juice`
 
 1. In Claude Code, run `/reload-plugins`, or restart `claude`.
-2. In Antigravity CLI, check the plugin sits under `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`) and isn't disabled in `~/.gemini/config/config.json`, then restart `agy`.
+2. In Antigravity CLI, make sure the contents of `plugin/` (not the repo root—`bin/juice.js` and `.antigravity-plugin/plugin.json` must sit directly inside the plugin folder) are installed at `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`, or via `agy plugin install ./plugin`) and that the plugin isn't disabled in `~/.gemini/config/config.json`, then restart `agy`.
+
+### `juice: command not found` in a terminal
+
+Plugin installs do not add a `juice` binary to your `PATH` automatically. Either call Node directly on the installed plugin:
+
+- Claude Code: `node ~/.claude/plugins/cache/juice/juice/<version>/bin/juice.js status`
+- Antigravity CLI: `node ~/.gemini/config/plugins/juice/bin/juice.js status`
+
+Or run `npm link` once inside that plugin folder (or add a shell alias)—see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal).
 
 ### The status line is empty
 
@@ -37,6 +46,10 @@ Run `/juice my terminal is light` (`terminal=light`).
 
 `COLORTERM` often doesn't pass through `ssh`, `sudo` or default `tmux`. Run `/juice set truecolor=on` if your outer terminal supports 24-bit colour (undo with `truecolor=off`).
 
+### No colours at all (`NO_COLOR` or `TERM=dumb`)
+
+juice follows the [`NO_COLOR`](https://no-color.org/) convention: any non-empty `NO_COLOR` environment variable—or `TERM=dumb`—disables all ANSI colour codes and forces plain battery ends, overriding `truecolor=on` and `ends=round`. Unset `NO_COLOR` (or set a standard `TERM` such as `xterm-256color`) to restore colour.
+
 ### Boxes or question marks show up
 
 - For rounded battery ends: run `/juice use plain ends`.
@@ -54,7 +67,9 @@ Switch to the Two-row layout designed for 80–110 col panes: `/juice set look=s
 
 ## Update, reset, undo and uninstall
 
-- **Update**: update juice in `/plugin`, then restart Claude Code or `agy`.
+- **Update (Claude Code)**: update juice in `/plugin`, then restart Claude Code.
+- **Update (Antigravity CLI)**: re-run `agy plugin install ./plugin` from a clone (or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/`, not the repo root), then restart `agy`.
 - **Reset visual settings**: `/juice reset` (preserves Fable and badges).
 - **Undo**: `/juice restore` puts your old status line back and deletes `juice-statusline.mjs`.
-- **Full uninstall**: run `/juice restore`, uninstall the plugin, and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.claude` (or `~/.gemini/antigravity-cli`).
+- **Full uninstall (Claude Code)**: run `/juice restore`, uninstall juice in `/plugin`, and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.claude`.
+- **Full uninstall (Antigravity CLI)**: run `/juice restore`, remove the plugin (`agy plugin uninstall juice` or delete `~/.gemini/config/plugins/juice` / `~/.agents/plugins/juice`), and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.gemini/antigravity-cli`.

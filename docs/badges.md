@@ -14,9 +14,10 @@ juice shows you the command first, then adds it. Badges are optional and refresh
 
 ## Add, list and remove
 
-- Add or update one with `/juice badges add`.
+- Add or update one with `/juice badges add` (re-adding the same command replaces its `--env` list and v2 options in place, so repeat any existing `--env` or options you want to keep).
 - See yours, numbered, with `/juice badges list`. It shows the first word of each command plus any options (`[15s, right, label:env, shell:pwsh]`). `/juice badges list --show` shows the whole command and asks first.
 - Remove the first one with `/juice badges remove 1`. It asks first.
+- **From a standalone terminal (`--yes`)**: running `juice badges add` or `juice badges remove` directly without `--yes` previews what will run (or be removed) and exits with code `2`. Re-run with `--yes` at the end to confirm and apply.
 
 Don't put passwords or API keys in a badge command. juice runs it as typed, and the chat can see it.
 
@@ -54,8 +55,13 @@ A badge command sees only basic environment variables (`PATH`, home/temp folders
 
 By default (`--shell auto`), badge commands run in `cmd.exe`, where UNC paths (`\\wsl.localhost\...`) aren't supported. Pass `--shell bash` (Git Bash) or `--shell pwsh` (PowerShell 7) when you want POSIX or PowerShell syntax. Windows never searches the project folder for executables (`NoDefaultCurrentDirectoryInExePath=1`), so a planted `git.bat` in a cloned repo cannot hijack `git`.
 
+**Shell quoting on Windows**:
+- In **`cmd.exe`**, wrap the badge command in double quotes (`"..."`) because `cmd.exe` passes single quotes literally.
+- In **Windows PowerShell 5.1 (`powershell.exe`)**, escape any `"` inside `'...'` as `\"` (PowerShell 5.1 strips bare double quotes before handing arguments to Node; PowerShell 7 `pwsh` keeps them as-is).
+- In **PowerShell** (and Bash), always single-quote arguments containing `#` (including custom `#rrggbb` colours or `#c=...` import links) so `#` is not treated as a comment.
+
 ## Badges only run where you added them
 
-Badges are signed with an HMAC secret in your local `juice-cache` (including any non-default `--shell` choice, so tampering `juice.json` cannot change how an approved command is parsed). If you copy `juice.json` to another computer, approve each badge again with `/juice badges add`.
+Badges are signed with an HMAC secret in your local `juice-cache` (including any non-default `--shell` choice, so tampering with `juice.json` cannot change how an approved command is parsed). If you copy `juice.json` to another computer, approve each badge again with `/juice badges add`.
 
 Questions? See the [FAQ](faq.md) or [Privacy](privacy.md).

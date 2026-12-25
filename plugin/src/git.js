@@ -1,7 +1,7 @@
 // Zero-spawn git branch reader: reads .git/HEAD directly from the filesystem (<0.3 ms, safe on Windows UNC/WSL,
 // immune to malicious .git/config hooks). Never throws.
-import { lstatSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { dirname, join, parse, resolve, sep } from 'node:path';
 import { strip, cut } from './render/ansi.js';
 
 const MAX_DEPTH = 16;
@@ -18,10 +18,34 @@ function readSmallFile(file) {
   } catch { return null; }
 }
 
+function hasUnsafeGitDir(fromDir, target) {
+  const f = parse(fromDir), t = parse(target);
+  const norm = (s) => (process.platform === 'win32' ? s.toLowerCase() : s);
+  const fParts = fromDir.slice(f.root.length).split(/[\\/]+/).filter(Boolean);
+  const tParts = target.slice(t.root.length).split(/[\\/]+/).filter(Boolean);
+  let i = 0;
+  if (norm(f.root) === norm(t.root)) {
+    while (i < fParts.length && i < tParts.length && norm(fParts[i]) === norm(tParts[i])) i++;
+  }
+  if (i === tParts.length) {
+    try { const st = lstatSync(target); return st.isSymbolicLink() || !st.isDirectory(); } catch { return true; }
+  }
+  let cur = t.root + tParts.slice(0, i).join(sep);
+  for (; i < tParts.length; i++) {
+    cur = cur ? join(cur, tParts[i]) : join(t.root, tParts[i]);
+    try {
+      const st = lstatSync(cur);
+      if (st.isSymbolicLink() || !st.isDirectory()) return true;
+    } catch { return true; }
+  }
+  return false;
+}
+
 function resolveGitDir(dir) {
   const dotGit = join(dir, '.git');
   let st;
   try { st = lstatSync(dotGit); } catch { return null; }
+  if (st.isSymbolicLink()) return null;
   if (st.isDirectory()) return dotGit;
   if (!st.isFile() || st.size > MAX_FILE_BYTES) return null;
   let text;
@@ -33,7 +57,7 @@ function resolveGitDir(dir) {
   if (!raw || UNC.test(raw) || /[\x00-\x1f]/.test(raw)) return null;
   const target = resolve(dir, raw);
   if (UNC.test(target)) return null;
-  try { return statSync(target).isDirectory() ? target : null; } catch { return null; }
+  return hasUnsafeGitDir(dir, target) ? null : target;
 }
 
 export function readGitBranch(cwd) {

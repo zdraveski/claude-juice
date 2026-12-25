@@ -27,10 +27,11 @@ export function withAccount(data, plan) {
   const out = { ...data, limits: { ...data.limits } };
   if (plan === 'pro') delete out.limits.fable;
   if (plan === 'payg') { out.account = 'payg'; out.limits = {}; }
-  if (plan === 'gateway') {
+  if (plan === 'gateway' && data.host !== 'antigravity') {
+    const [used, usedUsd] = data.memoryUsed >= 80 ? [94, 470] : data.memoryUsed <= 30 ? [22, 110] : [63, 314.12];
     out.account = 'gateway';
     out.limits = {
-      budget: { used: 63, resetsAt: new Date(NOW.getTime() + 10 * 86400 * 1000), windowSec: null, usedUsd: 314.12, limitUsd: 500, period: 'monthly' },
+      budget: { used, resetsAt: new Date(NOW.getTime() + 10 * 86400 * 1000), windowSec: null, usedUsd, limitUsd: 500, period: 'monthly' },
     };
   }
   return out;

@@ -1,7 +1,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fg, strip, vis, cut, contrast, inkOn, to256, to16 } from '../plugin/src/render/ansi.js';
+import { fg, bg, bold, dim, strip, vis, cut, contrast, inkOn, readable, to256, to16, toTmux, NON_SGR } from '../plugin/src/render/ansi.js';
 import { render } from '../plugin/src/render/index.js';
 import { makeCtx } from '../plugin/src/render/palette.js';
 import { batteryPct } from '../plugin/src/render/pieces.js';
@@ -54,7 +54,7 @@ test('to256 picks what searching all 240 colours picks', () => {
   for (const [bg, bgRgb] of [[undefined], ['#1e1e1e', [30, 30, 30]], ['#fafafa', [250, 250, 250]]]) {
     for (const r of vals) for (const g of vals) for (const b of vals) {
       const rgb = [r, g, b], hex = '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
-      const word = bg ? Math.sign(lumOf(rgb) - lumOf(bgRgb)) : 0, fill = bg ? (inkOn(hex) === '#ffffff' ? -1 : 1) : 0;
+      const word = bg ? Math.sign(lumOf(rgb) - lumOf(bgRgb)) : 0, fill = bg ? (contrast(hex, '#ffffff') >= 4.5 ? -1 : 1) : 0;
       const got = to256(`\x1b[38;2;${r};${g};${b}m`, bg) + to256(`\x1b[48;2;${r};${g};${b}m`, bg), want = `\x1b[38;5;${search(rgb, word)}m\x1b[48;5;${search(rgb, fill)}m`;
       if (got !== want && wrong.length < 5) wrong.push(`${hex} on ${bg}: ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
     }
@@ -216,4 +216,94 @@ test('to256 skips malformed truncated 256-colour codes and clamps indices to 0..
   assert.equal(to256('\x1b[38;5;999mx'), '\x1b[38;5;255mx');
   assert.equal(to256('\x1b[48;5;0mx'), '\x1b[48;5;0mx');
   assert.equal(to256('\x1b[mx'), '\x1b[mx');
+});
+
+test('SEC-04: strip, NON_SGR and cut remove DCS/SOS/PM/APC, 8-bit C1 sequences, ST \\x9c, and U+2060-U+206F', () => {
+  assert.equal(strip('a\x1bP1$q\x1b\\b\x1bXsos\x1b\\c\x1b^pm\x1b\\d\x1b_apc\x1b\\e'), 'abcde');
+  assert.equal(strip('a\x1b]0;title\x9cb'), 'ab');
+  assert.equal(strip('a\x9b31mb\x9d0;title\x9cc\x90dcs\x9cd\x98sos\x9ce\x9epm\x9cf\x9fapc\x9cg'), 'abcdefg');
+  assert.equal(strip('a\u2065b\u206ac\u206fd'), 'abcd');
+  assert.equal(cut('a\x9b31mb\u202ec\x1bP1$q\x1b\\d', 10), 'abcd\x1b[0m');
+  assert.equal('a\x1b[31mb\x1b_G=1\x1b\\c'.replace(NON_SGR, (m, bad) => (bad ? '' : m)), 'a\x1b[31mbc');
+});
+
+test('RENDER-05 & FUZZ-02: vis uses Emoji_Presentation, respects VS15/VS16, and vis(cut(s, n)) <= n across SGR boundaries', () => {
+  assert.equal(vis('\u2600'), 1); // sun bare (text presentation)
+  assert.equal(vis('\u2600\ufe0f'), 2); // sun + VS16
+  assert.equal(vis('\u26a0'), 1); // warning bare
+  assert.equal(vis('\u26a0\ufe0f'), 2); // warning + VS16
+  assert.equal(vis('\u{1F600}\ufe0e'), 1); // Emoji_Presentation + VS15 -> 1
+  assert.equal(vis('\u26a1\ufe0e'), 1); // lightning + VS15 -> 1
+  assert.equal(vis('日\ufe0e'), 2); // CJK + VS15 stays 2
+  assert.equal(vis('a\ufe0f'), 1); // ASCII + VS16 never widens
+  assert.equal(vis(' \ufe0f'), 1); // space + VS16 never widens
+  for (const s of ['a\x1b[31m\ufe0fb', ' \x1b[31m\ufe0fb', '♥\x1b[31m\ufe0fb', '1\x1b[31m\u20e3b', '\u{1F1FA}\x1b[31m\u{1F1F8}b']) {
+    for (let n = 0; n <= 4; n++) {
+      const out = cut(s, n);
+      assert.ok(vis(out) <= n, `cut(${JSON.stringify(s)}, ${n}) -> ${JSON.stringify(out)} had vis ${vis(out)}`);
+    }
+  }
+});
+
+test('RENDER-03: to256 aligns fill polarity with readable() for mid-luminance pace fills', () => {
+  const L = [0, 95, 135, 175, 215, 255];
+  const xhex = (n) => '#' + (n >= 232 ? Array(3).fill(8 + (n - 232) * 10) : [L[Math.floor((n - 16) / 36)], L[Math.floor((n - 16) / 6) % 6], L[(n - 16) % 6]]).map((v) => v.toString(16).padStart(2, '0')).join('');
+  for (const fillHex of ['#5a8166', '#927352', '#917433', '#677d7f']) {
+    const inkHex = readable(inkOn(fillHex), fillHex);
+    const out = to256(bg(fillHex, fg(inkHex, '42%')), '#181818');
+    const qFill = xhex(Number(/48;5;(\d+)/.exec(out)[1]));
+    const qInk = xhex(Number(/38;5;(\d+)/.exec(out)[1]));
+    assert.ok(contrast(qInk, qFill) >= 4.5, `${fillHex}: ${qInk} on ${qFill} = ${contrast(qInk, qFill).toFixed(2)}:1`);
+  }
+});
+
+test('FUZZ-05: to256 and to16 handle leading-zero SGR params and truncated 38;5', () => {
+  assert.equal(to256('\x1b[038;02;255;0;0mx'), '\x1b[38;5;196mx');
+  assert.equal(to256('\x1b[048;05;196mx'), '\x1b[48;5;196mx');
+  assert.equal(to16('\x1b[038;02;255;0;0mx', true), '\x1b[91;49mx');
+  assert.equal(to16('\x1b[048;05;196mx', false), '\x1b[97;41mx');
+  assert.equal(to16('\x1b[38;5mx', true), '\x1b[39;49mx');
+});
+
+test('RENDER-01: to16 avoids fg/bg collision on shade glyphs in dark and light themes', () => {
+  const darkShade = to16(bg('#3b3936', fg('#4a4743', '░')), true);
+  assert.match(darkShade, /\x1b\[30;100m░/, darkShade);
+  assert.equal(to16(darkShade, true), darkShade, 'idempotent dark');
+  const lightShade = to16(bg('#e2ded7', fg('#d2cdc5', '░')), false);
+  assert.match(lightShade, /\x1b\[90;47m░/, lightShade);
+  assert.equal(to16(lightShade, false), lightShade, 'idempotent light');
+});
+
+test('RENDER-04, FUZZ-07, SEC-05: toTmux tracks dim/nodim, strips non-SGR/controls/newlines, and ignores truncated color runs', () => {
+  const d = toTmux(dim('faint') + 'normal');
+  assert.match(d, /dim,.*\]faint#\[nodim,/);
+  assert.match(toTmux('\x1b[2ma\x1b[0mb'), /dim,.*\]a#\[nodim,/);
+
+  // Truncated 38;2 with RGB byte 1 or 2 must NOT toggle bold or dim.
+  const truncRgb = toTmux('\x1b[38;2;1;2mx');
+  assert.ok(!truncRgb.includes(',bold]') && !truncRgb.includes('[dim,'), truncRgb);
+  assert.ok(truncRgb.includes('fg=default'), truncRgb);
+
+  // Empty params in 38;5 and 38;2 must be ignored.
+  assert.ok(toTmux('\x1b[38;5;mx').includes('fg=default'));
+  assert.ok(toTmux('\x1b[38;2;;1;2mx').includes('fg=default'));
+
+  // Non-SGR escapes, C0/C1, BiDi, and newlines are stripped cleanly.
+  const hostile = toTmux('a\x1b]0;pwn\x07b\x1b[2Jc\x9b31md\u202ee\nf\x00g');
+  assert.equal(hostile, 'abcdefg#[default]');
+
+  // Huge color index clamps to 255 without 32-bit overflow.
+  assert.match(toTmux('\x1b[38;5;3000000000mx'), /fg=colour255/);
+});
+
+test('ANSI-CUT-01: cut never exceeds n across SGR boundaries with skin-tone modifiers or combining+VS16 clusters', () => {
+  for (const s of [
+    '\u261d\x1b[31m\u{1F3FB}',
+    '\u2665\x1b[31m\u{1F3FB}',
+    '\u2665\x1b[31m\u0301\ufe0f',
+    '\u2665\x1b[31m\u0301\u20e3',
+    '\u2665\x1b[31m\u3099',
+  ]) {
+    assert.ok(vis(cut(s, 1)) <= 1, `overflow for ${JSON.stringify(s)}: vis=${vis(cut(s, 1))}`);
+  }
 });

@@ -153,8 +153,10 @@ export function importCommand(st, text) {
       return { ok: false, st, error: 'That link looks damaged or incomplete.' };
     }
   }
-  const stripped = raw.replace(/^(?:\/?juice\s+)?set\s+/i, '');
-  const pairs = stripped.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g)?.map((t) => t.replace(/^['"]|['"]$/g, '')) ?? [];
+  const stripped = raw.replace(/^(?:\/?juice\s+)?(?:--host(?:=|\s+)(?:claude|antigravity)\s+)?set\s+/i, '');
+  const pairs = stripped.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g)?.map((t) =>
+    t.replace(/^(['"])(.*)\1$/, '$2').replace(/^([^=]+)=(['"])(.*)\2$/, '$1=$3')
+  ) ?? [];
   const hadRestricted = pairs.some((p) => /^(?:fable|badges)=/i.test(p));
   const safePairs = pairs.filter((p) => !/^(?:fable|badges)=/i.test(p));
   if (!safePairs.length || !safePairs.some((p) => p.includes('='))) {
@@ -188,7 +190,7 @@ export const FONTS = {
 // A chosen terminal colour wins, as in the real line (terminal.js): the Dark/Light switch only stands in for Automatic.
 export const termOf = (s, view) => (s.terminal === 'auto' ? view.term : s.terminal);
 export const terminalOf = (s, view, columns, { animate = false } = {}) => ({
-  columns, theme: termOf(s, view), ends: s.ends === 'plain' ? 'plain' : 'round', colorDepth: 'truecolor', animate,
+  columns, theme: termOf(s, view), ends: s.ends === 'plain' ? 'plain' : 'round', colorDepth: s.truecolor === 'off' ? '256' : 'truecolor', animate,
 });
 export function sampleOf(view, nowOverride) {
   const host = view.host === 'antigravity' ? 'antigravity' : 'claude';

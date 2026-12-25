@@ -274,3 +274,13 @@ test('H4 & M3 & L6 & M6: lastseen rejects resets_at<=0, clears stale agy bucket 
   remember(agy('s1', 1), p2, at(20));
   assert.equal(recall(p2).groups.gemini.session.saved, undefined);
 });
+
+test('RENDER-06: truecolor auto-detection for iTerm.app/vscode/WezTerm, round ends for WezTerm, and COLORFGBG requires >= 2 parts', () => {
+  for (const tp of ['iTerm.app', 'vscode', 'WezTerm']) {
+    assert.equal(det({ TERM_PROGRAM: tp }).colorDepth, 'truecolor', tp);
+  }
+  assert.equal(det({ TERM_PROGRAM: 'WezTerm' }).ends, 'round');
+  assert.equal(det({ COLORFGBG: '15' }, DEFAULTS, 'auto').theme, 'dark');
+  assert.equal(det({ COLORFGBG: '7' }, DEFAULTS, null).theme, 'dark');
+  assert.equal(det({ COLORFGBG: '15;' }, DEFAULTS, 'auto').theme, 'dark');
+});

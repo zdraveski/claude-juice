@@ -56,7 +56,7 @@ export function lookRow({ st, start, mine, base, view }, id, tab = id === base) 
   const s = on ? st.s : rowOf(id === 'yours' ? (mine || start) : start, id); // the Yours row keeps what came in, even after Reset
   const mark = on ? (changedOf({ st, start, base }) ? '<em>changed</em>' : '<em>✓ chosen</em>') : '';
   const tags = id === 'yours' ? '' : `<span class="tags">${tagsOf(id)}</span>`;
-  return `<button class="look${id === 'yours' ? ' yours' : ''}${termOf(s, view) === 'light' ? ' light' : ''}" type="button" role="radio" aria-checked="${on}" tabindex="${tab ? 0 : -1}" data-look="${id}" aria-labelledby="n-${id}" aria-describedby="d-${id}"><span class="h"><b id="n-${id}">${esc(r.name)}</b><span class="note" id="d-${id}">${esc(r.note)}</span>${tags}${mark}</span><span class="term" aria-hidden="true">${lineHtml(s, view, WIDE)}</span></button>`;
+  return `<button class="look${id === 'yours' ? ' yours' : ''}${termOf(s, view) === 'light' ? ' light' : ''}" type="button" role="radio" aria-checked="${on}" tabindex="${tab ? 0 : -1}" data-look="${id}" aria-labelledby="n-${id}" aria-describedby="d-${id}"><span class="h"><b id="n-${id}">${esc(r.name)}</b><span class="note" id="d-${id}">${esc(r.note)}</span>${tags}${mark}</span><span class="termbox" aria-hidden="true"><span class="term" aria-hidden="true">${lineHtml(s, view, WIDE)}</span></span></button>`;
 }
 
 // The rows a filter shows (the Yours row always), in order. All is every look.
@@ -68,7 +68,7 @@ export function lookRows(a) {
 }
 
 // The strip that shows the chosen look while the hero and its row are out of view.
-export const pickStrip = (a) => `<div class="h"><span>Your pick</span><b>${esc(nameOf(a.base))}</b>${changedOf(a) ? '<em>· changed</em>' : ''}<button type="button" data-jump tabindex="-1">Show in list ↓</button></div><div class="term">${lineHtml(a.st.s, a.view, WIDE)}</div>`;
+export const pickStrip = (a) => `<div class="h"><span>Your pick</span><b>${esc(nameOf(a.base))}</b>${changedOf(a) ? '<em>· changed</em>' : ''}<button type="button" data-jump tabindex="-1">Show in list ↓</button></div><div class="termbox"><div class="term">${lineHtml(a.st.s, a.view, WIDE)}</div></div>`;
 
 // ---------- the Fine-tune frame ----------
 export function tuneHead({ st, start, base, undoReset = false }) {
@@ -113,13 +113,18 @@ const noteOf = (k, view) => {
   return `${esc(SHOW[k][1])}${why ? ` · <span id="why-${k}">${esc(why)}</span>` : ''}${k === 'fable' && !isAgy && view.plan !== 'payg' && view.plan !== 'gateway' ? FABLE_TAIL : ''}`;
 };
 
-const fixedPill = ({ st }, k) => `<button class="pill" type="button" data-show="${k}" aria-pressed="${st.s.show.includes(k)}" aria-describedby="d-${k}">${SHOW[k][0]}</button><span class="sr" id="d-${k}">${esc(SHOW[k][1])}</span>`;
+const fixedPill = ({ st, view }, k) => {
+  const desc = k === 'budget' && view.host === 'antigravity'
+    ? "Your company's spending limit (Claude Code Gateway plans only)."
+    : SHOW[k][1];
+  return `<button class="pill" type="button" data-show="${k}" aria-pressed="${st.s.show.includes(k)}" aria-describedby="d-${k}">${SHOW[k][0]}</button><span class="sr" id="d-${k}">${esc(desc)}</span>`;
+};
 
 function batRow({ st, view }, k, i, n) {
-  const ok = offered(view, k), on = st.s.show.includes(k), name = SHOW[k][0];
-  return `<div class="brow" draggable="true" data-bat="${k}"><span class="grip" aria-hidden="true">⋮⋮</span><div class="txt"><div class="t" id="lbl-${k}">${name}</div><div class="d" id="d-${k}">${noteOf(k, view)}</div></div>`
-    + `<button class="mv" type="button" data-move="${k}" data-dir="-1" aria-label="Move ${name} up"${i === 0 ? ' disabled' : ''}>▲</button><button class="mv" type="button" data-move="${k}" data-dir="1" aria-label="Move ${name} down"${i === n - 1 ? ' disabled' : ''}>▼</button>`
-    + `<button class="pill tog" type="button" data-show="${k}" aria-pressed="${on}" aria-labelledby="lbl-${k}" aria-describedby="${ok ? `d-${k}` : `why-${k}`}"${ok ? '' : ' disabled'}>${on ? 'On' : 'Off'}</button></div>`;
+  const ok = offered(view, k), agyFable = view.host === 'antigravity' && k === 'fable', on = !agyFable && st.s.show.includes(k), name = SHOW[k][0];
+  return `<div class="brow${agyFable ? ' na' : ''}" draggable="${!agyFable}" data-bat="${k}"><span class="grip" aria-hidden="true">⋮⋮</span><div class="txt"><div class="t" id="lbl-${k}">${name}</div><div class="d" id="d-${k}">${noteOf(k, view)}</div></div>`
+    + `<button class="mv" type="button" data-move="${k}" data-dir="-1" aria-label="Move ${name} up"${i === 0 || agyFable ? ' disabled' : ''}>▲</button><button class="mv" type="button" data-move="${k}" data-dir="1" aria-label="Move ${name} down"${i === n - 1 || agyFable ? ' disabled' : ''}>▼</button>`
+    + `<button class="pill tog" type="button" data-show="${k}" aria-pressed="${on}" aria-labelledby="lbl-${k}" aria-describedby="${ok ? `d-${k}` : `why-${k}`}"${ok ? '' : ' disabled'}>${agyFable ? 'N/A' : on ? 'On' : 'Off'}</button></div>`;
 }
 
 // What to show: pills for Model, Effort, Folder, Git branch, Tokens, Duration and Budget, then the four reorderable batteries.
@@ -187,8 +192,8 @@ const optName = (k, v) => LABEL[k]?.[v] ?? NAMES[k][v];
 
 // Battery style: the six skins and twenty shapes, each drawn once in the current layout (Status bar when the layout draws its own).
 export function styleSection({ st, view }) {
-  const s = st.s, dimmed = !STYLE_LAYOUTS.includes(s.layout);
-  const sample = (id) => lineHtml({ ...s, show: ['session'], refills: 'warnings', layout: dimmed ? 'bar' : s.layout, battery: id }, view, 60);
+  const s = st.s, dimmed = !STYLE_LAYOUTS.includes(s.layout), gview = { ...view, plan: 'max' };
+  const sample = (id) => lineHtml({ ...s, show: ['session'], refills: 'warnings', layout: dimmed ? 'bar' : s.layout, battery: id }, gview, 60);
   const tile = (id) => `<button class="tile${termOf(s, view) === 'light' ? ' light' : ''}" type="button" data-k="battery" data-v="${id}" aria-pressed="${s.battery === id}"${dimmed ? ' disabled' : ''}><span class="t" aria-hidden="true">${sample(id)}</span><span class="n">${esc(NAMES.battery[id])}</span></button>`;
   const group = (label, ids) => `<div class="glab${dimmed ? ' dim' : ''}">${label}</div><div class="grid${dimmed ? ' dim' : ''}" role="group" aria-label="${label}"${dimmed ? ' aria-describedby="hint-battery"' : ''}>${ids.map(tile).join('')}</div>`;
   const note = dimmed
@@ -199,8 +204,8 @@ export function styleSection({ st, view }) {
 
 // Layout: seven tiles, each the real line drawn in that layout with two batteries, and its note.
 export function layoutSection({ st, view }) {
-  const s = st.s;
-  return `<div class="grid" role="group" aria-label="Layout choices">${CHOICES.layout.map((id) => `<button class="tile lay${termOf(s, view) === 'light' ? ' light' : ''}" type="button" data-k="layout" data-v="${id}" aria-pressed="${s.layout === id}" aria-describedby="ln-${id}"><span class="t" aria-hidden="true">${lineHtml({ ...s, layout: id, show: id === 'stack' ? ['model', 'branch', 'session', 'week'] : ['session', 'week'], refills: 'warnings' }, view, 60)}</span><span class="n">${esc(NAMES.layout[id])}${id === DEFAULTS.layout ? ' <small>Default</small>' : ''}</span><span class="sub" id="ln-${id}">${LAYOUT_NOTES[id]}</span></button>`).join('')}</div>`;
+  const s = st.s, gview = { ...view, plan: 'max' };
+  return `<div class="grid" role="group" aria-label="Layout choices">${CHOICES.layout.map((id) => `<button class="tile lay${termOf(s, view) === 'light' ? ' light' : ''}" type="button" data-k="layout" data-v="${id}" aria-pressed="${s.layout === id}" aria-describedby="ln-${id}"><span class="t" aria-hidden="true">${lineHtml({ ...s, layout: id, show: id === 'stack' ? ['model', 'branch', 'session', 'week'] : ['session', 'week'], refills: 'warnings' }, gview, id === 'stack' ? 120 : 60)}</span><span class="n">${esc(NAMES.layout[id])}${id === DEFAULTS.layout ? ' <small>Default</small>' : ''}</span><span class="sub" id="ln-${id}">${LAYOUT_NOTES[id]}</span></button>`).join('')}</div>`;
 }
 
 const pseg = (attr, label, items, on, disabled = []) => `<div class="seg" role="group" aria-label="${label}">${items.map(([v, t]) => `<button type="button" data-${attr}="${v}" aria-pressed="${on === v}"${disabled.includes(v) ? ' disabled title="Claude Code only"' : ''}>${t}</button>`).join('')}</div>`;
@@ -211,7 +216,7 @@ const MODEL_GROUPS = [
 // More settings: one row per detail with its hint, then the Preview group (it changes what the page shows, never the command).
 export function moreSection({ st, view, allOpen = false }) {
   const s = st.s;
-  const rows = DETAILS.map(([k, t, d]) => `<div class="drow"><div class="rh" id="row-${k}"><b>${t}</b><small id="hint-${k}">${d}</small></div><div class="seg" role="group" aria-labelledby="row-${k}">${CHOICES[k].map((v) => `<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${s[k] === v}">${optName(k, v)}</button>`).join('')}</div></div>`).join('');
+  const rows = DETAILS.map(([k, t, d]) => `<div class="drow"><div class="rh"><b id="row-${k}">${t}</b><small id="hint-${k}">${d}</small></div><div class="seg" role="group" aria-labelledby="row-${k}" aria-describedby="hint-${k}">${CHOICES[k].map((v) => `<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${s[k] === v}">${optName(k, v)}</button>`).join('')}</div></div>`).join('');
   const prow = (t, hint, ctl) => `<div class="drow"><div class="rh"><b>${t}</b><small>${hint}</small></div>${ctl}</div>`;
   const fontOpts = Object.entries(FONTS).map(([id, f]) => `<option value="${id}"${view.font === id ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
   const modelOpts = MODEL_GROUPS.map(([grp, list]) => `<optgroup label="${esc(grp)}">${list.map((m) => `<option${m === view.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}</optgroup>`).join('');

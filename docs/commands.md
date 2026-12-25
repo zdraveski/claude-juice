@@ -2,31 +2,40 @@
 
 [juice](../README.md) · [Guide](guide.md) · [Commands](commands.md) · [FAQ](faq.md) · [Badges](badges.md) · [Troubleshooting](troubleshooting.md) · [Privacy](privacy.md)
 
-Type `/juice` in Claude Code or Antigravity CLI (`agy`), then a command or plain words. You can also run `juice` directly from your terminal (`node <plugin>/bin/juice.js ...` or `juice ...` if linked via npm bin) using **zero LLM tokens**. Use `--host antigravity` or `--host claude` when targeting a specific app from a standalone shell.
+Type `/juice` in Claude Code or Antigravity CLI (`agy`), then a command or plain words. You can also run `juice` directly from your terminal using **zero LLM tokens** (see [Running `juice` from a terminal](#running-juice-from-a-terminal)). Use `--host antigravity` or `--host claude` when targeting a specific app from a standalone shell.
+
+## Running `juice` from a terminal
+
+Plugin installs do not put `juice` on your `PATH` automatically. Run it with Node using your installed plugin folder:
+
+- **Claude Code**: `node ~/.claude/plugins/cache/juice/juice/<version>/bin/juice.js status`
+- **Antigravity CLI**: `node ~/.gemini/config/plugins/juice/bin/juice.js status` (or `~/.agents/plugins/juice/bin/juice.js`)
+
+To use bare `juice` anywhere, either run `npm link` once inside that plugin folder (it exposes `"bin": { "juice": "./bin/juice.js" }`) or define a shell alias / function pointing to `node "<plugin-folder>/bin/juice.js"`.
 
 ## Commands
 
 | Command | What it does | Example |
 |:---|:---|:---|
-| `/juice` | Shows what is set and offers a look, the customizer or setup. | `/juice` |
+| `/juice` | Shows what is set and offers a look, the customizer or setup. *(chat only)* | `/juice` |
 | `/juice get` | Shows your current settings as JSON. | `/juice get` |
 | `/juice looks` | Lists all 18 looks, numbered, with a preview of each. Add `--color` in a terminal for truecolor output. | `/juice looks` |
-| `/juice look <number>` | Switches to that look. | `/juice look 16` |
-| `/juice preview` | Renders your current settings in your terminal (`--width N`, `--state quiet\|busy\|trouble`, `--plan pro\|max\|gateway\|payg`, `--color`). | `juice preview --width 80 --color` |
-| `/juice status` | Local usage & pace dashboard from cached readings (`--oneline`, `--tmux`, `--json`, `--width N`). | `juice status --tmux` |
+| `/juice look <number>` | Switches to that look. *(chat only; in a terminal use `juice set look=<id>`, e.g. `juice set look=split`)* | `/juice look 16` |
+| `/juice preview` | Renders your current settings (`--width N`, `--state quiet\|busy\|trouble`, `--plan pro\|max\|gateway\|payg`, `--look <id>`, `--color`, `--plain`, `--details`). | `juice preview --width 80 --color --details` |
+| `/juice status` | Local usage & pace dashboard from cached readings (`--oneline`, `--tmux`, `--json`, `--width N`, `--color`). | `juice status --tmux` |
 | `/juice set key=value` | Changes one or more settings (see the table below). | `/juice set layout=stack clock=24h` |
 | `/juice customize` | Opens the live customizer with your current settings (and host). | `/juice customize` |
-| `/juice reset` | Resets visual settings to defaults (keeps Fable and badges; asks first). | `/juice reset` |
+| `/juice reset` | Resets visual settings to defaults (keeps Fable and badges; asks first; pass `--yes` in a standalone terminal). | `juice reset --yes` |
 | `/juice export` | Prints a shareable customizer link (`--json` for clean JSON; never includes Fable or badges). | `/juice export` |
-| `/juice import <link\|json>` | Safely imports visual settings from a link or JSON (never enables Fable or imports badges; asks first). | `/juice import 'https://...#c=...'` |
-| `/juice setup` | Makes juice your status line. Saves a copy of your current one first. | `/juice setup` |
+| `/juice import <link\|json>` | Safely imports visual settings from a link or JSON (never enables Fable or imports badges; asks first; pass `--yes` in a standalone terminal). | `juice import 'https://...#c=...' --yes` |
+| `/juice setup` | Makes juice your status line. Saves a copy of your current one first (pass `--yes` if replacing a modified line). | `/juice setup` |
 | `/juice restore` | Puts your old status line back. | `/juice restore` |
 | `/juice doctor` | Checks Node, your install, settings, badges and last error (`--json` for structured output). | `/juice doctor` |
 | `/juice badges list` | Lists your badges. `--show` prints full commands. | `/juice badges list` |
-| `/juice badges add` | Adds or updates a badge. Supports `--env`, `--interval`, `--position`, `--label`, `--shell`. | `/juice badges add 'git status -s' --interval 15 --position right` |
-| `/juice badges remove <number>` | Removes a badge (asks first). | `/juice badges remove 1` |
+| `/juice badges add` | Adds or updates a badge. Supports `--env`, `--interval`, `--position`, `--label`, `--shell` (asks first; pass `--yes` at the end in a standalone terminal). | `juice badges add 'git status -s' --interval 15 --position right --yes` |
+| `/juice badges remove <number>` | Removes a badge (asks first; pass `--yes` in a standalone terminal). | `juice badges remove 1 --yes` |
 
-In plain words, the same things work in chat: `/juice use the split pane look`, `/juice use 24-hour time`, `/juice warn me earlier`, `/juice my terminal is light`. Badges are covered in [Badges](badges.md).
+In plain words, the same things work in chat: `/juice use the split pane look`, `/juice use 24-hour time`, `/juice warn me earlier`, `/juice my terminal is light`. In a standalone terminal, mutating commands (`reset`, `import`, `badges add`, `badges remove`) preview the change and exit with code `2` unless you pass `--yes`. Badges are covered in [Badges](badges.md).
 
 ## Settings
 
@@ -59,3 +68,7 @@ Notes:
 - Battery skins and shapes draw in `bar`, `focus` and `stack`.
 - `folder`, `branch`, `tokens` and `duration` are opt-in (not in the default `juice` look) and spawn zero subprocesses.
 - `fable=on` reads your Claude login (Claude Code only). See [Privacy](privacy.md). Only you can turn it on with `/juice set`; share links and `/juice import` never do.
+- **Shell quoting (especially on Windows)**:
+  - **PowerShell & Bash (`#` trap)**: always wrap values containing `#`—such as custom colours (`'colors=dark:#...'`) and `#c=...` import URLs—in single quotes so the shell does not treat `#` as a comment.
+  - **Windows `cmd.exe`**: wrap arguments in double quotes (`"..."`) because `cmd.exe` does not strip single quotes.
+  - **Windows PowerShell 5.1 (`powershell.exe`)**: when passing double quotes inside single quotes (for example raw JSON to `juice import` or a badge command), write each `"` as `\"` because PowerShell 5.1 strips bare double quotes before calling Node. PowerShell 7 (`pwsh`) keeps them as-is.

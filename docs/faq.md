@@ -26,7 +26,7 @@ No. juice reads only the status-line JSON your host hands it (model, folder, lim
 
 ## Does it slow my CLI down?
 
-No. juice has zero external dependencies and adds about 60 ms to Node startup (`node scripts/bench.js` enforces a 75 ms budget in CI). Built-in git branch reads `.git/HEAD` directly in under 0.3 ms without spawning `git`.
+No. juice has zero external dependencies and adds about 60 ms to Node startup (tracked against a <= 75 ms budget with `node scripts/bench.js`, reported in CI). Built-in git branch reads `.git/HEAD` directly in under 0.3 ms without spawning `git`.
 
 ## Why does it warn me when my overall percentage looks low?
 
@@ -46,6 +46,7 @@ Node 24 or newer (`node --version`).
 
 ## How do I update, reset or remove it?
 
-- Update: open `/plugin`, update juice, and restart Claude Code or `agy`.
-- Reset look & visual settings: `/juice reset` (keeps Fable and badges).
-- Remove: `/juice restore`, then uninstall in `/plugin`. See [Troubleshooting](troubleshooting.md#update-undo-and-uninstall).
+- **Update (Claude Code)**: open `/plugin`, update juice, and restart Claude Code.
+- **Update (Antigravity CLI)**: re-run `agy plugin install ./plugin` from a clone (or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/`, not the repo root), then restart `agy`.
+- **Reset look & visual settings**: `/juice reset` (keeps Fable and badges).
+- **Remove**: run `/juice restore`, then uninstall in `/plugin` (Claude Code) or remove the Antigravity plugin via `agy plugin uninstall juice` / deleting `~/.gemini/config/plugins/juice`. See [Troubleshooting](troubleshooting.md#update-reset-undo-and-uninstall).

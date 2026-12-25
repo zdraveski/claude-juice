@@ -123,3 +123,11 @@ test('L13: readFetched honors busy retryAfterMs up to 12h while still rejecting 
   const excessive = readFetched(folder({ backoffUntil: T + 20 * HOUR, why: 'busy', retryAfterMs: 20 * HOUR }), 'on', 'linux', NOW);
   assert.equal(excessive.failed, null);
 });
+
+test('SM-07: readFetched ignores non-finite or non-numeric backoffUntil values', () => {
+  for (const bad of [String(T + 5 * MIN), [T + 5 * MIN], null, true, 'NaN']) {
+    const f = readFetched(folder({ backoffUntil: bad, why: 'offline' }), 'on', 'linux', NOW);
+    assert.equal(f.failed, null, JSON.stringify(bad));
+    assert.equal(f.due, true, JSON.stringify(bad));
+  }
+});

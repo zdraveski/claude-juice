@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths, hideHome, hostInfo } from './paths.js';
 import { loadSettings, setSettings, updateSettings } from './settings.js';
-import { applySet, encodeLink, parseLink, sanitize, DEFAULTS, CUSTOMIZER_URL, LOOKS, NOTHING_SHOWN } from './schema.js';
+import { applySet, encodeLink, parseLinkWithWarnings, sanitize, DEFAULTS, VISUAL_KEYS, CUSTOMIZER_URL, LOOKS, NOTHING_SHOWN, cleanBadgeLabel } from './schema.js';
 import { render } from './render/index.js';
 import { strip } from './render/ansi.js';
 import { SAMPLES, withAccount, withHost } from './samples.js';
@@ -31,7 +31,7 @@ function hidden(c) {
   const escaped = showCommand(c);
   return escaped.length > 40 ? `${escaped.slice(0, 40)}...` : escaped;
 }
-const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] | status [--oneline|--tmux|--json] | reset | export | import <link|json> | setup | restore | customize | doctor [--json] | badges add|list|remove | refresh-fable | refresh-badges <key>';
+const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] [--state quiet|busy|trouble] [--plan pro|max|payg|gateway] [--look <id>] [--plain|--color] [--details] | status [--oneline|--tmux|--json] [--width N] [--color] | reset [--yes] | export [--json] | import [<link|json|->] [--yes] | setup [--yes] | restore | customize | doctor [--json] | badges add <cmd> [--env V,...] [--interval N] [--position left|right] [--label S] [--shell auto|cmd|pwsh|bash] [--yes] | list [--show] | remove <N> [--yes] | refresh-fable | refresh-badges <key>';
 const version = () => JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')).version;
 // Claude Code shows command output as plain text, so the previews drop colour and the rounded-end glyphs.
 const PREVIEW = { columns: 160, theme: 'dark', ends: 'plain', colorDepth: 'none' };
@@ -40,10 +40,20 @@ const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'previe
 function parseHostArgv(argv) {
   let host;
   const isHostVal = (v) => v === 'claude' || v === 'antigravity';
+  const badHost = (v) => (v !== undefined && v !== ''
+    ? `Unknown --host value '${showCommand(v)}'. Use claude or antigravity.`
+    : 'Missing value for --host. Use claude or antigravity.');
   let i = 0;
   while (i < argv.length) {
-    if (argv[i] === '--host' && isHostVal(argv[i + 1])) { host = argv[i + 1]; i += 2; continue; }
-    if (argv[i] === '--host=claude' || argv[i] === '--host=antigravity') { host = argv[i].slice(7); i += 1; continue; }
+    if (argv[i] === '--host') {
+      if (isHostVal(argv[i + 1])) { host = argv[i + 1]; i += 2; continue; }
+      return { host, restArgv: [], error: badHost(argv[i + 1]) };
+    }
+    if (argv[i].startsWith('--host=')) {
+      const v = argv[i].slice(7);
+      if (isHostVal(v)) { host = v; i += 1; continue; }
+      return { host, restArgv: [], error: badHost(v) };
+    }
     break;
   }
   const tail = argv.slice(i);
@@ -53,28 +63,44 @@ function parseHostArgv(argv) {
   const stripHost = (list) => {
     const out = [];
     for (let j = 0; j < list.length; j++) {
-      if (list[j] === '--host' && isHostVal(list[j + 1])) { host = list[++j]; continue; }
-      if (list[j] === '--host=claude' || list[j] === '--host=antigravity') { host = list[j].slice(7); continue; }
+      if (list[j] === '--host') {
+        if (isHostVal(list[j + 1])) { host = list[++j]; continue; }
+        return { error: badHost(list[j + 1]) };
+      }
+      if (list[j].startsWith('--host=')) {
+        const v = list[j].slice(7);
+        if (isHostVal(v)) { host = v; continue; }
+        return { error: badHost(v) };
+      }
       out.push(list[j]);
     }
-    return out;
+    return { out };
   };
 
   if (HOST_SUBS.has(cmd)) {
-    const rest = stripHost(args);
-    return { host, restArgv: [cmd, ...rest] };
+    const res = stripHost(args);
+    if (res.error) return { host, restArgv: [], error: res.error };
+    return { host, restArgv: [cmd, ...res.out] };
   }
   if (cmd === 'badges') {
     let k = 0;
     while (k < args.length) {
-      if (args[k] === '--host' && isHostVal(args[k + 1])) { host = args[k + 1]; k += 2; continue; }
-      if (args[k] === '--host=claude' || args[k] === '--host=antigravity') { host = args[k].slice(7); k += 1; continue; }
+      if (args[k] === '--host') {
+        if (isHostVal(args[k + 1])) { host = args[k + 1]; k += 2; continue; }
+        return { host, restArgv: [], error: badHost(args[k + 1]) };
+      }
+      if (args[k].startsWith('--host=')) {
+        const v = args[k].slice(7);
+        if (isHostVal(v)) { host = v; k += 1; continue; }
+        return { host, restArgv: [], error: badHost(v) };
+      }
       break;
     }
     const [sub, ...subArgs] = args.slice(k);
     if (sub === 'list' || sub === 'remove') {
-      const rest = stripHost(subArgs);
-      return { host, restArgv: ['badges', sub, ...rest] };
+      const res = stripHost(subArgs);
+      if (res.error) return { host, restArgv: [], error: res.error };
+      return { host, restArgv: ['badges', sub, ...res.out] };
     }
     return { host, restArgv: ['badges', ...(sub !== undefined ? [sub, ...subArgs] : [])] };
   }
@@ -92,7 +118,8 @@ const flagVal = (args, name) => {
 export async function main(argv, io) {
   let p;
   try {
-    const { host, restArgv } = parseHostArgv(argv);
+    const { host, restArgv, error: hostError } = parseHostArgv(argv);
+    if (hostError) { io.err(hostError); return 1; }
     const pluginRoot = fwd(fileURLToPath(ROOT)).replace(/\/$/, '');
     p = paths(io.env, { host, pluginRoot });
     const h = hostInfo(p);
@@ -113,7 +140,7 @@ export async function main(argv, io) {
                 : `juice now refreshes ${refreshWords(r.seconds)}.`);
             } catch (e) {
               // An error code means the file couldn't be saved; without one, it couldn't be read, or its JSON is broken.
-              io.out(e?.code ? `Warning: motion is saved, but the refresh time stays as it is. ${friendly(e, p)}`
+              io.out(e?.code ? `Warning: motion is saved, but the refresh time stays as it is. ${friendly(e, p, io)}`
                 : e instanceof Unreadable ? `Warning: motion is saved, but juice can't read your ${h.name} settings file (settings.json), so the refresh time stays as it is. Make sure it is yours and you can read it, then try again.`
                 : `Warning: motion is saved, but your ${h.name} settings file (settings.json) has a mistake in it, so the refresh time stays as it is. Ask ${h.agent} to fix it, then try again.`);
             }
@@ -136,7 +163,10 @@ export async function main(argv, io) {
       case 'looks': {
         const { settings } = loadSettings(p);
         const useColor = args.includes('--color') && !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
-        const term = useColor ? { ...detectTerminal({ env: io.env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings) }), columns: 160 } : PREVIEW;
+        const baseTerm = useColor ? detectTerminal({ env: io.env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: 160 }) : null;
+        const term = useColor
+          ? { ...baseTerm, columns: 160, colorDepth: settings.truecolor === 'off' ? '256' : 'truecolor' }
+          : PREVIEW;
         const sample = withHost(SAMPLES.busy, p.host);
         LOOKS.forEach((l, n) => {
           const rendered = render(sample, applySet(settings, [`look=${l.id}`], { hostName: h.name }).settings, term).text;
@@ -146,6 +176,19 @@ export async function main(argv, io) {
         return 0;
       }
       case 'preview': {
+        const VALUE_FLAGS = new Set(['--width', '--state', '--plan', '--look']);
+        const BOOL_FLAGS = new Set(['--plain', '--color', '--details']);
+        for (let idx = 0; idx < args.length; idx++) {
+          const a = args[idx];
+          if (BOOL_FLAGS.has(a)) continue;
+          const eq = a.indexOf('=');
+          if (eq > 0 && VALUE_FLAGS.has(a.slice(0, eq))) continue;
+          if (VALUE_FLAGS.has(a)) { idx += 1; continue; }
+          if (a.startsWith('-')) {
+            io.err(`Unknown preview option: ${showCommand(a)}`);
+            return 1;
+          }
+        }
         const { settings } = loadSettings(p);
         const wFlag = flagVal(args, '--width');
         const width = wFlag.present ? Number(wFlag.value) : null;
@@ -159,11 +202,26 @@ export async function main(argv, io) {
         const pFlag = flagVal(args, '--plan');
         const plan = pFlag.present ? pFlag.value : 'max';
         if (!['pro', 'max', 'payg', 'gateway'].includes(plan)) { io.err('Use --plan pro, max, payg or gateway.'); return 1; }
-        const useColor = !args.includes('--plain') && !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
-        const baseTerm = detectTerminal({ env: io.env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: width ?? undefined });
-        const term = { ...baseTerm, colorDepth: useColor ? (args.includes('--color') ? 'truecolor' : baseTerm.colorDepth) : 'none' };
+        const lFlag = flagVal(args, '--look');
+        let viewSettings = settings;
+        if (lFlag.present) {
+          const lookId = String(lFlag.value ?? '').toLowerCase();
+          if (!LOOKS.some((l) => l.id === lookId)) {
+            io.err(`Unknown look '${showCommand(lFlag.value ?? '')}'. Use one of: ${LOOKS.map((l) => l.id).join(', ')}.`);
+            return 1;
+          }
+          viewSettings = applySet(settings, [`look=${lookId}`], { hostName: h.name }).settings;
+        }
+        const plain = args.includes('--plain');
+        const useColor = !plain && !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
+        const baseTerm = detectTerminal({ env: io.env, settings: viewSettings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: width ?? undefined });
+        const term = {
+          ...baseTerm,
+          ...(plain ? { ends: 'plain' } : {}),
+          colorDepth: useColor ? (args.includes('--color') ? (viewSettings.truecolor === 'off' ? '256' : 'truecolor') : baseTerm.colorDepth) : 'none',
+        };
         const data = withAccount(withHost(SAMPLES[stateKey], p.host), plan);
-        const { text, dropped } = render(data, settings, term);
+        const { text, dropped } = render(data, viewSettings, term);
         io.out(text);
         if (args.includes('--details') && dropped.length) io.out(`Dropped at ${term.columns} cols: ${dropped.join(', ')}`);
         return 0;
@@ -218,21 +276,40 @@ export async function main(argv, io) {
       }
       case 'import': {
         const yes = args.includes('--yes');
-        const raw = args.filter((a) => a !== '--yes').join(' ').trim();
-        if (!raw) { io.err('Give a customizer link, #c=... code, or JSON object to import.'); return 1; }
+        let raw = args.filter((a) => a !== '--yes').join(' ').trim();
+        if (!raw || raw === '-') {
+          if (typeof io.stdin === 'string') raw = io.stdin.trim();
+          else if (typeof io.readStdin === 'function') raw = String(await io.readStdin()).trim();
+          else raw = '';
+        }
+        if (!raw) { io.err('Give a customizer link, #c=... code, or JSON object to import (or pipe via stdin).'); return 1; }
         let imported, importWarnings = [];
         try {
           if (raw.startsWith('{')) {
             const parsed = JSON.parse(raw);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+            const keys = Object.keys(parsed);
+            const knownVisual = keys.filter((k) => VISUAL_KEYS.includes(k));
+            if (!knownVisual.length) {
+              io.err('No recognized juice visual settings found in that JSON.');
+              return 1;
+            }
+            const unknownKeys = keys.filter((k) => !VISUAL_KEYS.includes(k) && k !== 'fable' && k !== 'badges');
+            const hadRestricted = keys.includes('fable') || keys.includes('badges');
             const { fable: _f, badges: _b, ...rest } = parsed;
             const res = sanitize(rest, { allowBadges: false });
             imported = res.settings;
-            importWarnings = res.warnings;
+            importWarnings = [
+              ...(hadRestricted ? ['Skipped fable/badges (must be set locally for security).'] : []),
+              ...unknownKeys.map((k) => `Ignored unknown setting '${showCommand(k).slice(0, 30)}'.`),
+              ...res.warnings,
+            ];
           } else {
             const hashIdx = raw.indexOf('#');
             const hash = hashIdx >= 0 ? raw.slice(hashIdx) : raw;
-            imported = parseLink(hash);
+            const res = parseLinkWithWarnings(hash);
+            imported = res.settings;
+            importWarnings = res.warnings;
           }
         } catch {
           io.err('That is not a valid juice customizer link or settings JSON.');
@@ -242,6 +319,7 @@ export async function main(argv, io) {
         if (!yes) {
           io.out(`This would apply imported settings (${visual.layout} layout, ${typeof visual.colors === 'string' ? visual.colors : 'custom'} colours, ${visual.battery} battery). Fable and badges stay as they are.`);
           importWarnings.forEach((w) => io.out(`Warning: ${w}`));
+          if (!visual.show.length) io.out(`Warning: ${NOTHING_SHOWN}`);
           io.out('Run again with --yes to import.');
           return 2;
         }
@@ -251,13 +329,14 @@ export async function main(argv, io) {
         }
         io.out('Imported settings. Your Fable setting and badges were kept.');
         importWarnings.forEach((w) => io.out(`Warning: ${w}`));
+        if (!visual.show.length) io.out(`Warning: ${NOTHING_SHOWN}`);
         return 0;
       }
       case 'setup': {
-        install(p, { pluginRoot, yes: args.includes('--yes') }).forEach(io.out);
+        install(p, { pluginRoot, yes: args.includes('--yes'), platform: io.platform, env: io.env }).forEach(io.out);
         return 0;
       }
-      case 'restore': restore(p).forEach(io.out); return 0;
+      case 'restore': restore(p, { platform: io.platform, env: io.env }).forEach(io.out); return 0;
       case 'doctor': {
         const { doctor, doctorJson } = await import('./doctor.js'); // pulls in the launcher and badges, which other commands never need
         const opts = { env: io.env, platform: io.platform, now: io.now, cwd: process.cwd(), version: version() };
@@ -308,26 +387,28 @@ export async function main(argv, io) {
           const head = rest.slice(0, end);
           const command = head.join(' ');
           if (!command) { io.err('Give the command to add, for example: badges add "git branch --show-current" --yes'); return 1; }
+          if (command.includes('\0')) { io.err('A badge command cannot contain a NUL character.'); return 1; }
           // Any leftover badge flag inside the command (e.g. dangling --interval or --env with spaced names) would be absorbed.
           if (head.includes('--env')) { io.err('Put the names right after --env, joined by commas with no spaces, for example: --env HTTPS_PROXY,NO_PROXY'); return 1; }
           const stray = head.find((tok) => TAIL_FLAGS.has(tok) || (tok.includes('=') && TAIL_FLAGS.has(tok.slice(0, tok.indexOf('=')))));
           if (stray) { io.err(`Put ${stray.split('=')[0]} at the end with its value, before --yes.`); return 1; }
           const opts = { ...(interval !== undefined ? { interval } : {}), ...(position !== undefined ? { position } : {}), ...(label !== undefined ? { label } : {}), ...(shell !== undefined ? { shell } : {}) };
           try { checkEnv(env); checkBadgeOpts(opts); } catch (e) { io.err(e.message); return 1; }
+          const cleanedLabel = cleanBadgeLabel(opts.label);
           const list = badgeList(p), mine = (list.find((b) => b.command === command)?.first ?? 0) - 1;
           const prev = list[mine];
           const sameOpts = prev
             && (prev.env ?? []).join(',') === env.join(',')
             && prev.interval === opts.interval
             && (prev.position ?? 'left') === (opts.position ?? 'left')
-            && (prev.label ?? '') === (opts.label?.trim() ?? '')
+            && (prev.label ?? undefined) === cleanedLabel
             && (prev.shell ?? 'auto') === (opts.shell ?? 'auto');
           if (mine >= 0 && sameOpts) { io.out(`That badge is already there, as badge ${mine + 1}.`); return 0; }
           const sees = env.length ? `also see ${env.join(', ')}` : 'see only the basic environment variables';
           const optBits = [
             opts.interval !== undefined && `refresh every ${opts.interval}s`,
             opts.position === 'right' && 'show on the right',
-            opts.label?.trim() && `label "${showCommand(opts.label.trim())}"`,
+            cleanedLabel && `label "${showCommand(cleanedLabel)}"`,
             opts.shell && opts.shell !== 'auto' && `run via ${opts.shell}`,
           ].filter(Boolean);
           if (!yes) {
@@ -398,7 +479,7 @@ export async function main(argv, io) {
     }
   } catch (e) {
     if (e instanceof NeedsConfirm) { io.out(e.message); return 2; }
-    io.err(friendly(e, p));
+    io.err(friendly(e, p, io));
     return 1;
   }
 }
@@ -415,7 +496,7 @@ const saveFails = (agent) => ({
   ENOSPC: 'the disk is full. Free some space, then try again.',
   ENOTDIR: 'a folder it needs is really a file. Check that your folder is the right one, then try again.',
 });
-export const friendly = (e, p) => {
+export const friendly = (e, p, io) => {
   const h = hostInfo(p);
   const fails = saveFails(h.agent);
   fails.EACCES = fails.EPERM;
@@ -424,5 +505,5 @@ export const friendly = (e, p) => {
     fails.ENOTDIR = 'a folder it needs is really a file. Check that your Claude folder is the right one, then try again.';
   }
   fails.EEXIST = fails.ENOTDIR;
-  return fails[e?.code] ? `juice couldn't save a file in your ${h.folder} because ${fails[e.code]}` : hideHome(e?.message || 'Something went wrong.');
+  return fails[e?.code] ? `juice couldn't save a file in your ${h.folder} because ${fails[e.code]}` : hideHome(e?.message || 'Something went wrong.', io?.env ?? process.env, io?.platform ?? process.platform);
 };

@@ -2,7 +2,7 @@
 // The page's wiring of each one is checked by scripts/check-customizer.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reset, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
+import { reset, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, importCommand, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { toCommand, hidesStyle, readability, applySet, encodeLink, DEFAULTS, LOOKS } from '../plugin/src/schema.js';
@@ -315,4 +315,51 @@ test('a reload keeps terminal and motion chosen, so the copied command still nam
   assert.equal(a.st.terminalChosen && a.st.motionChosen, true);
   assert.match(toCommand(a.st.s, a.st), / terminal=auto/);
   assert.match(toCommand(a.st.s, a.st), / motion=off/);
+});
+
+test('importCommand parses host flags, quoted values, links, and rejects CLI-only keys', () => {
+  const base = reset();
+  assert.equal(importCommand(base, '').ok, false);
+  assert.equal(importCommand(base, 'not a command').ok, false);
+
+  const quotedColors = 'juice --host=antigravity set colors="dark:#11aa22,#ddbb33,#ff4455,#88aaff/light:#006622,#885500,#aa1122,#334499" layout="stack"';
+  const r1 = importCommand(base, quotedColors);
+  assert.equal(r1.ok, true, r1.error);
+  assert.equal(r1.st.s.layout, 'stack');
+  assert.equal(r1.st.s.colors.dark.plentyLeft, '#11aa22');
+  assert.equal(r1.st.s.colors.light.accent, '#334499');
+
+  const r2 = importCommand(base, "/juice --host claude set 'clock=24h' layout='panel'");
+  assert.equal(r2.ok, true, r2.error);
+  assert.equal(r2.st.s.layout, 'panel');
+  assert.equal(r2.st.s.clock, '24h');
+  assert.equal(r2.st.clockChosen, true);
+
+  const r3 = importCommand(base, '--host=antigravity set look=dev');
+  assert.equal(r3.ok, true, r3.error);
+  assert.equal(r3.st.s.layout, 'stack');
+  assert.equal(r3.st.s.show.includes('branch'), true);
+
+  const r4 = importCommand(base, 'https://zdraveski.github.io/claude-juice/web/?host=antigravity' + linkOf({ ...DEFAULTS, layout: 'tank' }));
+  assert.equal(r4.ok, true, r4.error);
+  assert.equal(r4.st.s.layout, 'tank');
+
+  assert.equal(importCommand(base, '#c=broken').ok, false);
+
+  const onlyRestricted = importCommand(base, '/juice set fable=on badges=off');
+  assert.equal(onlyRestricted.ok, false);
+  assert.match(onlyRestricted.error, /fable and badges/);
+
+  const mixed = importCommand(base, '/juice set layout=tank fable=on');
+  assert.equal(mixed.ok, true);
+  assert.equal(mixed.st.s.layout, 'tank');
+  assert.match(mixed.warnings[0], /Skipped fable\/badges/);
+});
+
+test('terminalOf honours truecolor=off with 256-colour depth and changes the live preview', () => {
+  const full = reset();
+  const c256 = choose(full, 'truecolor', 'off');
+  assert.equal(terminalOf(full.s, VIEW, 120).colorDepth, 'truecolor');
+  assert.equal(terminalOf(c256.s, VIEW, 120).colorDepth, '256');
+  assert.notEqual(previewOf(c256.s, VIEW).text, previewOf(full.s, VIEW).text);
 });

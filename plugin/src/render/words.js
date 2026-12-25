@@ -47,21 +47,25 @@ export function resetWhen(t, now, squeezed = false, { clockMode = 'auto', resets
 }
 
 const TONE = { ok: 'mute', warn: 'watch', crit: 'bad' };
-const compactUsd = (n) => (n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(n % 1 === 0 ? 0 : 2)}`);
+const compactUsd = (n) => (Math.round(n * 100) >= 10000 ? `$${Math.round(n)}` : `$${n.toFixed(n % 1 === 0 ? 0 : 2)}`);
 
 // The countdown is always shown and its colour does the warning; amber and red also say when it runs out at this pace.
 // noReset: another battery on screen already counts down to the same reset, so only the run-out time is said.
 // A narrow window keeps the run-out time for red only: amber keeps its reset, so it never crowds out every time.
-export const saysOut = (a, squeezed) => !!a?.outAt && (!squeezed || a.level === 'crit');
+function effectiveOutAt(a, now, squeezed) {
+  if (!a?.outAt || (squeezed && a.level !== 'crit')) return null;
+  const outAt = now && toMinute(a.outAt).getTime() <= now.getTime() && a.outAt.getTime() > now.getTime()
+    ? new Date(Math.ceil(a.outAt.getTime() / 60000) * 60000) : a.outAt;
+  if (a.resetsAt && toMinute(outAt).getTime() >= toMinute(a.resetsAt).getTime()) return null;
+  return outAt;
+}
+export const saysOut = (a, squeezed, now) => !!effectiveOutAt(a, now, squeezed);
 export function limitNote(a, now, { squeezed = false, noReset = false, clockMode = 'auto', resetsMode = 'auto' } = {}) {
   const spendTag = Number.isFinite(a.usedUsd) && Number.isFinite(a.limitUsd) && a.limitUsd > 0
     ? `${compactUsd(a.usedUsd)}/${compactUsd(a.limitUsd)}${!squeezed && a.period ? ` ${a.period}` : ''}` : '';
   if (a.resetsAt) {
     const left = `resets ${resetWhen(a.resetsAt, now, squeezed, { clockMode, resetsMode })}`;
-    const outAt = saysOut(a, squeezed)
-      ? (toMinute(a.outAt).getTime() <= now.getTime() && a.outAt.getTime() > now.getTime()
-          ? new Date(Math.ceil(a.outAt.getTime() / 60000) * 60000) : a.outAt)
-      : null;
+    const outAt = effectiveOutAt(a, now, squeezed);
     const out = outAt ? `${squeezed ? 'out' : 'runs out'} ~${clock(outAt, now, clockMode)}` : '';
     // Squeezed, only one half fits, and when red runs out before the reset that is the half that matters.
     const core = noReset ? out : squeezed ? out || left : out ? `${out} · ${left}` : left;

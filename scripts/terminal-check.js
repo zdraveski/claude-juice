@@ -23,9 +23,11 @@ ask(2, 'Rounded ends: do the batteries have round ends (not boxes or question ma
 ask(3, 'Plain ends: does this look clean?', line({ theme: 'dark', ends: 'plain' }));
 ask(4, 'Light-theme colours: with a light terminal background, is this easy to read?', line({ theme: 'light', ends: 'round' }));
 ask(5, '256 colours (used when juice can\'t tell): does this still look right?', line({ theme: 'dark', ends: 'plain', colorDepth: '256' }));
-// Question 6: the eight shapes of 1.7.0 in Status bar, then the three marks, each on its own line. The troubled sample, so every mark shows.
+// Question 6: the 1.7 and 2.0 shapes in Status bar, then the three marks, each on its own line. The troubled sample, so every mark shows.
 const trouble = (o) => render(SAMPLES.trouble, { ...DEFAULTS, layout: 'bar', show: [...SHOW_IDS], ...o }, { columns: 200, colorDepth: 'truecolor', theme: 'dark', ends: 'plain' }).text.trimEnd();
-const shapes = ['clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire'].map((battery) => trouble({ battery }));
+const shapes = ['clock', 'led', 'blocks', 'twin', 'tiers', 'forecast', 'redline', 'fire', 'spark', 'vu', 'fuse', 'ascii'].map((battery) => trouble({ battery }));
 const marks = ['faces', 'shapes', 'spine'].map((m) => trouble({ marks: m }));
-ask(6, 'Do these shapes and marks draw without boxes? (eight shapes, then the faces, shapes and coloured-edge marks)', [...shapes, ...marks].join('\n   '));
-console.log('\nAnswer like: 1 yes, 2 yes, 3 yes, 4 yes, 5 yes, 6 yes');
+ask(6, 'Do these shapes and marks draw without boxes? (twelve shapes, then the faces, shapes and coloured-edge marks)', [...shapes, ...marks].join('\n   '));
+const stack = render(SAMPLES.busy, { ...DEFAULTS, layout: 'stack', show: ['model', 'effort', 'folder', 'branch', 'memory', 'tokens', 'session', 'fable', 'week', 'duration'] }, { columns: 100, colorDepth: 'truecolor', theme: 'dark', ends: 'round' }).text.trimEnd();
+ask(7, 'Two-row (stack) layout: do both rows align cleanly without wrapping?', stack.split('\n').join('\n   '));
+console.log('\nAnswer like: 1 yes, 2 yes, 3 yes, 4 yes, 5 yes, 6 yes, 7 yes');

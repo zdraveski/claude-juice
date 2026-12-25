@@ -29,7 +29,7 @@
 @font-face{font-family:'Instrument Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/instrument-sans-latin.woff2) format('woff2')}
 @font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/jetbrains-mono-latin.woff2) format('woff2')}
 @font-face{font-family:'Fira Code';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/fira-code-latin.woff2) format('woff2')}
-@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/ibm-plex-mono-latin.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/ibm-plex-mono-latin.woff2) format('woff2')}
 
 /* Tokens. Dark is the default; light comes under prefers-color-scheme. */
 :root{
@@ -97,11 +97,11 @@ h1,h2,.brand,.copy{font-family:var(--fd)}
 .first:hover{background:rgba(255,138,76,.16)}
 @media (prefers-color-scheme:light){.first{border-color:var(--accent);background:var(--accent-bg)}}
 .first .ft{color:var(--mute)}
-@media (max-width:900px){.top{padding:8px 12px;height:auto;min-height:56px;gap:8px}.brand{font-size:15px;gap:8px;min-width:0}.first{min-height:40px;padding:5px 10px;font-size:13.5px;white-space:nowrap}.first .ft{display:none}.top .hosttop{display:none}}
+@media (max-width:900px){.top{padding:6px 12px;height:auto;min-height:56px;gap:8px}.top::after{bottom:0}.brand{font-size:15px;gap:8px;min-width:0}.first{min-height:40px;padding:5px 10px;font-size:13.5px;white-space:nowrap}.first .ft{display:none}.top .hosttop{display:none}}
 @media (max-width:380px){.brand span{display:none}}
 
 /* Page */
-.app{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;max-width:1440px;margin:0 auto;min-height:calc(100vh - 56px)}
+.app{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 400px;max-width:1440px;margin:0 auto;min-height:calc(100vh - 56px)}
 .main{min-width:0;padding:28px 36px 60px}
 h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-width:18ch;margin:18px 0 10px;text-wrap:balance}
 .lede{color:var(--sub);font-size:16px;max-width:60ch;margin:0 0 4px}
@@ -121,7 +121,10 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .hero .live{width:8px;height:8px;border-radius:50%;background:var(--live);box-shadow:0 0 0 3px color-mix(in srgb,var(--live) 18%,transparent);animation:pulse 2.6s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--live) 4%,transparent)}}
 @media (prefers-reduced-motion:reduce){.hero .live{animation:none}}
-.term{color:var(--termfg);font:15px/1.35 var(--mono);white-space:pre;padding:12px 16px 14px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#33334a transparent}
+.termwrap{position:relative}
+.termwrap.more-r::after{content:"";position:absolute;top:0;right:0;bottom:0;width:32px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--termbg))}
+.hero.light .termwrap.more-r::after{background:linear-gradient(90deg,transparent,#fff)}
+.term{color:var(--termfg);font:15px/1.35 var(--mono);font-variant-ligatures:none;white-space:pre;padding:12px 16px 14px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#33334a transparent}
 .ln{white-space:pre;height:1.32em;line-height:1.32}
 .cell{display:inline-block;width:1ch;height:1.32em;vertical-align:top}
 .scrub{display:flex;align-items:center;gap:12px;padding:6px 16px 10px;border-top:1px solid rgba(255,255,255,.07);font-size:12.5px;color:var(--hint);border-radius:0 0 13px 13px}
@@ -164,7 +167,7 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .chosen .h b{color:var(--ink);font-size:15px}
 .chosen .h em{font-style:normal;color:var(--accent);font-weight:600}
 .chosen .h button{margin-left:auto;background:none;border:0;color:var(--accent);font-size:13px;padding:2px 4px}
-@media (max-width:1300px) and (min-width:901px){.chips{flex:1 1 0;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.plabel{display:none}}
+@media (max-width:1300px) and (min-width:901px){.bar{padding:8px 0 10px;gap:8px 12px}.chips{flex:1 1 100%;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px}.chip{padding:4px 8px;font-size:12.5px}.pv{margin-left:0}.plabel{display:none}}
 
 /* The look rows: one radio group */
 .looks{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
@@ -181,10 +184,12 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .look .h .tags+em{margin-left:10px}
 .look .h .note+em{margin-left:auto}
 .look.yours{border-style:dashed}
-.look .term,.chosen .term{display:block;border-radius:8px;padding:10px 40px 10px 14px;font-size:13.5px;line-height:1.28;background:var(--termbg);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04);
+.look .termbox,.chosen .termbox{display:block;border-radius:8px;overflow:hidden;background:var(--termbg);border:1px solid rgba(255,255,255,.04)}
+.look.light .termbox,.chosen.light .termbox{background:#fff;border:1px solid #e2e2ea}
+.look .term,.chosen .term{display:block;padding:10px 40px 10px 14px;font-size:13.5px;line-height:1.28;background:var(--termbg);
   -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
-.look.light .term,.chosen.light .term{background:#fff;color:#3b3b3b;box-shadow:inset 0 0 0 1px #e2e2ea}
-@media (max-width:900px){.look .h{flex-wrap:wrap;row-gap:2px}.look .h .tags{display:none}.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.seg button,.chip{min-height:40px}.look .h .note+em{margin-left:0}.look{scroll-margin-top:150px}
+.look.light .term,.chosen.light .term{background:#fff;color:#3b3b3b}
+@media (max-width:900px){.look .h{flex-wrap:wrap;row-gap:2px}.look .h .tags{display:none}.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.seg button,.chip{min-height:40px}.look .h .tags+em,.look .h .note+em{margin-left:0}.look{scroll-margin-top:150px}
   .bar{display:contents}.chips{margin:20px 0 10px}.pv{margin:0 0 12px}
   .chosen{position:sticky;top:56px;z-index:3;margin:0 0 12px}}
 
@@ -242,6 +247,7 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .brow.over{box-shadow:0 -2px 0 var(--accent)}
 .brow.over.below{box-shadow:0 2px 0 var(--accent)}
 .grip{cursor:grab;color:var(--mute);font-size:15px;letter-spacing:-2px;user-select:none;width:14px;flex:none}
+.brow.na .grip{opacity:.35;cursor:default}
 .mv{flex:none;width:30px;height:30px;border:0;background:none;border-radius:6px;color:var(--mute);font-size:12px}
 .mv:hover:not(:disabled){background:var(--panel2);color:var(--ink)}
 .mv:disabled{opacity:.35;cursor:default}
@@ -270,7 +276,7 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .tile.light{background:#fff;color:#3b3b3b;--accent:#b3470f}
 .tile:hover:not(:disabled){border-color:var(--accent)}
 .tile[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.tile .t{display:block;font:12px/1.25 var(--mono);white-space:pre;overflow:hidden;color:var(--termfg);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
+.tile .t{display:block;font:12px/1.25 var(--mono);font-variant-ligatures:none;white-space:pre;overflow:hidden;color:var(--termfg);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
 .tile.light .t{color:#3b3b3b}
 .tile .n{display:block;font-size:12.5px;color:var(--sub);margin-top:4px}
 .tile.light .n{color:#555}
@@ -278,10 +284,13 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 .tile .sub{display:block;font-size:12px;color:var(--mute);margin-top:1px}
 .tile.light .sub{color:#666}
 .tile[aria-pressed=true] .n::before{content:"\2713\00a0";color:var(--accent);font-weight:700}
-.tile:disabled{opacity:.4;cursor:not-allowed}
-.grid.dim{opacity:.7}
+.tile:disabled{opacity:.55;cursor:not-allowed}
 .warn{background:var(--accent-bg);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:4px;color:var(--ink)}
 .warn button{background:none;border:0;color:var(--accent);text-decoration:underline;padding:0;font-size:13px}
+summary{list-style:none}
+summary::-webkit-details-marker{display:none}
+.more summary::before,.all summary::before,.showcmd summary::before,.impbox summary::before{content:"\25b8";content:"\25b8" / "";display:inline-block;margin-right:7px;font-size:.85em;color:var(--mute);transition:transform .15s ease}
+details[open]>summary::before{transform:rotate(90deg);color:var(--accent)}
 .more summary{display:flex;align-items:center;min-height:32px}
 .drow{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .drow .rh{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 140px}
@@ -300,7 +309,7 @@ select{background:var(--panel2);border:1px solid var(--border);border-radius:99p
 /* The phone sheet pieces (hidden on a desktop) */
 .copyrow{display:flex;gap:8px}
 .copyrow .copy{flex:1 1 auto;width:auto}
-.tunebtn,.sheetx,.scrim,.sterm{display:none}
+.tunebtn,.sheetx,.scrim,.stermbox,.sterm{display:none}
 
 /* Copy: the one authored moment */
 .copy{position:relative;overflow:hidden;width:100%;box-shadow:var(--glow);background:var(--cta);color:var(--cta-text);border:0;border-radius:10px;padding:12px;font-weight:700;font-size:17px;letter-spacing:.02em}
@@ -332,7 +341,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
 /* Phone: bottom bar holds Copy command and Fine-tune; Fine-tune opens as a sheet */
 @media (max-width:900px){
  .main{padding:20px 16px calc(110px + env(safe-area-inset-bottom))}
- .top,.bar{backdrop-filter:none}
+ .top{background:var(--page);backdrop-filter:none}.bar{backdrop-filter:none}
  .side{position:fixed;inset:auto 0 0 0;height:auto;max-height:92vh;max-height:92dvh;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;z-index:8;background:var(--panel);backdrop-filter:none}
  .side .sidehead,.side .tnav,.side .scroll,.side .cnote,.side .showcmd,.side .impbox,.side .cmode,.side .footrow{display:none}
  .side.open .sidehead{display:block;flex:none}.side.open .tnav{display:flex;flex:none}.side.open .scroll{display:block;overflow:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0}
@@ -348,7 +357,9 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  .sheetx{margin-left:auto;width:44px;height:44px;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--sub)}
  .side.open .sheetx{display:inline-flex}
  .side.open .sidehead h2{display:flex;align-items:center;gap:8px}
- .side.open .sterm{display:block;margin-top:8px;max-height:76px;overflow-y:auto;padding:8px 12px;font:12.5px/1.3 var(--mono);white-space:pre;overflow-x:auto;scrollbar-width:none;background:var(--termbg);color:var(--termfg);border-radius:8px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+ .side.open .stermbox{display:block;margin-top:8px;border-radius:8px;overflow:hidden;background:var(--termbg);border:1px solid rgba(255,255,255,.04)}
+ .side.open .stermbox.light{background:#fff;border:1px solid #e2e2ea}
+ .side.open .sterm{display:block;max-height:76px;overflow-y:auto;padding:8px 12px;font:12.5px/1.3 var(--mono);font-variant-ligatures:none;white-space:pre;overflow-x:auto;scrollbar-width:none;background:var(--termbg);color:var(--termfg);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
  .side.open .sterm.light{background:#fff;color:#3b3b3b}
  body.sheet{overflow:hidden}
  body.sheet .scrim{display:block;position:fixed;inset:0;z-index:7;background:rgba(5,5,10,.6)}
@@ -373,7 +384,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  [aria-current=true]{outline:2px solid Highlight;outline-offset:1px}
  [aria-pressed=false]:focus-visible,[aria-checked=false]:focus-visible{outline:2px dashed CanvasText;outline-offset:2px}
  [aria-pressed=true]:focus-visible,[aria-checked=true]:focus-visible{outline:4px double Highlight;outline-offset:3px}
- .term,.tile .t,.sterm,.sw i,.own .wheel{forced-color-adjust:none}
+ .term,.termbox,.tile .t,.stermbox,.sterm,.sw i,.own .wheel{forced-color-adjust:none}
  .copy,.tunebtn{background:ButtonFace;color:ButtonText;border:2px solid ButtonText;box-shadow:none}
  .copy::after,.top::after{display:none}
  .brand i{background:CanvasText;box-shadow:none}
@@ -410,7 +421,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
   <p class="linknote" id="linknote" role="status" hidden></p>
   <section class="hero" id="hero" aria-label="Your status line">
    <div class="hh"><span class="live" aria-hidden="true"></span><span>Your status line</span><b id="hname"></b><em id="hchg"></em><span class="hint" id="hhint">What Claude Code will show</span></div>
-   <div class="term" id="hterm" tabindex="0" role="group"></div>
+   <div class="termwrap" id="htermwrap"><div class="term" id="hterm" tabindex="0" role="group"></div></div>
    <div class="scrub"><label for="wscrub">Terminal width</label><input type="range" id="wscrub" min="50" max="180" step="2" value="180"><output for="wscrub" id="wval">Full</output></div>
   </section>
   <p class="fitnote" id="fitnote" role="status" aria-live="polite"></p>
@@ -422,7 +433,7 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
   <div class="looks" id="looks" role="radiogroup" aria-label="Looks"></div>
  </main>
  <aside class="side" id="side" tabindex="-1" aria-label="Fine-tune">
-  <div class="sidehead"><h2><span id="tune-title">Fine-tune</span> <small>optional</small><button class="sheetx" type="button" id="sheet-close" aria-label="Close Fine-tune"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></h2><div class="from" id="from"></div><div class="sterm" id="sterm" aria-hidden="true"></div></div>
+  <div class="sidehead"><h2><span id="tune-title">Fine-tune</span> <small>optional</small><button class="sheetx" type="button" id="sheet-close" aria-label="Close Fine-tune"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></h2><div class="from" id="from"></div><div class="stermbox" id="stermbox" aria-hidden="true"><div class="sterm" id="sterm"></div></div></div>
   <nav class="tnav" id="tnav" aria-label="Fine-tune sections"></nav>
   <div class="scroll" id="tune">
    <section class="sec" id="s-show" aria-labelledby="h-show"><h3 id="h-show">What to show</h3><div id="b-show"></div></section>

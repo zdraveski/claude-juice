@@ -20,7 +20,16 @@ import { hideHome, hostInfo } from './paths.js';
 const ok = (s) => `✓ ${s}`, bad = (s) => `! ${s}`, info = (s) => `· ${s}`;
 const OS = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
 const COLOURS = { truecolor: 'full colour', 256: '256 colours', none: 'no colour' };
-const NAMES = { model: 'Model', effort: 'Effort', ...Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[0]])) };
+const NAMES = {
+  model: 'Model',
+  effort: 'Effort',
+  folder: 'Folder',
+  branch: 'Branch',
+  tokens: 'Tokens',
+  duration: 'Duration',
+  ...Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[0]])),
+};
+const cleanLine = (s) => strip(String(s ?? '').replace(/[\r\n\t]+/g, ' ')).trim();
 const DAY = 86400000;
 
 export function ago(ms) {
@@ -98,7 +107,7 @@ function inspectDoctor(p, { env, platform, now, cwd, version, node = process.ver
     render(SAMPLES.busy, mine, term);
     out.push(ok(`Drawing works with your settings (${mine.layout} layout, showing ${mine.show.map((id) => NAMES[id] ?? id).join(', ') || 'nothing'})`));
   } catch (e) {
-    out.push(bad(`Drawing with your settings failed: ${e?.message}. Type /juice reset the look to start over.`));
+    out.push(bad(`Drawing with your settings failed: ${cleanLine(e?.message)}. Type /juice reset the look to start over.`));
   }
   out.push(info(`Terminal, as seen from here: ${term.theme} background, ${COLOURS[term.colorDepth] ?? term.colorDepth}, ${term.ends} ends`));
   // COLORTERM, which says a terminal draws full colour, is lost over ssh, sudo and some tmux configs.
@@ -111,7 +120,8 @@ function inspectDoctor(p, { env, platform, now, cwd, version, node = process.ver
   // A problem from more than a day ago has passed; one this recent is worth a look.
   const err = readJson(p.lastErrorFile);
   if (Number.isFinite(err?.at) && typeof err.message === 'string' && t - err.at >= 0 && t - err.at < DAY) {
-    out.push(bad(`The status line hit a problem ${ago(t - err.at)}: ${strip(err.message)}${err.where ? ` (${err.where})` : ''}. Run /juice setup; if it keeps happening, tell us what /juice doctor says.`));
+    const where = typeof err.where === 'string' ? cleanLine(err.where) : '';
+    out.push(bad(`The status line hit a problem ${ago(t - err.at)}: ${cleanLine(err.message)}${where ? ` (${where})` : ''}. Run /juice setup; if it keeps happening, tell us what /juice doctor says.`));
   }
 
   // 3. Where the numbers come from.
@@ -171,6 +181,7 @@ export function doctorJson(p, opts) {
     install: {
       owner: install.owner,
       current: install.current,
+      disabled: p.host === 'antigravity' && install.line?.enabled === false,
       runs: install.launcher.runs,
       off: install.launcher.off,
       wrongHost: install.launcher.wrongHost,

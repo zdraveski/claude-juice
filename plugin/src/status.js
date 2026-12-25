@@ -7,7 +7,7 @@ import { detectTerminal, readClaudeTheme } from './terminal.js';
 import { toShow, toMs } from './readings.js';
 import { assess } from './render/limits.js';
 import { render } from './render/index.js';
-import { toTmux, strip, fg, bold } from './render/ansi.js';
+import { toTmux, to16, to256, strip, fg, bold } from './render/ansi.js';
 import { palette } from './render/palette.js';
 import { limitNote } from './render/words.js';
 import { hostInfo } from './paths.js';
@@ -22,6 +22,12 @@ function toLimit(r, sec) {
   return { used, resetsAt: Number.isNaN(d.getTime()) ? null : d, windowSec: sec };
 }
 
+const isoOf = (ms) => {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
 function buildSnapshot(p, { settings, platform, now }) {
   const isAgy = p.host === 'antigravity';
   const seen = recall(p);
@@ -33,7 +39,7 @@ function buildSnapshot(p, { settings, platform, now }) {
     const live = !isAgy ? toLimit(got, sec) : undefined;
     const sent = Array.isArray(side?.sent) ? side.sent.map((s) => toLimit(s, sec)).filter(Boolean) : [];
     const res = toShow({ own, saved, fetched: live, sent }, now);
-    if (!res) return undefined;
+    if (!res || (res.resetsAt && res.resetsAt.getTime() <= now.getTime())) return undefined;
     const hist = Array.isArray(side?.history) && side.history.length ? side.history : undefined;
     return hist ? { ...res, history: hist } : res;
   };
@@ -59,7 +65,7 @@ function buildSnapshot(p, { settings, platform, now }) {
 
   const rows = [];
   const limits = {};
-  let primaryPool = 'gemini', hasBothPools = false;
+  let primaryPool = 'gemini', hasBothPools = false, otherPool = null;
   if (isAgy) {
     const groups = seen?.groups ?? {};
     const resolved = {};
@@ -77,10 +83,20 @@ function buildSnapshot(p, { settings, platform, now }) {
     const picked = resolved[primaryPool];
     if (picked?.s) limits.session = { ...picked.s, pool: primaryPool };
     if (picked?.w) limits.week = { ...picked.w, pool: primaryPool };
+    const otherGroup = primaryPool === '3p' ? 'gemini' : '3p';
+    const otherRes = resolved[otherGroup];
+    if (otherRes) {
+      const items = [
+        otherRes.s && { kind: 'session', ...otherRes.s },
+        otherRes.w && { kind: 'week', ...otherRes.w },
+      ].filter(Boolean);
+      if (items.length) otherPool = { group: otherGroup, items };
+    }
   } else {
     const s = resolveSide(seen?.session, f.session, SESSION_SEC);
     const w = resolveSide(seen?.week, f.week, WEEK_SEC);
-    const fab = toLimit(f.fable, WEEK_SEC);
+    const rawFab = toLimit(f.fable, WEEK_SEC);
+    const fab = rawFab && (!rawFab.resetsAt || rawFab.resetsAt.getTime() > now.getTime()) ? rawFab : undefined;
     const scopeName = typeof f.scopeName === 'string' ? strip(f.scopeName).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) : '';
     if (s) { rows.push(assessRow(s, 'Session')); limits.session = s; }
     if (w) { rows.push(assessRow(w, 'Weekly')); limits.week = w; }
@@ -93,7 +109,8 @@ function buildSnapshot(p, { settings, platform, now }) {
     host: p.host,
     primaryPool,
     hasBothPools,
-    updatedAt: Number.isFinite(seen?.subscriberSeenAt) ? new Date(seen.subscriberSeenAt).toISOString() : null,
+    otherPool,
+    updatedAt: isoOf(seen?.subscriberSeenAt),
     fetchedAt: fetched.checkedAt ? fetched.checkedAt.toISOString() : null,
     extraUsage: f.extraUsage && Number.isFinite(f.extraUsage.used) ? f.extraUsage : null,
     rows,
@@ -135,6 +152,7 @@ export function statusReport(p, { env, platform, now, oneline = false, tmux = fa
     const data = {
       now,
       ...(p.host === 'antigravity' ? { host: 'antigravity', pool: snap.primaryPool, hasBothPools: snap.hasBothPools } : {}),
+      ...(snap.otherPool ? { otherPool: snap.otherPool } : {}),
       model: null, effort: null, memoryUsed: null, costUsd: null, account: 'subscriber', badges: [],
       limits: snap.limits,
     };
@@ -145,8 +163,14 @@ export function statusReport(p, { env, platform, now, oneline = false, tmux = fa
 
   const lines = [];
   const useColor = color && baseTerm.colorDepth !== 'none';
+  const dashDepth = !useColor ? 'none' : settings.truecolor === 'off' ? '256' : baseTerm.colorDepth;
   const P = palette(settings, baseTerm.theme);
+  const isDark = baseTerm.theme !== 'light';
   const paint = (c, s) => (useColor ? fg(c, s) : s);
+  const finishLine = (line) => (!useColor ? line
+    : settings.colors === 'terminal' ? to16(line, isDark)
+    : dashDepth === '256' ? to256(line, P.bg)
+    : line);
   const title = `juice status (${h.name})`;
   lines.push(useColor ? bold(paint(P.accent, title)) : title);
 
@@ -154,7 +178,7 @@ export function statusReport(p, { env, platform, now, oneline = false, tmux = fa
     lines.push(h.isAgy
       ? 'No cached quota readings yet. Start an Antigravity CLI session and send a message first.'
       : 'No cached quota readings yet. Start Claude Code and wait for the first reply (or turn on Fable with /juice set fable=on).');
-    return lines;
+    return lines.map(finishLine);
   }
 
   const pad = Math.max(...snap.rows.map((r) => r.label.length), 10) + 2;
@@ -175,5 +199,5 @@ export function statusReport(p, { env, platform, now, oneline = false, tmux = fa
   if (snap.updatedAt) meta.push(`last seen ${snap.updatedAt.replace('T', ' ').slice(0, 16)}Z`);
   if (snap.fetchedAt) meta.push(`fetched ${snap.fetchedAt.replace('T', ' ').slice(0, 16)}Z`);
   if (meta.length) lines.push(paint(P.mute, `  ${meta.join(' · ')}`));
-  return lines;
+  return lines.map(finishLine);
 }

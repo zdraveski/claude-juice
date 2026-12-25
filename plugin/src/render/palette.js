@@ -24,23 +24,27 @@ export const PRESETS = {
   rose: { name: 'Rose', note: 'Dusty pink and pine', dark: ['#9ccfd8', '#f6c177', '#eb6f92', '#c4a7e7'], light: ['#286983', '#a35f17', '#b4506e', '#7d64a0'] },
   // Only the hues matter here: to16 turns each colour into the terminal's own 16, whatever your palette makes of them.
   // So this set cannot promise the 4.5:1 the others keep, and the contrast tests skip it.
-  terminal: { name: 'Terminal', note: "Your terminal's own colours", dark: ['#00ff00', '#ffff00', '#ff0000', '#00ffff'], light: ['#00a000', '#a0a000', '#a00000', '#00a0a0'], fable: '#ff00ff' },
+  terminal: { name: 'Terminal', note: "Your terminal's own colours", dark: ['#00ff00', '#ffff00', '#ff0000', '#00ffff'], light: ['#00a000', '#a0a000', '#a00000', '#00a0a0'], fable: { dark: '#ff00ff', light: '#a000a0' } },
 };
 
 export function palette(settings, theme) {
   const c = settings.colors;
-  const preset = typeof c === 'string' ? PRESETS[c] || PRESETS.claude : null;
+  const preset = typeof c === 'string' ? (Object.hasOwn(PRESETS, c) ? PRESETS[c] : PRESETS.claude) : null;
   const [good, watch, bad, accent] = preset
     ? preset[theme]
     : [c[theme].plentyLeft, c[theme].goingFast, c[theme].almostEmpty, c[theme].accent];
   const P = { ...NEUTRAL[theme], good, watch, bad, accent };
-  if (preset?.fable) P.fable = P[preset.fable] ?? preset.fable; // a set can pick one of its own colours for Fable, or give a hex
+  if (preset?.fable) {
+    const f = typeof preset.fable === 'string' ? preset.fable : preset.fable[theme];
+    if (f) P.fable = Object.hasOwn(P, f) ? P[f] : f; // a set can pick one of its own colours for Fable, or give a hex
+  }
   return P;
 }
 
 export const makeCtx = (data, settings, terminal) => ({
   P: palette(settings, terminal.theme), round: terminal.ends === 'round', mono: terminal.colorDepth === 'none', settings,
-  style: settings.battery || 'glossy', dark: terminal.theme === 'dark', now: data.now, fit: {}, animate: !!terminal.animate && data.now instanceof Date,
+  style: settings.battery || 'glossy', dark: terminal.theme === 'dark', now: data.now, fit: {},
+  animate: !!terminal.animate && data.now instanceof Date && Number.isFinite(data.now.getTime()),
 });
 
 const TONE = { ok: 'good', warn: 'watch', crit: 'bad', fable: 'fable' };

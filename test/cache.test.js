@@ -333,3 +333,117 @@ test('withFileLock evicts a stale lock file', () => {
   assert.equal(ran, true);
   assert.equal(existsSync(lock), false);
 });
+
+test('SM-06: withFileLock retries transient Windows statSync errors on lockFile', { skip: process.platform !== 'win32' && 'Windows-only stat retry' }, (t) => {
+  const d = tmp(), lock = join(d, 'win-stat.lock');
+  writeFileSync(lock, '999999');
+  utimesSync(lock, new Date(0), new Date(0));
+  const realStat = fs.statSync;
+  let calls = 0;
+  t.mock.method(fs, 'statSync', function (file, ...rest) {
+    if (String(file) === lock) {
+      calls++;
+      if (calls === 1 || calls === 3) throw Object.assign(new Error('busy'), { code: 'EPERM' });
+    }
+    return realStat.call(this, file, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    let ran = false;
+    withFileLock(lock, () => { ran = true; }, { waitMs: 1000, staleMs: 1000 });
+    assert.equal(ran, true);
+    assert.ok(calls >= 4, `expected retries on both statSync calls, got ${calls}`);
+    assert.equal(existsSync(lock), false);
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+});
+
+test('SM-09: claimLock unlinks its .steal marker and sweepTemp cleans old .steal files', () => {
+  const p = paths({ CLAUDE_CONFIG_DIR: tmp() });
+  mkdirSync(p.cacheDir, { recursive: true });
+  writeFileSync(join(p.cacheDir, 'u.lock'), String(NOW.getTime() - 60000));
+  assert.equal(takeLock(p, 'u', NOW), true);
+  assert.deepEqual(readdirSync(p.cacheDir).filter((f) => f.endsWith('.steal')), []);
+
+  const oldCacheSteal = join(p.cacheDir, 'fable.lock.123.steal');
+  const freshCacheSteal = join(p.cacheDir, 'fable.lock.456.steal');
+  const oldCfgSteal = join(p.config, 'juice.json.lock.123.steal');
+  const freshCfgSteal = join(p.config, 'juice.json.lock.456.steal');
+  for (const f of [oldCacheSteal, freshCacheSteal, oldCfgSteal, freshCfgSteal]) writeFileSync(f, '');
+  const hourAgo = (Date.now() - 3700000) / 1000;
+  utimesSync(oldCacheSteal, hourAgo, hourAgo);
+  utimesSync(oldCfgSteal, hourAgo, hourAgo);
+  sweepTemp(p);
+  assert.deepEqual([oldCacheSteal, freshCacheSteal, oldCfgSteal, freshCfgSteal].map(existsSync), [false, true, false, true]);
+});
+
+test('SEC-10: writeAtomic uses flag wx and retries on EEXIST without unlinking pre-existing temp files', (t) => {
+  const d = tmp(), target = join(d, 'sec.json');
+  const realWrite = fs.writeFileSync;
+  const realUnlink = fs.unlinkSync;
+  let seenFlag = null, attempts = 0, unlinkedOnEexist = false;
+  let collidedPath = null;
+  t.mock.method(fs, 'writeFileSync', function (file, data, opts, ...rest) {
+    if (String(file).startsWith(`${target}.`) && String(file).endsWith('.tmp')) {
+      seenFlag = opts?.flag;
+      attempts++;
+      if (attempts === 1) {
+        collidedPath = String(file);
+        throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+      }
+    }
+    return realWrite.call(this, file, data, opts, ...rest);
+  });
+  t.mock.method(fs, 'unlinkSync', function (file, ...rest) {
+    if (String(file) === collidedPath) unlinkedOnEexist = true;
+    return realUnlink.call(this, file, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    writeJsonAtomic(target, { ok: true });
+    assert.equal(seenFlag, 'wx');
+    assert.equal(attempts, 2);
+    assert.equal(unlinkedOnEexist, false);
+    assert.deepEqual(readJson(target), { ok: true });
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+});
+
+test('CACHE-01 & CACHE-02: withFileLock honors waitMs when a stale lock cannot be unlinked or hits transient EPERM', (t) => {
+  const d = tmp(), lock = join(d, 'stuck.lock');
+  mkdirSync(lock); // directory cannot be unlinked by unlinkSync
+  const past = (Date.now() - 5000) / 1000;
+  utimesSync(lock, past, past);
+  const t0 = Date.now();
+  assert.throws(() => withFileLock(lock, () => {}, { waitMs: 40, staleMs: 100 }), /Timed out/);
+  assert.ok(Date.now() - t0 < 500, `stale-lock timeout took too long: ${Date.now() - t0}ms`);
+
+  if (process.platform === 'win32') {
+    const lock2 = join(d, 'perm.lock');
+    const realWrite = fs.writeFileSync;
+    t.mock.method(fs, 'writeFileSync', function (file, ...rest) {
+      if (String(file) === lock2) throw Object.assign(new Error('perm'), { code: 'EPERM' });
+      return realWrite.call(this, file, ...rest);
+    });
+    syncBuiltinESMExports();
+    try {
+      const t1 = Date.now();
+      assert.throws(() => withFileLock(lock2, () => {}, { waitMs: 40, staleMs: 2000 }), /perm/);
+      assert.ok(Date.now() - t1 < 120, `win32 EPERM retry exceeded waitMs budget: ${Date.now() - t1}ms`);
+    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+
+    const lock3 = join(d, 'inner-stat.lock');
+    writeFileSync(lock3, '999');
+    utimesSync(lock3, past, past);
+    const realStat = fs.statSync;
+    let statCalls = 0;
+    t.mock.method(fs, 'statSync', function (file, ...rest) {
+      if (String(file) === lock3 && ++statCalls % 2 === 0) throw Object.assign(new Error('perm'), { code: 'EPERM' });
+      return realStat.call(this, file, ...rest);
+    });
+    syncBuiltinESMExports();
+    try {
+      const t2 = Date.now();
+      assert.throws(() => withFileLock(lock3, () => {}, { waitMs: 40, staleMs: 100 }), /Timed out/);
+      assert.ok(Date.now() - t2 < 250 && statCalls < 50, `inner statSync EPERM bypassed pause/deadline: ${statCalls} calls in ${Date.now() - t2}ms`);
+    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  }
+});

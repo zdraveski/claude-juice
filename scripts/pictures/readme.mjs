@@ -53,10 +53,15 @@ h3{font-size:22px;font-weight:600;margin-bottom:4px}.dot{display:inline-block;wi
 };
 
 // ---------- 3. All the looks, numbered as /juice look takes them, each showing the same Session and Weekly ----------
+const lookShow = (l) => (l.id === 'dev'
+  ? ['model', 'folder', 'branch', 'tokens', 'session', 'week', 'duration']
+  : l.set.layout === 'stack'
+    ? ['model', 'folder', 'branch', 'session', 'week']
+    : ['session', 'week']);
 const looks = (theme) => box(theme, `.row{display:grid;grid-template-columns:30px 250px 1fr;gap:24px;align-items:center;padding:11px 28px}
 .num{color:var(--sub);text-align:right;font-variant-numeric:tabular-nums}.name{font-weight:600}.hint .code{color:var(--ink)}`,
 `${LOOKS.length} ready-made looks`, 'Pick one in the customizer, or type <span class="code">/juice look 16</span> in Claude Code or Antigravity CLI',
-LOOKS.map((l, n) => `<div class="row"><span class="num">${n + 1}</span><span class="name">${l.name}</span>${term(line(busy, { ...l.set, show: l.set.layout === 'stack' ? ['model', 'branch', 'session', 'week'] : ['session', 'week'], cost: 'off', refills: 'warnings' }, 400, theme).html)}</div>`).join(''));
+LOOKS.map((l, n) => `<div class="row"><span class="num">${n + 1}</span><span class="name">${l.name}</span>${term(line(busy, { ...l.set, show: lookShow(l), cost: 'off', refills: 'warnings' }, 400, theme).html)}</div>`).join(''));
 
 // ---------- 4. Every colour set: a battery with plenty left, one going fast and one nearly out ----------
 const LEVELS = [withLimit(busy, 'session', 20), withLimit(busy, 'session', 55), withLimit(busy, 'session', 96)];

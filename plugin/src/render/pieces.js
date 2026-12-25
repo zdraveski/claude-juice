@@ -13,7 +13,7 @@ const OFF = '░';
 // max (5 steps) still holds a frame at the top. CLIMB_MS is twice the refresh setup writes with motion on (refreshFor in setup.js; pieces.test.js checks it).
 export const CLIMB_MS = 2000;
 export const CLIMB_FRAMES = 6;
-const frame = (ctx) => Math.floor(ctx.now.getTime() / CLIMB_MS) % CLIMB_FRAMES;
+const frame = (ctx) => ((Math.floor(ctx.now.getTime() / CLIMB_MS) % CLIMB_FRAMES) + CLIMB_FRAMES) % CLIMB_FRAMES;
 // Without the word beside it the steps are the only way to read the level, so they stand still.
 export function ramp(ctx, effort, withWord = true) {
   const level = EFFORT[effort][0];

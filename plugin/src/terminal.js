@@ -8,7 +8,10 @@ export function readClaudeTheme(file) {
 
 // Claude Code's "auto" theme (or none set) follows the terminal; many terminals report their background
 // in COLORFGBG as "fg;bg", where 7 and 15 are the light greys and white.
-const lightTerminal = (env) => ['7', '15'].includes(String(env.COLORFGBG ?? '').split(';').map((s) => s.trim()).filter(Boolean).pop());
+const lightTerminal = (env) => {
+  const parts = String(env.COLORFGBG ?? '').split(';').map((s) => s.trim()).filter(Boolean);
+  return parts.length >= 2 && ['7', '15'].includes(parts.at(-1));
+};
 
 function theme(setting, readTheme, env) {
   if (setting === 'dark' || setting === 'light') return setting;
@@ -26,7 +29,7 @@ export const columnsOf = (env, width) => {
 };
 
 // Terminals whose built-in renderer draws Powerline rounded caps (\ue0b4 / \ue0b6) without needing a Nerd Font.
-const HAS_ROUND_GLYPHS = (env) => env.TERM_PROGRAM === 'vscode' || env.TERM_PROGRAM === 'ghostty' || Boolean(env.KITTY_WINDOW_ID) || Boolean(env.WEZTERM_EXECUTABLE);
+const HAS_ROUND_GLYPHS = (env) => env.TERM_PROGRAM === 'vscode' || env.TERM_PROGRAM === 'ghostty' || env.TERM_PROGRAM === 'WezTerm' || Boolean(env.KITTY_WINDOW_ID) || Boolean(env.WEZTERM_EXECUTABLE);
 
 export function detectTerminal({ env, settings, claudeTheme, width }) {
   const noColor = Boolean(env.NO_COLOR) || env.TERM === 'dumb';
@@ -40,6 +43,6 @@ export function detectTerminal({ env, settings, claudeTheme, width }) {
     // so the person can say what their terminal draws.
     colorDepth: noColor ? 'none'
       : settings.truecolor === 'on' ? 'truecolor' : settings.truecolor === 'off' ? '256'
-      : env.COLORTERM === 'truecolor' || env.COLORTERM === '24bit' || !!env.WT_SESSION || Boolean(env.KITTY_WINDOW_ID) || env.TERM_PROGRAM === 'ghostty' || Boolean(env.WEZTERM_EXECUTABLE) ? 'truecolor' : '256',
+      : env.COLORTERM === 'truecolor' || env.COLORTERM === '24bit' || !!env.WT_SESSION || Boolean(env.KITTY_WINDOW_ID) || env.TERM_PROGRAM === 'ghostty' || env.TERM_PROGRAM === 'iTerm.app' || env.TERM_PROGRAM === 'vscode' || env.TERM_PROGRAM === 'WezTerm' || Boolean(env.WEZTERM_EXECUTABLE) ? 'truecolor' : '256',
   };
 }

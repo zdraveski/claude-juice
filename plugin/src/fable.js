@@ -265,6 +265,7 @@ export async function fetchFable(token, fetchImpl, version, timeoutMs = FETCH_TI
 export async function refreshFable({ p, platform, env, fetchImpl = globalThis.fetch, execFileSync = realExec, now, version }) {
   const t = +now; // accepts a Date or epoch ms
   const file = p.fableFile;
+  let wait = waitAfter('offline');
   try {
     const token = readToken({ platform, p, env, now: t, execFileSync });
     let retryAfterMs = null;
@@ -282,10 +283,10 @@ export async function refreshFable({ p, platform, env, fetchImpl = globalThis.fe
       ...(extraUsage ? { extraUsage } : {}),
       session, week, fetchedAt,
     };
-    const wait = fresh === 'busy' && retryAfterMs !== null ? retryAfterMs : waitAfter(fresh);
+    wait = fresh === 'busy' && retryAfterMs !== null ? retryAfterMs : waitAfter(fresh);
     writeJsonAtomic(file, { ...keep, backoffUntil: t + wait, why: fresh, ...(fresh === 'busy' && wait > WAIT_MS.busy && { retryAfterMs: wait }) });
   } catch {
-    holdLock(p, FABLE_REFRESH.lock, now, waitAfter('offline')); // the backoff could not be saved, so the lock carries it
+    holdLock(p, FABLE_REFRESH.lock, now, wait); // the backoff could not be saved, so the lock carries it
   } finally {
     // Runs about every 5 minutes, so stray temp files go even for people without badges (whose refresher sweeps too).
     sweepTemp(p);

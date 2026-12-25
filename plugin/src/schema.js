@@ -1,6 +1,6 @@
 // The one definition of a valid setting. Files, /juice set and share links all pass through here.
 import { PRESETS, NEUTRAL } from './render/palette.js';
-import { contrast } from './render/ansi.js';
+import { contrast, strip } from './render/ansi.js';
 import { LABELS } from './render/words.js';
 export const LAYOUT_IDS = ['bar', 'segments', 'focus', 'panel', 'pills', 'tank', 'stack'];
 // The layouts that draw the battery style; the others keep their own shapes.
@@ -48,6 +48,7 @@ export const DEFAULTS = Object.freeze({
   // Off: the line stands at its true fill and refreshes once a minute. On: it climbs, refreshing every second.
   motion: 'off',
 });
+export const VISUAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter((k) => k !== 'fable' && k !== 'badges'));
 
 // A look sets these seven in one go; terminal, fable and badges stay the person's own, and so does battery, except that looks with a battery (Sand, Pulse) set it and any other look then puts it back to glossy (see applySet).
 const LOOK_BASE = { layout: 'bar', show: DEFAULT_SHOW, order: 'yours', colors: 'claude', cost: 'auto', refills: 'always', ends: 'auto' };
@@ -126,7 +127,9 @@ const showWarning = (bad, then = 'so it was left out') => `show: ${bad.map(show)
 
 // The name of an extra environment variable a badge may see (badges.js).
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/, MAX_ENV = 20;
-const cleanBadgeLabel = (s) => (typeof s === 'string' ? s.replace(/[\x00-\x1f\x7f-\x9f]+/g, '').trim().slice(0, 16) : '');
+export const cleanBadgeLabel = (s) => (typeof s === 'string'
+  ? strip(s.replace(/[\r\n\t]+/g, ' ')).trim().slice(0, 16) || undefined
+  : undefined);
 
 export function sanitize(x, { allowBadges }) {
   const src = isObj(x) ? x : {};
@@ -146,12 +149,12 @@ export function sanitize(x, { allowBadges }) {
   if (allowBadges && Array.isArray(src.badges)) {
     // sig: this computer's approval of the command (badges.js), so a copied juice.json can't run anything.
     settings.badges = src.badges
-      .filter((b) => isObj(b) && typeof b.command === 'string' && b.command.length >= 1 && b.command.length <= 500)
+      .filter((b) => isObj(b) && typeof b.command === 'string' && b.command.length >= 1 && b.command.length <= 500 && !b.command.includes('\0'))
       .map((b) => {
         const env = Array.isArray(b.env) ? [...new Set(b.env.filter((n) => typeof n === 'string' && ENV_NAME.test(n)))].slice(0, MAX_ENV) : [];
         const interval = Number.isInteger(b.interval) && b.interval >= 5 && b.interval <= 300 ? b.interval : undefined;
         const position = BADGE_POSITIONS.includes(b.position) && b.position !== 'left' ? b.position : undefined;
-        const label = cleanBadgeLabel(b.label) || undefined;
+        const label = cleanBadgeLabel(b.label);
         const shell = BADGE_SHELLS.includes(b.shell) && b.shell !== 'auto' ? b.shell : undefined;
         return {
           command: b.command,
@@ -278,13 +281,17 @@ export function encodeLink(s) {
 }
 
 // Throws when the hash isn't a link juice made.
-export function parseLink(hash) {
+export function parseLinkWithWarnings(hash) {
   const payload = String(hash).replace(/^#?c=/, '').replace(/^#/, '').replace(/-/g, '+').replace(/_/g, '/');
   const bin = atob(payload);
   const json = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   const parsed = JSON.parse(json);
   // A link whose data is a number, text or list is broken, not "all defaults": throwing keeps the saved settings.
   if (!isObj(parsed)) throw new Error('not a settings link');
-  const { fable, ...rest } = parsed;
-  return sanitize(rest, { allowBadges: false }).settings;
+  const { fable, badges, ...rest } = parsed;
+  return sanitize(rest, { allowBadges: false });
+}
+
+export function parseLink(hash) {
+  return parseLinkWithWarnings(hash).settings;
 }

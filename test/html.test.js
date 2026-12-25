@@ -47,3 +47,12 @@ test('html: 256-colour SGR codes map 0..15, 6x6x6 cube, and grey ramp, and trunc
     assert.equal(html, '<div class="ln"><span style="color:#cccccc">x</span></div>');
   }
 });
+
+test('SEC-06 & FUZZ-06: ansiToHtml defaults and validates termFg, strips non-SGR escapes, and clamps huge 256 indices', () => {
+  assert.equal(ansiToHtml('hi'), '<div class="ln"><span style="color:currentColor">hi</span></div>');
+  assert.equal(ansiToHtml('hi', 'red;background:url(x)'), '<div class="ln"><span style="color:currentColor">hi</span></div>');
+  assert.equal(ansiToHtml('hi', '" onclick="alert(1)'), '<div class="ln"><span style="color:currentColor">hi</span></div>');
+  assert.equal(ansiToHtml('hi', 'rgb(10, 20, 30)'), '<div class="ln"><span style="color:rgb(10, 20, 30)">hi</span></div>');
+  assert.equal(ansiToHtml('a\x1b]0;title\x07b\x1b[2Jc\x1bP1$q\x1b\\d\x9b31me\u202ef', '#cccccc'), '<div class="ln"><span style="color:#cccccc">abcdef</span></div>');
+  assert.match(ansiToHtml('\x1b[38;5;3000000000ma', '#fff'), /color:rgb\(238,238,238\)/);
+});

@@ -1,5 +1,6 @@
 // A drawn line as HTML, for the customizer and the README pictures. Reads only the codes ansi.js emits.
 // Block and round-end glyphs are drawn per cell like VS Code, so a browser font's own shapes never show. No node: imports.
+import { NON_SGR } from './ansi.js';
 const seq = (from, n, step) => Array.from({ length: n }, (_, i) => String.fromCharCode(from + i * step)).join('');
 const LEFTS = seq(0x258f, 8, -1), LOWERS = seq(0x2581, 7, 1); // one eighth to full, from the left / from the bottom
 const UPPER = String.fromCharCode(0x2580), TICK = String.fromCharCode(0x2502), CAP_L = String.fromCharCode(0xe0b6), CAP_R = String.fromCharCode(0xe0b4);
@@ -21,15 +22,18 @@ const esc = (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c
 const ANSI16 = ['#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5', '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff'];
 const LEVELS = [0, 95, 135, 175, 215, 255];
 function color256(n) {
-  const k = Math.min(255, Math.max(0, n | 0));
+  const k = Math.min(255, Math.max(0, Math.floor(n) || 0));
   if (k < 16) return ANSI16[k];
   if (k < 232) { const c = k - 16; return `rgb(${LEVELS[Math.floor(c / 36)]},${LEVELS[Math.floor(c / 6) % 6]},${LEVELS[c % 6]})`; }
   const g = 8 + (k - 232) * 10;
   return `rgb(${g},${g},${g})`;
 }
+const SAFE_COLOR = /^#[0-9a-f]{3,8}$|^rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\)$|^currentColor$/i;
 // Each line becomes <div class="ln">; termFg is the ink for words with no colour of their own.
-export function ansiToHtml(text, termFg) {
-  return text.split('\n').map((ln) => {
+export function ansiToHtml(text, termFg = 'currentColor') {
+  const baseFg = typeof termFg === 'string' && SAFE_COLOR.test(termFg) ? termFg : 'currentColor';
+  const clean = String(text).replace(NON_SGR, (m, bad) => (bad ? '' : m));
+  return clean.split('\n').map((ln) => {
     let f0 = null, b0 = null, bo = false, out = '', run = '', runStyle = '';
     const flush = () => { if (run) out += `<span style="${runStyle}">${run}</span>`; run = ''; };
     for (const m of ln.matchAll(/\x1b\[([0-9;]*)m|[\s\S]/gu)) {
@@ -58,7 +62,7 @@ export function ansiToHtml(text, termFg) {
         }
         continue;
       }
-      const ch = m[0], f = f0 || termFg, g = glyph(ch, f, b0);
+      const ch = m[0], f = f0 || baseFg, g = glyph(ch, f, b0);
       const style = `color:${f}${b0 ? `;background:${b0}` : ''}${bo ? ';font-weight:700' : ''}`;
       if (g) { flush(); out += `<span class="cell" style="background:${g}"></span>`; }
       else { if (style !== runStyle) { flush(); runStyle = style; } run += esc(ch); }

@@ -133,3 +133,107 @@ test('pace-driven crit aligns with the 60s outAt buffer, ignores <60s clock-skew
   assert.equal(A(99.6, 3600, H5).used, 99);
   assert.equal(A(100, 3600, H5).used, 100);
 });
+
+test('MATH-001/002/003/010: burst trims drops, scans active spans, rejects post-spike idle, and gates burstRatePerHr', () => {
+  const resetsAt = at(4 * 86400);
+  const rMs = resetsAt.getTime();
+
+  // Mid-window drop (40 -> 10) followed by a genuine post-drop spike (10 -> 30 in 15m) is NOT masked.
+  const postDrop = assess({
+    used: 30, resetsAt, windowSec: D7,
+    history: [
+      [at(-25 * 60).getTime(), 40, rMs],
+      [at(-15 * 60).getTime(), 10, rMs],
+      [at(-5 * 60).getTime(), 25, rMs],
+      [NOW.getTime(), 30, rMs],
+    ],
+  }, NOW);
+  assert.equal(postDrop.burst, true);
+  assert.equal(postDrop.level, 'warn');
+  assert.ok(postDrop.burstRatePerHr >= 79 && postDrop.burstRatePerHr <= 81);
+
+  // Drop (40 -> 28) followed by tiny +2% rise does NOT fabricate a phantom burst across the drop.
+  const noPhantom = assess({
+    used: 30, resetsAt, windowSec: D7,
+    history: [
+      [at(-25 * 60).getTime(), 10, rMs],
+      [at(-20 * 60).getTime(), 40, rMs],
+      [at(-15 * 60).getTime(), 28, rMs],
+      [NOW.getTime(), 30, rMs],
+    ],
+  }, NOW);
+  assert.equal(noPhantom.burst, undefined);
+  assert.equal(noPhantom.burstRatePerHr, undefined);
+
+  // 20h old history point does not dilute a recent 15m post-idle spike.
+  const afterIdle = assess({
+    used: 32, resetsAt, windowSec: D7,
+    history: [
+      [at(-20 * 3600).getTime(), 10, rMs],
+      [at(-15 * 60).getTime(), 12, rMs],
+      [at(-5 * 60).getTime(), 22, rMs],
+      [NOW.getTime(), 32, rMs],
+    ],
+  }, NOW);
+  assert.equal(afterIdle.burst, true);
+  assert.ok(afterIdle.burstRatePerHr >= 79, `expected ~80%/hr, got ${afterIdle.burstRatePerHr}`);
+
+  // 1-minute spike followed by 14 minutes of idle (used === newest[1]) must NOT fabricate a >=10m span.
+  const postSpikeIdle = assess({
+    used: 25, resetsAt, windowSec: D7,
+    history: [
+      [at(-15 * 60).getTime(), 10, rMs],
+      [at(-14 * 60).getTime(), 25, rMs],
+    ],
+  }, NOW);
+  assert.equal(postSpikeIdle.burst, undefined);
+  assert.equal(postSpikeIdle.burstRatePerHr, undefined);
+
+  // Duplicate timestamps must NOT fabricate a >=10m span.
+  const dupTs = assess({
+    used: 25, resetsAt, windowSec: D7,
+    history: [
+      [at(-15 * 60).getTime(), 10, rMs],
+      [at(-15 * 60).getTime(), 25, rMs],
+    ],
+  }, NOW);
+  assert.equal(dupTs.burst, undefined);
+  assert.equal(dupTs.burstRatePerHr, undefined);
+
+  // When a qualifying burn rate will NOT run out before reset, burstRatePerHr stays unset.
+  const soonReset = at(30 * 60); // 30 min left; 25% + 20%/hr * 0.5h = 35% < 100%
+  const noBurst = assess({
+    used: 25, resetsAt: soonReset, windowSec: H5,
+    history: [
+      [at(-30 * 60).getTime(), 15, soonReset.getTime()],
+      [NOW.getTime(), 25, soonReset.getTime()],
+    ],
+  }, NOW);
+  assert.equal(noBurst.burst, undefined);
+  assert.equal(noBurst.burstRatePerHr, undefined);
+});
+
+test('MATH-004: expired budget clears stale usedUsd', () => {
+  const expired = assess({ used: 63, usedUsd: 63.5, limitUsd: 100, period: 'monthly', resetsAt: at(-60), windowSec: null }, NOW);
+  assert.equal(expired.used, 0);
+  assert.equal(expired.resetsAt, null);
+  assert.equal(expired.usedUsd, undefined);
+  assert.equal(expired.level, 'ok');
+});
+
+test('MATH-005: paceMultiplier respects the early-pace grace gate', () => {
+  assert.equal(A(1, D7 - 60, D7).paceMultiplier, undefined, '1% at 60s into week is inside early grace');
+  assert.equal(A(10, H5 - 20 * 60, H5).paceMultiplier, undefined, '10% at 20m into 5h window is inside 30m grace');
+  assert.equal(A(0, H5 - 3600, H5).paceMultiplier, undefined, '0% used has no paceMultiplier');
+  assert.ok(A(60, H5 - 600, H5).paceMultiplier > 1, 'above critPaceFloor passes grace');
+  assert.equal(Math.round(A(50, H5 / 2, H5).paceMultiplier * 10) / 10, 1);
+});
+
+test('FUZZ-04: ALERT_PRESETS guards prototype keys', () => {
+  for (const key of ['toString', 'constructor', '__proto__', 'valueOf']) {
+    assert.equal(assess({ used: 92 }, NOW, key).level, 'crit', key);
+    assert.equal(assess({ used: 50 }, NOW, key).level, 'ok', key);
+    assert.equal(memLevel(75, key), 'warn', key);
+    assert.equal(memLevel(90, key), 'crit', key);
+  }
+});

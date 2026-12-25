@@ -26,7 +26,7 @@ How to read juice, and every way to customize it for Claude Code, Antigravity CL
 | Memory & Tokens *(tokens opt-in)* | How full this chat's context window is (`64%`), plus optional compact token count (`128k/200k` or `330k/1M`). |
 | Session | Your 5-hour limit. On Antigravity CLI, prefixed `3P Session` when using third-party models alongside Gemini. |
 | Fable *(Claude Code)* | Separate weekly limit for Fable (or another scoped weekly model limit). Shares Weekly's reset countdown when they match. |
-| Weekly | Your weekly limit (`3P Weekly` on Antigravity 3P models). |
+| Weekly | Your weekly limit (prefixed `3P Weekly` on Antigravity CLI when using 3P models alongside Gemini). |
 | Budget *(Gateway)* | Company spend limit with `$used/$limit` (for example `$314/$500 monthly`). |
 | Duration *(opt-in)* | How long this session has run (`14m`, `1h 20m`). |
 
@@ -44,11 +44,11 @@ Reset times default to `in 1h 31m` under a day and `Sat 7:20 PM` beyond a day. S
   <img src="images/colours-light.png" alt="Four batteries in four states: green with a pace line, amber with !, violet for Fable, and red with !! saying when it runs out.">
 </picture>
 
-A used-up limit always shows even in a look that omits it. On Antigravity CLI, if your inactive quota pool (for example Gemini while using a 3P model, or 3P while using Gemini) hits 90% or higher, juice surfaces it automatically so you aren't blindsided.
+A used-up limit always shows even in a look that omits it. On Antigravity CLI, if your inactive quota pool (for example Gemini while using a 3P model, or 3P while using Gemini) becomes critical (`!!`, following your `alerts=` setting — 90% used or running out early by default), juice surfaces it automatically so you aren't blindsided.
 
 ## Ready-made looks
 
-A look sets layout, colours, what shows, order, cost, reset times and battery ends in one go. `Sand` also sets `battery=sand` and `Pulse` sets `battery=spark`; picking any other look restores `glossy`.
+A look sets layout, colours, what shows, order, cost, reset times and battery ends in one go. `Sand` also sets `battery=sand` and `Burn pulse` sets `battery=spark`; picking any other look puts those two back to `glossy` (other battery styles you picked yourself stay as they are).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/looks-dark.png">
@@ -97,7 +97,7 @@ Type `/juice look 16` to switch to number 16 (`Split pane`), or `/juice looks` (
 
 ## Colour sets
 
-14 sets: **Claude**, **Frost**, **Calm**, **Colour-blind safe**, **High contrast**, **Ocean**, **Midnight**, **Vampire**, **Candy**, **Forest**, **Sunset**, **Solar**, **Rose**, and **Terminal** (your terminal's 16 ANSI colours). Every fixed set meets WCAG AA (4.5:1+) on both dark and light backgrounds, or make your own `#rrggbb` palette in the customizer.
+14 sets: **Claude**, **Frost**, **Calm**, **Colour-blind safe** (`safe`), **High contrast** (`bold`), **Ocean**, **Midnight**, **Vampire**, **Candy**, **Forest**, **Sunset**, **Solar**, **Rose**, and **Terminal** (your terminal's 16 ANSI colours). Every fixed set meets WCAG AA (4.5:1+) on both dark and light backgrounds, or make your own `#rrggbb` palette in the customizer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/colour-sets-dark.png">
@@ -110,10 +110,10 @@ In `bar`, `focus` and `stack`, pick any of **6 skins** (`glossy`, `classic`, `ou
 
 - **Classic shapes**: `pie`, `sand`, `slider`, `race`, `lives`, `dots`, `chevrons`, `ruler`, `clock`, `led`, `blocks`, `twin`, `tiers`, `forecast`, `redline`, `fire`.
 - **New in 2.0**:
-  - **`spark`** (`▁▂▃▅▆█·· 47%`): rolling burn-velocity sparkline from recent usage history.
-  - **`vu`** (`▁▂▃▄▅▆·· 47%`): stepped audio VU meter climbing green → amber → red.
-  - **`fuse`** (`━━━×───○ 47%`): burning fuse with live spark and reset point.
-  - **`ascii`** (`[====>----] 47%`): 100% 7-bit ASCII bar that works in every font and SSH session.
+  - **`spark`** (`▂▃▄▅···· 47%`): rolling burn-velocity sparkline from recent usage history.
+  - **`vu`** (`▁▂▃▄···· 47%`): stepped audio VU meter climbing green → amber → red.
+  - **`fuse`** (`━━━×────○ 47%`): burning fuse with live spark and reset point.
+  - **`ascii`** (`[===>----] 47%`): 100% 7-bit ASCII bar that works in every font and SSH session.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/shapes-dark.png">
@@ -126,7 +126,7 @@ Set with `marks=classic` (`!` / `!!`), `marks=faces` (`(^_^)` / `(-_-;)` / `(@_@
 
 ## Standalone terminal forms
 
-Use juice anywhere outside the chat prompt using your local cached readings (zero network calls, zero LLM tokens):
+Use juice anywhere outside the chat prompt using your local cached readings (zero network calls, zero LLM tokens). Plugin installs do not add `juice` to `PATH` automatically—run `node <plugin>/bin/juice.js ...`, or link `juice` once with `npm link` / a shell alias (see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal)):
 
 ```bash
 juice status                       # rich dashboard (Claude Code)
@@ -141,7 +141,10 @@ juice preview --width 80 --color   # test your own look at any width
 In `~/.tmux.conf`:
 
 ```tmux
+set -g status-right-length 80
 set -g status-right '#(juice status --tmux --width 60)'
+# If `juice` is not on tmux's PATH, call Node with the full plugin path:
+# set -g status-right '#(node /path/to/plugin/bin/juice.js status --tmux --width 60)'
 ```
 
 ## How the numbers and colours are worked out
@@ -149,9 +152,9 @@ set -g status-right '#(juice status --tmux --width 60)'
 1. **Linear pace**: divides `% used` by `% of window elapsed` (after a 10% / max 3-hour grace window, or immediately once past the critical floor).
 2. **Rolling burst pace (new in 2.0)**: keeps a tiny 12-point history buffer in `lastseen.json`. If recent usage over 10+ minutes jumps by 5%+ and projects hitting 100% before reset (with `used >= 20%`), juice warns early even if days of earlier idle time kept the linear average green.
 3. **Alert sensitivity (`alerts=`)**:
-   - `default`: Memory 70%/85%, Limit warn 85% / crit 90% (or 50% + running out).
-   - `early`: Memory 55%/75%, Limit warn 75% / crit 80% (or 40% + running out) — handy for 1M contexts.
-   - `late`: Memory 80%/92%, Limit warn 92% / crit 95% (or 65% + running out).
+   - `default`: Memory 70%/85%, Limit warn 85% projected / crit 90% used (or 50% used + running out).
+   - `early`: Memory 55%/75%, Limit warn 75% projected / crit 80% used (or 40% used + running out) — handy for 1M contexts.
+   - `late`: Memory 80%/92%, Limit warn 92% projected / crit 95% used (or 65% used + running out).
 
 ### What a narrow window drops
 
@@ -168,3 +171,4 @@ set -g status-right '#(juice status --tmux --width 60)'
 - **Antigravity CLI folder**: `~/.gemini/antigravity-cli` (or `AGY_CONFIG_DIR`); plugins live under `~/.gemini/config/plugins`, `~/.agents/plugins`, or `AGY_GLOBAL_CONFIG_DIR/plugins`.
 - **Rounded ends**: automatic in VS Code, Kitty, WezTerm and Ghostty; `/juice use round ends` enables them anywhere with a Nerd/Powerline font.
 - **Full colour**: automatic in modern terminals + Windows Terminal; over `ssh` or `tmux` use `/juice set truecolor=on`.
+- **No colour (`NO_COLOR` / `TERM=dumb`)**: any non-empty `NO_COLOR` or `TERM=dumb` disables all ANSI colour codes and forces plain battery ends (even if `truecolor=on` or `ends=round` is set).

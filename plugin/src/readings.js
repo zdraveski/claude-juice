@@ -12,7 +12,9 @@ export const toMs = (t) => (t > 1e11 ? t : t * 1000);
 const DAY = 86400000;
 const TOLERANCE = 60000; // sources disagree on a reset time by a few seconds
 const time = (r) => {
-  const t = typeof r.resetsAt === 'number' ? r.resetsAt : r.resetsAt?.getTime();
+  const t = typeof r?.resetsAt === 'number' ? r.resetsAt
+    : typeof r?.resetsAt === 'string' ? Date.parse(r.resetsAt)
+    : r?.resetsAt?.getTime?.();
   return Number.isFinite(t) && t > 0 ? t : null;
 };
 const sameWindow = (a, b) => {
@@ -87,5 +89,5 @@ export function accountOf({ input, hasLimits, subscriberSeenAt, spendLimit }, no
   const replied = sendsPromptCache(input.version) && Object.hasOwn(input, 'prompt_cache');
   const age = subscriberSeenAt !== null ? now.getTime() - subscriberSeenAt : Infinity;
   const recent = !replied && age >= 0 && age <= 30 * DAY;
-  return hasLimits || recent ? 'subscriber' : spendLimit ? 'gateway' : 'payg';
+  return hasLimits ? 'subscriber' : spendLimit ? 'gateway' : recent ? 'subscriber' : 'payg';
 }

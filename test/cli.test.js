@@ -20,11 +20,12 @@ function env(sub = '.claude') {
   mkdirSync(dir, { recursive: true });
   return dir;
 }
-async function run(dir, argv) {
+async function run(dir, argv, extra = {}) {
   const out = [], err = [], opened = [];
   const code = await main(argv, {
-    out: (l) => out.push(l), err: (l) => err.push(l), env: { CLAUDE_CONFIG_DIR: dir },
-    now: new Date(2026, 9, 28), platform: 'linux', open: (u) => opened.push(u),
+    out: (l) => out.push(l), err: (l) => err.push(l), env: { CLAUDE_CONFIG_DIR: dir, ...extra.env },
+    now: new Date(2026, 9, 28), platform: extra.platform ?? 'linux', open: (u) => opened.push(u),
+    ...(extra.stdin !== undefined ? { stdin: extra.stdin } : {}),
   });
   return { code, out: out.join('\n'), err: err.join('\n'), opened };
 }
@@ -459,13 +460,13 @@ test('setup knows its own line under another spelling of the folder, and never s
   const d = env();
   const juiceElsewhere = { type: 'command', command: `node "${d.replaceAll('\\', '/').toUpperCase()}/juice-statusline.mjs"`, refreshInterval: 45 };
   writeFileSync(join(d, 'settings.json'), JSON.stringify({ statusLine: juiceElsewhere }));
-  const r = await run(d, ['setup']);
+  const r = await run(d, ['setup'], { platform: 'win32' });
   assert.equal(r.code, 0, 'no "your status line has changed" question');
   assert.match(r.out, /already your status line/);
   assert.equal(existsSync(join(d, 'juice-backup.json')), false);
   // A backup an older juice wrote with its own line in it is never "restored".
   writeFileSync(join(d, 'juice-backup.json'), JSON.stringify({ statusLine: juiceElsewhere }));
-  await run(d, ['restore']);
+  await run(d, ['restore'], { platform: 'win32' });
   assert.equal('statusLine' in json(join(d, 'settings.json')), false);
   assert.equal(existsSync(join(d, 'juice-backup.json')), false);
 });
@@ -1285,4 +1286,114 @@ test('--host is documented in usage and works before or after subcommands withou
   const addUnquoted = await runBoth(['badges', '--host', 'antigravity', 'add', 'mytool', '--host', 'claude', '--yes']);
   assert.equal(addUnquoted.code, 0);
   assert.equal((await runBoth(['badges', 'list', '--show', '--host=antigravity'])).out, '1. mytool --host claude');
+});
+
+test('CLI-04: invalid --host values fail with exit 1 except inside badges add commands', async () => {
+  const d = env();
+  for (const argv of [
+    ['--host', 'bogus', 'get'],
+    ['--host=bogus', 'get'],
+    ['--host'],
+    ['get', '--host', 'bogus'],
+    ['get', '--host=bogus'],
+    ['get', '--host'],
+    ['badges', '--host', 'bogus', 'list'],
+    ['badges', 'list', '--host=bogus'],
+    ['badges', 'remove', '1', '--host', 'bogus'],
+  ]) {
+    const r = await run(d, argv);
+    assert.equal(r.code, 1, argv.join(' '));
+    assert.match(r.err, /--host/, argv.join(' '));
+  }
+  const okAdd = await run(d, ['badges', 'add', 'mytool', '--host', 'bogus', '--yes']);
+  assert.equal(okAdd.code, 0);
+  assert.equal((await run(d, ['badges', 'list', '--show'])).out, '1. mytool --host bogus');
+});
+
+test('CLI-05 & CLI-06: looks --color uses truecolor, preview supports --look, --plain sets plain ends, unknown flags fail', async () => {
+  const d = env();
+  const lk = await run(d, ['looks', '--color']);
+  assert.equal(lk.code, 0);
+  assert.match(lk.out, /\x1b\[38;2;/, 'looks --color forces truecolor without COLORTERM');
+  await run(d, ['set', 'truecolor=off']);
+  const lk256 = await run(d, ['looks', '--color']);
+  assert.doesNotMatch(lk256.out, /\x1b\[38;2;/);
+  assert.match(lk256.out, /\x1b\[38;5;/);
+
+  const pvLook = await run(d, ['preview', '--look', 'dev', '--plain', '--width', '140'], { env: { TERM_PROGRAM: 'ghostty' } });
+  assert.equal(pvLook.code, 0);
+  assert.match(pvLook.out, /checkout-app/);
+  assert.doesNotMatch(pvLook.out, /\x1b/);
+  assert.doesNotMatch(pvLook.out, /[\ue0b4\ue0b6]/, '--plain drops rounded glyphs even on ghostty');
+  assert.equal(json(join(d, 'juice.json')).layout, undefined, 'preview --look never mutates juice.json');
+
+  assert.equal((await run(d, ['preview', '--look', 'nope'])).code, 1);
+  assert.equal((await run(d, ['preview', '--bogus'])).code, 1);
+});
+
+test('CLI-07: import supports stdin, strips fable/badges, warns on unknown keys & empty show, rejects zero visual keys', async () => {
+  const d = env();
+  await run(d, ['set', 'layout=tank', 'fable=on']);
+
+  // Rejects JSON with zero recognized visual keys (never wipes settings).
+  assert.equal((await run(d, ['import', '{"foo":1,"bar":2}', '--yes'])).code, 1);
+  assert.equal((await run(d, ['import', '{"fable":"off","badges":[{"command":"echo x"}]}', '--yes'])).code, 1);
+  assert.equal(json(join(d, 'juice.json')).layout, 'tank');
+
+  // Reads from stdin (both no-arg and '-') and strips fable/badges while warning on unknown keys.
+  const viaStdin = await run(d, ['import', '--yes'], { stdin: '{"layout":"panel","unknownKey":1,"fable":"off","badges":[{"command":"echo x"}]}' });
+  assert.equal(viaStdin.code, 0);
+  assert.match(viaStdin.out, /Skipped fable\/badges/);
+  assert.match(viaStdin.out, /Ignored unknown setting 'unknownKey'/);
+  assert.equal(json(join(d, 'juice.json')).layout, 'panel');
+  assert.equal(json(join(d, 'juice.json')).fable, 'on');
+  assert.equal(json(join(d, 'juice.json')).badges, undefined);
+
+  // Dash '-' reads stdin too, and empty show warns NOTHING_SHOWN.
+  const emptyShow = await run(d, ['import', '-', '--yes'], { stdin: '{"show":[]}' });
+  assert.equal(emptyShow.code, 0);
+  assert.match(emptyShow.out, /choose nothing to show/);
+
+  // Customizer link warnings are reported on import.
+  const badLink = '#c=' + Buffer.from(JSON.stringify({ layout: 'nope', clock: '24h' })).toString('base64url');
+  const linkRes = await run(d, ['import', badLink, '--yes']);
+  assert.equal(linkRes.code, 0);
+  assert.match(linkRes.out, /Warning: layout:/);
+});
+
+test('CLI-09, SEC-08, CLI-02, CLI-10, SEC-09: usage flags, restore home redaction, friendly io forwarding, bin/juice.js rundll32', async () => {
+  const d = env();
+  const help = (await run(d, ['--help'])).out;
+  for (const tok of ['--look', '--plain', '--details', '--json', '--yes', '--interval', '--position', '--label', '--shell', '--show']) {
+    assert.ok(help.includes(tok), `USAGE missing ${tok}`);
+  }
+
+  // SEC-08 & CLI-10: restore redacts home folder in damaged backup message using io.env/io.platform.
+  const fakeHome = join(d, 'UserHome');
+  const cfg = join(fakeHome, '.claude');
+  mkdirSync(cfg, { recursive: true });
+  await run(cfg, ['setup'], { env: { HOME: fakeHome, USERPROFILE: fakeHome } });
+  writeFileSync(join(cfg, 'juice-backup.json'), '{damaged');
+  const res = await run(cfg, ['restore'], { env: { HOME: fakeHome, USERPROFILE: fakeHome } });
+  assert.equal(res.code, 0);
+  assert.match(res.out, /~\/\.claude\/juice-backup\.json/);
+  assert.doesNotMatch(res.out, /UserHome/);
+
+  // CLI-02: friendly() uses io.env and io.platform to redact home directory.
+  const msg = friendly(new Error('fail at C:\\Users\\Alice\\file.json'), undefined, { env: { USERPROFILE: 'C:\\Users\\Alice' }, platform: 'win32' });
+  assert.equal(msg, 'fail at ~\\file.json');
+
+  // SEC-09: plugin/bin/juice.js uses rundll32.exe with url.dll,FileProtocolHandler and validates https: protocol.
+  const binSrc = readFileSync(new URL('../plugin/bin/juice.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(binSrc, /['"]cmd['"]/);
+  assert.match(binSrc, /rundll32\.exe/);
+  assert.match(binSrc, /url\.dll,FileProtocolHandler/);
+  assert.match(binSrc, /protocol !== 'https:'/);
+
+  // SEC-11 & BADGE-002 in CLI: NUL rejected, ANSI label deduplicated by cleanBadgeLabel.
+  assert.equal((await run(d, ['badges', 'add', 'echo \0x', '--yes'])).code, 1);
+  assert.equal((await run(d, ['badges', 'add', 'uptime', '--label', 'UP', '--yes'])).code, 0);
+  const dup = await run(d, ['badges', 'add', 'uptime', '--label', '\x1b[32mUP\x1b[0m', '--yes']);
+  assert.equal(dup.code, 0);
+  assert.match(dup.out, /already there, as badge 1/);
 });
