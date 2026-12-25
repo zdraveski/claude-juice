@@ -239,3 +239,34 @@ test('colourSection links each custom picker with explicit for/id and includes a
   assert.equal((html.match(/<label for="custom-\d">/g) || []).length, 4);
   assert.equal((html.match(/data-hex="\d"/g) || []).length, 4);
 });
+
+test('styleSection and layoutSection still render batteries on Gateway and API key plans, and Two-row renders 2 rows', () => {
+  for (const plan of ['gateway', 'payg']) {
+    const styleHtml = styleSection(A({ view: { ...view, plan } }));
+    assert.match(styleHtml, /Session/, `${plan}: styleSection renders Session battery`);
+    const layoutHtml = layoutSection(A({ view: { ...view, plan } }));
+    assert.match(layoutHtml, /Session/, `${plan}: layoutSection renders Session battery`);
+  }
+  const stackTile = layoutSection(A()).match(/data-v="stack"[\s\S]*?<\/button>/)[0];
+  assert.equal((stackTile.match(/<div class="ln">/g) || []).length, 2, 'Two-row tile renders both rows');
+});
+
+test('under Antigravity, Fable controls are fully disabled with N/A and Budget does not reference Gateway under Preview', () => {
+  const html = showSection(A({ view: { ...view, host: 'antigravity', model: 'Gemini 4 Neon' } }));
+  const startIdx = html.lastIndexOf('<div class="brow', html.indexOf('data-bat="fable"'));
+  const endIdx = html.indexOf('<div class="brow', html.indexOf('data-bat="fable"'));
+  const fableRow = html.slice(startIdx, endIdx);
+  assert.match(fableRow, /draggable="false"/);
+  assert.equal((fableRow.match(/data-move="fable"[^>]*disabled/g) || []).length, 2);
+  assert.match(fableRow, /data-show="fable"[^>]*aria-pressed="false"[^>]*disabled>N\/A<\/button>/);
+  const budgetDesc = html.match(/id="d-budget">([^<]+)</)[1];
+  assert.doesNotMatch(budgetDesc, /Pick Gateway under Preview/);
+});
+
+test('moreSection names each control group by its bold title and describes it with its hint', () => {
+  const html = moreSection(A());
+  for (const [k] of DETAILS) {
+    assert.match(html, new RegExp(`<b id="row-${k}">`));
+    assert.match(html, new RegExp(`role="group" aria-labelledby="row-${k}" aria-describedby="hint-${k}"`));
+  }
+});

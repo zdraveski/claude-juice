@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { readJson, writeJsonAtomic, HOT_WRITE } from './cache.js';
+import { readJson, writeJsonAtomic, withFileLock, HOT_WRITE } from './cache.js';
 import { toSave, toMs } from './readings.js';
 import { agyQuotaLimits } from './data.js';
 
@@ -33,11 +33,13 @@ function cleanHistory(list) {
 // Appends a bounded (tNow, used, resetsAtMs) point for rolling burst-pace detection and the sparkline shape.
 function pushHistory(prevList, reading, kind, nowMs) {
   const prev = cleanHistory(prevList);
-  if (!reading || !Number.isFinite(reading.used) || !Number.isFinite(reading.resetsAt) || reading.resetsAt <= 0) return prev;
+  const maxAge = HISTORY_SPAN[kind] ?? 2 * HOUR;
+  if (!reading || !Number.isFinite(reading.used) || !Number.isFinite(reading.resetsAt) || reading.resetsAt <= 0) {
+    return prev.filter(([t, , r]) => t <= nowMs && nowMs - t <= maxAge && r > nowMs);
+  }
   const resetsAtMs = toMs(reading.resetsAt);
   if (resetsAtMs <= nowMs) return [];
   const used = roundPct(reading.used);
-  const maxAge = HISTORY_SPAN[kind] ?? 2 * HOUR;
   const kept = prev.filter(([t, , r]) => t <= nowMs && nowMs - t <= maxAge && Math.abs(r - resetsAtMs) <= TOLERANCE);
   const last = kept.at(-1);
   if (!last || (nowMs - last[0] >= 60_000 && last[1] !== used)) {
@@ -92,29 +94,34 @@ function mergeAgyGroup(base, group, fiveRaw, sevenRaw, sid, now) {
   const curFive = fiveRaw && Number.isFinite(fiveRaw.used) ? fiveRaw : null;
   const curSeven = sevenRaw && Number.isFinite(sevenRaw.used) ? sevenRaw : null;
   const sig = JSON.stringify([curFive, curSeven]);
-  const news = known && (!prevTuple || !sameReading(prevTuple[0], curFive) || !sameReading(prevTuple[1], curSeven));
+  const newsFive = known && (!prevTuple || !sameReading(prevTuple[0], curFive));
+  const newsSeven = known && (!prevTuple || !sameReading(prevTuple[1], curSeven));
+  const news = newsFive || newsSeven;
   const prevBounceTuple = news ? parseTuple(prevGroupSessions[sKey]) : null;
-  const bounce = news && !!prevBounceTuple && sameReading(prevBounceTuple[0], curFive) && sameReading(prevBounceTuple[1], curSeven);
+  const bounceFive = newsFive && !!prevBounceTuple && sameReading(prevBounceTuple[0], curFive);
+  const bounceSeven = newsSeven && !!prevBounceTuple && sameReading(prevBounceTuple[1], curSeven);
 
   const groups = isObj(base?.groups) ? { ...base.groups } : {};
   const prev = isObj(groups[group]) ? groups[group] : {};
   const tNow = now.getTime();
-  const nextBucket = (raw, keptRaw) => {
+  const nextBucket = (raw, keptRaw, bucketNews, bucketBounce) => {
     const kept = valid(keptRaw) && toMs(keptRaw.resetsAt) > tNow ? keptRaw : undefined;
-    if (raw && raw.resetsAt === null) return known && !news ? kept : undefined;
+    if (raw && raw.resetsAt === null) return known && bucketNews ? undefined : kept;
     const live = valid(raw) && toMs(raw.resetsAt) > tNow ? raw : undefined;
     if (!live) return kept;
-    return toSave(ms(kept), ms(live), { known, news, bounce }, now)?.saved;
+    return toSave(ms(kept), ms(live), { known, news: bucketNews, bounce: bucketBounce }, now)?.saved;
   };
   const next = {};
-  const fiveHour = nextBucket(fiveRaw, prev.fiveHour);
-  const sevenDay = nextBucket(sevenRaw, prev.sevenDay);
+  const fiveHour = nextBucket(fiveRaw, prev.fiveHour, newsFive, bounceFive);
+  const sevenDay = nextBucket(sevenRaw, prev.sevenDay, newsSeven, bounceSeven);
   if (fiveHour) next.fiveHour = fiveHour;
   if (sevenDay) next.sevenDay = sevenDay;
+  const clearedFive = !!(fiveRaw && fiveRaw.resetsAt === null && known && newsFive);
+  const clearedSeven = !!(sevenRaw && sevenRaw.resetsAt === null && known && newsSeven);
   const prevHist = isObj(prev.history) ? prev.history : {};
   const nextHist = {
-    session: pushHistory(prevHist.session, fiveHour, 'session', tNow),
-    week: pushHistory(prevHist.week, sevenDay, 'week', tNow),
+    session: clearedFive ? [] : pushHistory(prevHist.session, fiveHour, 'session', tNow),
+    week: clearedSeven ? [] : pushHistory(prevHist.week, sevenDay, 'week', tNow),
   };
   if (nextHist.session.length || nextHist.week.length) next.history = nextHist;
 
@@ -147,33 +154,48 @@ function mergeAgy(base, agy, sid, now) {
   return changed ? cur : null;
 }
 
+function commit(p, old, rec, merge) {
+  try {
+    return withFileLock(`${file(p)}.lock`, () => {
+      const latest = read(p);
+      const next = merge(latest);
+      if (!next) return latest ?? old;
+      try { writeJsonAtomic(file(p), next, HOT_WRITE); } catch {}
+      return next;
+    }, { waitMs: 40, staleMs: 2000 });
+  } catch {
+    return rec;
+  }
+}
+
 function updateAgy(stdin, old, p, now) {
   const agy = agyQuotaLimits(stdin, now);
   if (!agy.hasQuota) return old;
   const sid = typeof stdin?.session_id === 'string' && stdin.session_id
     ? stdin.session_id : typeof stdin?.conversation_id === 'string' ? stdin.conversation_id : '';
-  let rec = mergeAgy(old, agy, sid, now);
+  const merge = (base) => mergeAgy(base, agy, sid, now);
+  const rec = merge(old);
   if (!rec) return old;
-  // Non-blocking re-read comparing full record so concurrent refreshes within the same ms/hour aren't dropped.
-  const latest = read(p);
-  if (latest && JSON.stringify(latest) !== JSON.stringify(old)) {
-    const merged = mergeAgy(latest, agy, sid, now);
-    if (!merged) return latest;
-    rec = merged;
-  }
-  try { writeJsonAtomic(file(p), rec, HOT_WRITE); } catch {}
-  return rec;
+  return commit(p, old, rec, merge);
 }
 
 function mergeClaude(base, seenFive, seenSeven, sid, sig, now) {
   const sessions = isObj(base?.sessions) ? { ...base.sessions } : {};
   const prevSessions = isObj(base?.prevSessions) ? { ...base.prevSessions } : {};
-  const known = Object.hasOwn(sessions, sid), news = known && sessions[sid] !== sig;
-  const bounce = news && prevSessions[sid] === sig;
+  const known = Object.hasOwn(sessions, sid);
+  const prevTuple = known ? parseTuple(sessions[sid]) : null;
+  const curFive = seenFive ?? null;
+  const curSeven = seenSeven ?? null;
+  const newsFive = known && (!prevTuple || !sameReading(prevTuple[0], curFive));
+  const newsSeven = known && (!prevTuple || !sameReading(prevTuple[1], curSeven));
+  const news = newsFive || newsSeven;
+  const prevBounceTuple = news ? parseTuple(prevSessions[sid]) : null;
+  const bounceFive = newsFive && !!prevBounceTuple && sameReading(prevBounceTuple[0], curFive);
+  const bounceSeven = newsSeven && !!prevBounceTuple && sameReading(prevBounceTuple[1], curSeven);
   // The file keeps reset times as sent; readings.js takes milliseconds. `saved` is the file's own entry.
-  const keep = (kept, seen) => toSave(ms(kept), ms(seen), { known, news, bounce }, now)?.saved;
-  const fiveHour = keep(valid(base?.fiveHour), seenFive);
-  const sevenDay = keep(valid(base?.sevenDay), seenSeven);
+  const keep = (kept, seen, bucketNews, bucketBounce) => toSave(ms(kept), ms(seen), { known, news: bucketNews, bounce: bucketBounce }, now)?.saved;
+  const fiveHour = keep(valid(base?.fiveHour), seenFive, newsFive, bounceFive);
+  const sevenDay = keep(valid(base?.sevenDay), seenSeven, newsSeven, bounceSeven);
   const tNow = now.getTime();
   const prevHist = isObj(base?.history) ? base.history : {};
   const nextHist = {
@@ -213,15 +235,9 @@ function update(stdin, p, now) {
     if (!seenFive && !seenSeven) return old;
     const sid = typeof stdin?.session_id === 'string' ? stdin.session_id : '';
     const sig = JSON.stringify([seenFive ?? null, seenSeven ?? null]);
-    let rec = mergeClaude(old, seenFive, seenSeven, sid, sig, now);
+    const merge = (base) => mergeClaude(base, seenFive, seenSeven, sid, sig, now);
+    const rec = merge(old);
     if (!rec) return old;
-    const latest = read(p);
-    if (latest && JSON.stringify(latest) !== JSON.stringify(old)) {
-      const merged = mergeClaude(latest, seenFive, seenSeven, sid, sig, now);
-      if (!merged) return latest;
-      rec = merged;
-    }
-    try { writeJsonAtomic(file(p), rec, HOT_WRITE); } catch {} // unsaved this time; still right for this refresh
-    return rec;
+    return commit(p, old, rec, merge);
   } catch { return old; }
 }

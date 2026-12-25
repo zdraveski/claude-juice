@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, cpSync, readFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../plugin/src/cli.js';
-import { doctor, ago } from '../plugin/src/doctor.js';
+import { doctor, doctorJson, ago } from '../plugin/src/doctor.js';
 import { install } from '../plugin/src/setup.js';
 import { paths, hideHome } from '../plugin/src/paths.js';
 import { launcherFor } from '../plugin/src/launcher-file.js';
@@ -401,4 +401,47 @@ test('doctor: Antigravity .agents plugin disabled state and stuck pinned plugin 
   writeFileSync(p.launcherFile, `const HOST = "antigravity";\nconst PINNED = ${JSON.stringify(pluginDir.replaceAll('\\', '/'))};`);
   const stuckReport = doctor(p, { env, platform: process.platform, now: NOW, cwd: agyDir, version }).join('\n');
   assert.match(stuckReport, /stuck on one juice folder/);
+});
+
+test('SEC-02, SEC-07, CLI-11, CLI-12: doctor sanitizes error escapes, hideHome handles JSON-escaped win32 paths, disabled flag & NAMES', () => {
+  // SEC-02: doctor strips OSC/CSI/newlines from last-error.json message and where (and ignores non-string where).
+  const d = config();
+  mkdirSync(join(d, 'juice-cache'), { recursive: true });
+  writeFileSync(join(d, 'juice-cache', 'last-error.json'), JSON.stringify({
+    at: NOW.getTime() - 60000,
+    message: 'bad\x1b]52;c;AAAA\x07\nline2',
+    where: '\x1b[31mfile.js:1\x1b[0m\r\ninject',
+  }));
+  const rep = check(d);
+  assert.doesNotMatch(rep, /\x1b/);
+  assert.match(rep, /bad line2 \(file\.js:1 inject\)/);
+
+  writeFileSync(join(d, 'juice-cache', 'last-error.json'), JSON.stringify({
+    at: NOW.getTime() - 60000,
+    message: 'oops',
+    where: { evil: 1 },
+  }));
+  const rep2 = check(d);
+  assert.doesNotMatch(rep2, /\[object Object\]/);
+  assert.match(rep2, /oops\. Run \/juice setup/);
+
+  // SEC-07: hideHome redacts single \, JSON-escaped \\, and / in any mix on win32.
+  const winEnv = { USERPROFILE: 'C:\\Users\\Jane Doe' };
+  assert.equal(
+    hideHome('{"p":"C:\\\\Users\\\\Jane Doe\\\\.claude\\\\x"} and C:\\Users/Jane Doe\\y', winEnv, 'win32'),
+    '{"p":"~\\\\.claude\\\\x"} and ~\\y',
+  );
+
+  // CLI-11: doctorJson().install.disabled reflects Antigravity statusLine.enabled === false.
+  const agyDir = mkdtempSync(join(tmpdir(), 'juice-agy-dis-'));
+  const ap = paths({ AGY_CONFIG_DIR: agyDir, JUICE_HOST: 'antigravity' });
+  install(ap, { pluginRoot: '/home/u/code/juice', platform: 'linux', env: { AGY_CONFIG_DIR: agyDir } });
+  const saved = JSON.parse(readFileSync(ap.claudeSettings, 'utf8'));
+  writeFileSync(ap.claudeSettings, JSON.stringify({ ...saved, statusLine: { ...saved.statusLine, enabled: false } }));
+  assert.equal(doctorJson(ap, { env: { AGY_CONFIG_DIR: agyDir }, platform: 'linux', now: NOW, cwd: agyDir, version }).install.disabled, true);
+  assert.equal(doctorJson(paths({ CLAUDE_CONFIG_DIR: d }), { env: {}, platform: 'linux', now: NOW, cwd: d, version }).install.disabled, false);
+
+  // CLI-12: doctor prints capitalized Folder, Branch, Tokens, Duration in Drawing works line.
+  writeFileSync(join(d, 'juice.json'), JSON.stringify({ show: ['folder', 'branch', 'tokens', 'duration'] }));
+  assert.match(check(d), /showing Folder, Branch, Tokens, Duration\)/);
 });

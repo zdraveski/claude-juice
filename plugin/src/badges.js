@@ -1,12 +1,12 @@
 // Badges: user-added shell commands whose first output line is shown before the batteries.
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFileSync, mkdirSync, chmodSync, statSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { createRequire } from 'node:module';
-import { cut, ESCAPES } from './render/ansi.js';
+import { cut, strip, ESCAPES } from './render/ansi.js';
 import { readJson, readText, writeAtomic, writeJsonAtomic, withFileLock, removeOld, holdLock } from './cache.js';
 import { loadSettings, updateSettings } from './settings.js';
-import { sanitize, ENV_NAME, MAX_ENV, BADGE_SHELLS, BADGE_POSITIONS } from './schema.js';
+import { sanitize, ENV_NAME, MAX_ENV, BADGE_SHELLS, BADGE_POSITIONS, cleanBadgeLabel } from './schema.js';
 
 // Escapes control chars, BiDi overrides, and invisible/zero-width marks into visible tokens
 // so reviewing or listing a badge command can never hide payloads or emit terminal escapes.
@@ -33,10 +33,13 @@ const KEEP_MS = 7 * 86400000;
 // What a shell and everyday tools (git, node, cmd, ccusage) need to run; keys and tokens stay out unless a badge names
 // them. Certificate paths are in, so HTTPS works on networks that inspect it; proxy URLs can hold a password, so they
 // are opt-in. Case-blind: Windows spells them Path, SystemRoot and so on.
-const BASIC_ENV = /^(PATH|PATHEXT|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|OS|COMPUTERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|TEMP|TMP|TMPDIR|USER|USERNAME|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|NO_COLOR|COLUMNS|XDG_[A-Z_]+|CLAUDE_CONFIG_DIR|AGY_CONFIG_DIR|AGY_GLOBAL_CONFIG_DIR|JUICE_HOST|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|NO_PROXY)$/i;
+const BASIC_ENV = /^(PATH|PATHEXT|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|OS|COMPUTERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|TEMP|TMP|TMPDIR|USER|USERNAME|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|NO_COLOR|COLUMNS|XDG_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDE_CODE_GIT_BASH_PATH|AGY_CONFIG_DIR|AGY_GLOBAL_CONFIG_DIR|JUICE_HOST|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|NO_PROXY)$/i;
 export function badgeEnv(env, extra = [], platform = process.platform) {
   const more = new Set(extra.map((n) => n.toUpperCase()));
-  const kept = Object.fromEntries(Object.entries(env).filter(([k]) => BASIC_ENV.test(k) || more.has(k.toUpperCase())));
+  const kept = Object.fromEntries(
+    Object.entries(env).filter(([k]) => (BASIC_ENV.test(k) || more.has(k.toUpperCase()))
+      && (platform !== 'win32' || !/^NoDefaultCurrentDirectoryInExePath$/i.test(k))),
+  );
   // cmd.exe looks in the current folder before PATH, and a badge runs in the project folder: without this, a git.bat
   // planted in a cloned repo would run in place of git.
   return platform === 'win32' ? { ...kept, NoDefaultCurrentDirectoryInExePath: '1' } : kept;
@@ -80,14 +83,15 @@ export function readBadges(p, key, now, badgesOrCommands) {
   const minFresh = list.length ? list.reduce((min, b) => Math.min(min, freshMs(b)), Infinity) : FRESH_MS;
   const ranAtFor = (cmd) => {
     const idx = Array.isArray(c?.commands) ? c.commands.indexOf(cmd) : -1;
-    const t = idx >= 0 && Array.isArray(c?.ranAt) ? c.ranAt[idx] : undefined;
+    if (idx < 0) return undefined;
+    const t = Array.isArray(c?.ranAt) ? c.ranAt[idx] : undefined;
     return typeof t === 'number' ? t : c?.at;
   };
   const format = (b) => {
     const t = textFor(c, b.command);
     if (typeof t !== 'string' || !t) return '';
     const cleaned = cleanBadge(t);
-    if (!cleaned) return '';
+    if (!cleaned || !strip(cleaned).trim()) return '';
     return b.label ? cleanBadge(`${b.label} ${cleaned}`) : cleaned;
   };
   const left = [], right = [], texts = [];
@@ -108,34 +112,138 @@ export function readBadges(p, key, now, badgesOrCommands) {
 // getBuiltinModule came in Node 22.3 and 20.16; an older Node, which still draws the line, loads it the old way.
 const spawn = (...a) => (process.getBuiltinModule?.('node:child_process') ?? createRequire(import.meta.url)('node:child_process')).spawn(...a);
 
+const WIN_ABS = /^[A-Za-z]:[\\/]/;
+const envVal = (env, name) => {
+  if (!env || typeof env !== 'object') return undefined;
+  const want = name.toLowerCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === want) return v;
+  }
+  return undefined;
+};
+const isFileSync = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+
+// Searches only drive-anchored absolute directories in PATH (skipping empty, '.' and relative entries)
+// so Windows never resolves a bare executable name from options.cwd.
+export function resolveWinExe(names, env = process.env, { skip, isFile = isFileSync } = {}) {
+  const pathStr = envVal(env, 'PATH');
+  if (typeof pathStr !== 'string' || !pathStr) return null;
+  for (const rawDir of pathStr.split(';')) {
+    const dir = rawDir.trim().replace(/^"+|"+$/g, '');
+    if (!dir || dir === '.' || !WIN_ABS.test(dir)) continue;
+    for (const name of names) {
+      const full = win32.join(dir, name);
+      if (skip && skip(full, dir)) continue;
+      if (isFile(full)) return full;
+    }
+  }
+  return null;
+}
+
+function resolveWinBash(env, isFile = isFileSync) {
+  const sysRoot = envVal(env, 'SystemRoot') || envVal(process.env, 'SystemRoot') || 'C:\\Windows';
+  const sys32 = win32.join(sysRoot, 'System32').replace(/[\\/]+$/, '').toLowerCase();
+  const isSys32 = (p) => win32.dirname(win32.normalize(p)).replace(/[\\/]+$/, '').toLowerCase() === sys32;
+
+  const explicit = envVal(env, 'CLAUDE_CODE_GIT_BASH_PATH');
+  if (typeof explicit === 'string') {
+    const clean = explicit.trim().replace(/^"+|"+$/g, '');
+    if (WIN_ABS.test(clean) && isFile(clean)) return { file: clean, wsl: isSys32(clean) };
+  }
+  const pfEnv = [
+    envVal(env, 'ProgramFiles'),
+    envVal(env, 'ProgramW6432'),
+    envVal(env, 'ProgramFiles(x86)'),
+  ].filter(Boolean);
+  const progFiles = (pfEnv.length ? pfEnv : ['C:\\Program Files'])
+    .map((d) => (typeof d === 'string' ? d.trim().replace(/^"+|"+$/g, '') : ''))
+    .filter((d, i, a) => WIN_ABS.test(d) && a.indexOf(d) === i);
+  for (const base of progFiles) {
+    for (const rel of ['Git\\bin\\bash.exe', 'Git\\usr\\bin\\bash.exe']) {
+      const cand = win32.join(base, rel);
+      if (isFile(cand)) return { file: cand, wsl: false };
+    }
+  }
+  const nonSys = resolveWinExe(['bash.exe'], env, { skip: (full) => isSys32(full), isFile });
+  if (nonSys) return { file: nonSys, wsl: false };
+  const sysCand = win32.join(sysRoot, 'System32', 'bash.exe');
+  const sysBash = resolveWinExe(['bash.exe'], env, { isFile }) || (isFile(sysCand) ? sysCand : null);
+  return sysBash ? { file: sysBash, wsl: isSys32(sysBash) } : null;
+}
+
+function withWslEnv(env, extraNames) {
+  const names = (Array.isArray(extraNames) ? extraNames : []).filter((n) => typeof n === 'string' && ENV_NAME.test(n));
+  if (!names.length) return env;
+  const out = {};
+  let existing = '';
+  for (const [k, v] of Object.entries(env ?? {})) {
+    if (k.toLowerCase() === 'wslenv') existing = typeof v === 'string' ? v : '';
+    else out[k] = v;
+  }
+  const parts = existing.split(':').filter(Boolean);
+  const have = new Set(parts.map((p) => p.split('/')[0].toUpperCase()));
+  for (const n of names) {
+    if (!have.has(n.toUpperCase())) {
+      parts.push(n);
+      have.add(n.toUpperCase());
+    }
+  }
+  out.WSLENV = parts.join(':');
+  return out;
+}
+
 // Kills the shell and anything it started, and frees the pipe so it can't keep us alive.
 function killTree(child) {
   try {
-    if (process.platform === 'win32') spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+    if (process.platform === 'win32') spawn(join(envVal(process.env, 'SystemRoot') ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
     else process.kill(-child.pid, 'SIGKILL');
   } catch { try { child.kill(); } catch {} }
   try { child.stdout.destroy(); } catch {}
 }
 
-function spawnSpec(command, shell, platform = process.platform, env = process.env) {
-  if (!shell || shell === 'auto') return { file: command, args: null, shellOpt: true };
-  if (shell === 'cmd') return platform === 'win32'
-    ? { file: command, args: null, shellOpt: env?.ComSpec || process.env.ComSpec || join(env?.SystemRoot ?? process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe') }
-    : { file: command, args: null, shellOpt: true };
-  if (shell === 'pwsh') return { file: platform === 'win32' ? 'pwsh.exe' : 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', command], shellOpt: false };
-  if (shell === 'bash') return { file: 'bash', args: ['-c', command], shellOpt: false };
-  return { file: command, args: null, shellOpt: true };
+export function spawnSpec(command, shell, platform = process.platform, env = process.env, { extraEnv, isFile = isFileSync } = {}) {
+  if (!shell || shell === 'auto') return { file: command, args: null, shellOpt: true, env };
+  if (shell === 'cmd') {
+    if (platform !== 'win32') return { file: command, args: null, shellOpt: true, env };
+    const rawComSpec = envVal(env, 'ComSpec') || envVal(process.env, 'ComSpec');
+    const sysRoot = envVal(env, 'SystemRoot') || envVal(process.env, 'SystemRoot') || 'C:\\Windows';
+    const comSpec = typeof rawComSpec === 'string' && WIN_ABS.test(rawComSpec.trim())
+      ? rawComSpec.trim()
+      : win32.join(sysRoot, 'System32', 'cmd.exe');
+    return { file: command, args: null, shellOpt: comSpec, env };
+  }
+  if (shell === 'pwsh') {
+    if (platform === 'win32') {
+      const file = resolveWinExe(['pwsh.exe'], env, { isFile });
+      if (!file) return null;
+      return { file, args: ['-NoProfile', '-NonInteractive', '-Command', command], shellOpt: false, env };
+    }
+    return { file: 'pwsh', args: ['-NoProfile', '-NonInteractive', '-Command', command], shellOpt: false, env };
+  }
+  if (shell === 'bash') {
+    if (platform === 'win32') {
+      const found = resolveWinBash(env, isFile);
+      if (!found) return null;
+      const extra = Array.isArray(extraEnv)
+        ? extraEnv
+        : Object.keys(env ?? {}).filter((k) => !BASIC_ENV.test(k) && !/^(NoDefaultCurrentDirectoryInExePath|WSLENV)$/i.test(k));
+      return { file: found.file, args: ['-c', command], shellOpt: false, env: found.wsl ? withWslEnv(env, extra) : env };
+    }
+    return { file: 'bash', args: ['-c', command], shellOpt: false, env };
+  }
+  return { file: command, args: null, shellOpt: true, env };
 }
 
-export function run(command, { input, timeoutMs, cwd, env, shell = 'auto' }) {
+export function run(command, { input, timeoutMs, cwd, env, shell = 'auto', extraEnv }) {
   return new Promise((resolve) => {
     let out = '', done = false;
     const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
     let child;
-    const spec = spawnSpec(command, shell, process.platform, env);
+    const spec = spawnSpec(command, shell, process.platform, env ?? process.env, { extraEnv });
+    if (!spec) return resolve({ ok: false, stdout: '' });
     // stderr is never read, so it is not opened: a helper the command starts could otherwise hold it, and us, open.
     try {
-      const opts = { cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] };
+      const opts = { cwd, env: spec.env ?? env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] };
       child = spec.args ? spawn(spec.file, spec.args, opts) : spawn(spec.file, { ...opts, shell: spec.shellOpt });
     } catch { return resolve({ ok: false, stdout: '' }); }
     const timer = setTimeout(() => { killTree(child); finish({ ok: false, stdout: '' }); }, timeoutMs);
@@ -198,21 +306,51 @@ function secret(p, create) {
   });
 }
 const signV1 = (key, command) => createHmac('sha256', key).update(command).digest('hex');
-const signV2 = (key, command, shell = 'auto') => createHmac('sha256', key).update(`v2\0${shell}\0${command}`).digest('hex');
+const signV3 = (key, b) => createHmac('sha256', key).update(JSON.stringify([
+  'v3',
+  b.command,
+  b.shell || 'auto',
+  Array.isArray(b.env) ? [...b.env].sort() : [],
+  b.interval ?? null,
+  b.position || 'left',
+  b.label || '',
+])).digest('hex');
 
-// The command (plus optional non-default shell), approved on this computer.
-export const approve = (p, command, shell = 'auto') => ({
-  command,
-  sig: shell && shell !== 'auto' ? signV2(secret(p, true), command, shell) : signV1(secret(p, true), command),
-});
+const HEX64 = /^[0-9a-f]{64}$/;
+function sigEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !HEX64.test(a) || !HEX64.test(b)) return false;
+  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+}
+
+// The command and all of its security-relevant options, approved on this computer.
+export const approve = (p, command, optsOrShell = {}) => {
+  const opts = typeof optsOrShell === 'string' ? { shell: optsOrShell } : (optsOrShell ?? {});
+  const env = Array.isArray(opts.env) ? [...new Set(opts.env)] : [];
+  const label = cleanBadgeLabel(opts.label);
+  const badge = {
+    command,
+    ...(env.length ? { env } : {}),
+    ...(Number.isInteger(opts.interval) ? { interval: opts.interval } : {}),
+    ...(opts.position && opts.position !== 'left' ? { position: opts.position } : {}),
+    ...(label !== undefined ? { label } : {}),
+    ...(opts.shell && opts.shell !== 'auto' ? { shell: opts.shell } : {}),
+  };
+  return { ...badge, sig: signV3(secret(p, true), badge) };
+};
 
 export function approved(p, badges) {
   const key = badges.some((b) => b.sig) ? secret(p, false) : null;
   if (!key) return [];
   return badges.filter((b) => {
-    const shell = b.shell ?? 'auto';
-    if (shell !== 'auto') return b.sig === signV2(key, b.command, shell);
-    return b.sig === signV1(key, b.command) || b.sig === signV2(key, b.command, 'auto');
+    if (typeof b?.command !== 'string' || !b.command || b.command.includes('\0')) return false;
+    if (b.env !== undefined && !Array.isArray(b.env)) return false;
+    if (sigEqual(b.sig, signV3(key, b))) return true;
+    const isPlainV1 = (!b.shell || b.shell === 'auto')
+      && (b.interval === undefined || b.interval === null)
+      && (!b.position || b.position === 'left')
+      && !b.label
+      && !b.env?.length;
+    return isPlainV1 && sigEqual(b.sig, signV1(key, b.command));
   });
 }
 
@@ -224,9 +362,11 @@ export async function refreshBadges({ p, settings, key, stdinText, runImpl = run
     const idxFor = (c) => (Array.isArray(prev?.commands) ? prev.commands.indexOf(c) : -1);
     const okAtFor = (c) => { const i = idxFor(c); return i >= 0 ? prev?.okAt?.[i] : undefined; };
     const ranAtFor = (c) => { const i = idxFor(c); return i >= 0 ? prev?.ranAt?.[i] : undefined; };
-    const keep = (c) => {
-      const okAt = okAtFor(c);
-      return typeof okAt === 'number' && now - okAt >= 0 && now - okAt <= GRACE_MS ? [textFor(prev, c) ?? '', okAt, now] : ['', undefined, now];
+    const intervalMsOf = (b) => (Number.isInteger(b.interval) ? b.interval * 1000 : FRESH_MS);
+    const keep = (b) => {
+      const okAt = okAtFor(b.command);
+      const graceMs = Math.max(GRACE_MS, 2 * intervalMsOf(b));
+      return typeof okAt === 'number' && now - okAt >= 0 && now - okAt <= graceMs ? [textFor(prev, b.command) ?? '', okAt, now] : ['', undefined, now];
     };
     // Host's current folder, which the cache key already uses: a command like git branch must see that repo.
     let cwd;
@@ -235,7 +375,6 @@ export async function refreshBadges({ p, settings, key, stdinText, runImpl = run
       const d = parsed?.workspace?.current_dir || parsed?.cwd;
       if (typeof d === 'string' && statSync(d).isDirectory()) cwd = d;
     } catch {}
-    const intervalMsOf = (b) => (Number.isInteger(b.interval) ? b.interval * 1000 : FRESH_MS);
     const isDue = (b) => {
       const prevRan = ranAtFor(b.command);
       return !(typeof prevRan === 'number' && now - prevRan >= 0 && now - prevRan < intervalMsOf(b));
@@ -248,9 +387,9 @@ export async function refreshBadges({ p, settings, key, stdinText, runImpl = run
         return [textFor(prev, command) ?? '', okAtFor(command), ranAtFor(command)];
       }
       try {
-        const r = await runImpl(command, { input: stdinText, timeoutMs: TIMEOUT_MS, cwd, env: badgeEnv(env, extra), shell: shell ?? 'auto' });
-        return r.ok ? [cleanBadge(r.stdout), now, now] : keep(command);
-      } catch { return keep(command); }
+        const r = await runImpl(command, { input: stdinText, timeoutMs: TIMEOUT_MS, cwd, env: badgeEnv(env, extra), shell: shell ?? 'auto', extraEnv: extra });
+        return r.ok ? [cleanBadge(r.stdout), now, now] : keep(b);
+      } catch { return keep(b); }
     }));
     try {
       writeJsonAtomic(file(p, key), {
@@ -274,8 +413,8 @@ function sweep(p) {
   removeOld(p.cacheDir, (f) => BADGE_REFRESH.isLock(f) || f.endsWith('.tmp'), KEEP_MS);
 }
 
-// env: names of extra environment variables the command may see. They aren't signed: someone who can write juice.json
-// can add names, which the approved command then sees, but cannot make a new command run.
+// env: names of extra environment variables the command may see. All security-relevant badge fields
+// (command, shell, env, interval, position, label) are HMAC-signed so tampering juice.json invalidates approval.
 // Throws with a message for the person when the names can't be used.
 export function checkEnv(env) {
   const bad = env.find((n) => !ENV_NAME.test(n));
@@ -293,7 +432,7 @@ export function checkBadgeOpts({ interval, position, label, shell } = {}) {
   if (shell !== undefined && !BADGE_SHELLS.includes(shell)) {
     throw new Error(`Badge --shell must be one of: ${BADGE_SHELLS.join(', ')}.`);
   }
-  if (label !== undefined && (typeof label !== 'string' || label.trim().length > 16)) {
+  if (label !== undefined && (typeof label !== 'string' || strip(label.replace(/[\r\n\t]+/g, ' ')).trim().length > 16)) {
     throw new Error('Badge --label must be at most 16 characters.');
   }
 }
@@ -306,22 +445,18 @@ function rawBadges(file) {
 }
 
 export function addBadge(p, command, env = [], opts = {}) {
+  let invalidate = false;
   updateSettings(p, ({ file, settings }) => {
     if (typeof command !== 'string' || command.length < 1 || command.length > 500) throw new Error('A badge command must be 1 to 500 characters.');
-    checkEnv(env);
+    if (command.includes('\0')) throw new Error('A badge command cannot contain a NUL character.');
+    const uniqEnv = [...new Set(env)];
+    checkEnv(uniqEnv);
     checkBadgeOpts(opts);
     const shell = opts.shell && opts.shell !== 'auto' ? opts.shell : undefined;
     const position = opts.position && opts.position !== 'left' ? opts.position : undefined;
     const interval = Number.isInteger(opts.interval) ? opts.interval : undefined;
-    const label = typeof opts.label === 'string' && opts.label.trim() ? opts.label.replace(/[\x00-\x1f\x7f-\x9f]+/g, '').trim().slice(0, 16) : undefined;
-    const badge = {
-      ...approve(p, command, shell ?? 'auto'),
-      ...(env.length ? { env } : {}),
-      ...(interval !== undefined ? { interval } : {}),
-      ...(position !== undefined ? { position } : {}),
-      ...(label !== undefined ? { label } : {}),
-      ...(shell !== undefined ? { shell } : {}),
-    };
+    const label = cleanBadgeLabel(opts.label);
+    const badge = approve(p, command, { shell, env: uniqEnv, interval, position, label });
     // The same command again takes its new variables/options in place. A copy this computer never approved (from a copied
     // juice.json) is approved where it stands, so it keeps its place.
     const ok = new Set(approved(p, settings.badges)), same = (b) => b.command === command;
@@ -330,8 +465,16 @@ export function addBadge(p, command, env = [], opts = {}) {
     const badges = [...all];
     if (i < 0) badges.push(badge);
     else {
+      const prev = settings.badges[i];
+      if (
+        (prev.shell ?? 'auto') !== (shell ?? 'auto')
+        || (prev.env ?? []).join(',') !== uniqEnv.join(',')
+        || prev.interval !== interval
+        || (prev.position ?? 'left') !== (position ?? 'left')
+        || (prev.label ?? '') !== (label ?? '')
+      ) invalidate = true;
       badges[valid[i]] = { ...all[valid[i]], ...badge };
-      if (!env.length) delete badges[valid[i]].env;
+      if (!uniqEnv.length) delete badges[valid[i]].env;
       if (interval === undefined) delete badges[valid[i]].interval;
       if (position === undefined) delete badges[valid[i]].position;
       if (label === undefined) delete badges[valid[i]].label;
@@ -339,6 +482,9 @@ export function addBadge(p, command, env = [], opts = {}) {
     }
     return { changes: { badges } };
   });
+  if (invalidate) {
+    try { rmSync(join(p.cacheDir, 'badges'), { recursive: true, force: true }); } catch {}
+  }
 }
 
 // Each badge, whether this computer approved it, and the first approved badge running the same command

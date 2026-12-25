@@ -10,17 +10,20 @@ const { DEFAULTS, LOOKS, NAMES } = await imp('plugin/src/schema.js');
 const { NEUTRAL, PRESETS } = await imp('plugin/src/render/palette.js');
 const { SAMPLES, withHost } = await imp('plugin/src/samples.js');
 const { ansiToHtml } = await imp('plugin/src/render/html.js');
+const { statusReport } = await imp('plugin/src/status.js');
+const { paths } = await imp('plugin/src/paths.js');
 
-export { LOOKS, NAMES, PRESETS, NEUTRAL, withHost };
+export { DEFAULTS, LOOKS, NAMES, PRESETS, NEUTRAL, withHost, ansiToHtml, statusReport, paths };
 export const busy = SAMPLES.busy;
 export const THEMES = ['dark', 'light'];
 const settings = (o = {}) => ({ ...DEFAULTS, show: [...DEFAULTS.show], badges: [], ...o });
 // Real status line markup, rendered for a `theme` ('dark' or 'light') terminal `columns` wide.
 export const line = (data, o, columns = 400, theme = 'dark') => {
-  const t = render(data, settings(o), { columns, theme, ends: 'round', colorDepth: 'truecolor' }).text;
+  const ends = o?.ends === 'plain' ? 'plain' : 'round';
+  const r = render(data, settings(o), { columns, theme, ends, colorDepth: 'truecolor' });
   // The pace marker is 1.5px wide on screen and would vanish once GitHub shrinks the picture: draw it 3px here.
-  const html = ansiToHtml(t, NEUTRAL[theme].fg).replace(/linear-gradient\(90deg,rgb\([^"]*?\)\)/g, (g) => g.replaceAll('.75px', '1.5px'));
-  return { html };
+  const html = ansiToHtml(r.text, NEUTRAL[theme].fg).replace(/linear-gradient\(90deg,rgb\([^"]*?\)\)/g, (g) => g.replaceAll('.75px', '1.5px'));
+  return { html, text: r.text, get dropped() { return r.dropped; } };
 };
 
 // GitHub's own colours (Primer), so a picture reads as part of the page in either theme. The accent is juice's tangerine,
@@ -36,7 +39,7 @@ const base = (theme) => {
   return `:root{--bg:${t.bg};--box:${t.box};--term:${t.term};--line:${t.line};--ink:${t.ink};--sub:${t.sub};--accent:${t.accent};--on-accent:${t.onAccent};--good:${c.good};--watch:${c.watch};--bad:${c.bad};--fable:${c.fable}}
 *{box-sizing:border-box;margin:0}html,body{background:var(--bg)}
 body{width:var(--w);height:var(--h);overflow:hidden;color:var(--ink);font-family:'Mona Sans',system-ui,sans-serif;font-size:21px;position:relative;-webkit-font-smoothing:antialiased}
-.term,.code{font-family:'JetBrains Mono',Consolas,monospace;font-size:20px;white-space:pre}.ln{white-space:pre;height:1.32em;line-height:1.32}.cell{display:inline-block;width:1ch;height:1.32em;vertical-align:top}
+.term,.code{font-family:'JetBrains Mono',Consolas,monospace;font-size:20px;font-variant-ligatures:none;white-space:pre}.ln{white-space:pre;height:1.32em;line-height:1.32}.cell{display:inline-block;width:1ch;height:1.32em;vertical-align:top}
 .code{font-weight:500;color:var(--ink)}.code s{text-decoration:none;color:var(--sub)}
 .brand{display:flex;align-items:center;gap:.28em;font-weight:800;font-stretch:112%;letter-spacing:-.02em;color:var(--ink)}
 .mark{flex:none;width:1.25em;height:1.25em;overflow:visible}

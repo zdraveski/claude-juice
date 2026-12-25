@@ -1,4 +1,4 @@
-// Draws docs/images/customizer.gif (a short tour of the page, 1000 x 800, dark, reduced motion),
+// Draws docs/images/customizer.gif (a short tour of the page, 1280 x 800, dark, reduced motion),
 // from this checkout's web/ page. Run: node scripts/pictures/customizer.mjs (needs Playwright and ffmpeg).
 import { createServer } from 'node:http';
 import { OUT, IMG, browser as launch } from './shot.mjs';
@@ -18,9 +18,9 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const base = `http://127.0.0.1:${server.address().port}/web/`;
 const browser = await launch();
 
-// ---------- GIF frames: Juice -> Spotlight -> Just the basics -> Ocean colours -> Copy command -> Juice ----------
-// 1000 x 800 on the page's dark scheme with reduced motion (no stars or orbits, so the palette stays small), 10 fps.
-const W = 1000, H = 800, FPS = 10;
+// ---------- GIF frames: Juice -> Split pane -> scrub width (80 cols -> Full) -> Burn pulse -> Ocean colours -> Copy -> Juice ----------
+// 1280 x 800 on the page's dark scheme with reduced motion (no stars or orbits, so the palette stays small), 10 fps.
+const W = 1280, H = 800, FPS = 10;
 const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme: 'dark' });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
 const pg = await context.newPage();
@@ -59,12 +59,47 @@ const click = async (sel) => {
   if (!await pg.evaluate(([x, y, s]) => !!document.elementFromPoint(x, y)?.closest(s), [cur[0], cur[1], sel])) throw new Error(`customizer: the click at ${cur.map(Math.round)} misses ${sel}`);
   await pg.mouse.click(cur[0], cur[1]); await pg.waitForTimeout(120); await frame(1); await frame(0.5); await hold(0.9); };
 
+// Smoothly drags the terminal width scrubber to target column value (50..180) and holds so the narrow preview reads clearly.
+const scrubTo = async (cols, s = 0.8) => {
+  await pg.evaluate(() => scrollTo(0, 0));
+  await pg.locator('#wscrub').scrollIntoViewIfNeeded();
+  await pg.waitForTimeout(80);
+  const { xFrom, xTo, y } = await pg.evaluate((target) => {
+    const el = document.getElementById('wscrub'), r = el.getBoundingClientRect();
+    const min = Number(el.min), max = Number(el.max), curVal = Number(el.value);
+    const pad = 8, span = r.width - pad * 2;
+    return {
+      xFrom: r.left + pad + span * ((curVal - min) / (max - min)),
+      xTo: r.left + pad + span * ((target - min) / (max - min)),
+      y: r.top + r.height / 2,
+    };
+  }, cols);
+  await move([xFrom, y], 0.5);
+  await pg.mouse.move(xFrom, y);
+  await pg.mouse.down();
+  const n = Math.round(s * FPS);
+  for (let i = 1; i <= n; i++) {
+    const t = ease(i / n);
+    cur = [xFrom + (xTo - xFrom) * t, y];
+    await pg.mouse.move(cur[0], cur[1]);
+    await frame();
+  }
+  await pg.mouse.up();
+  await pg.waitForTimeout(100);
+  await hold(0.9);
+};
+
 await hold(0.5);
 await click(look('split'));
+await scrubTo(80, 0.8);
+await scrubTo(180, 0.6);
 await click(look('pulse'));
 await click('[data-preset=ocean]');
 await click('#copy');
 await click(look('juice'));
+await pg.evaluate(() => { scrollTo(0, 0); document.getElementById('tune')?.scrollTo(0, 0); });
+await move([W / 2, 40], 0.4);
+await hold(0.3);
 console.log('frames', f, `${W}x${H}`, (f / FPS).toFixed(1) + 's');
 await browser.close();
 server.close();

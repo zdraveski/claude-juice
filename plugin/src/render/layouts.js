@@ -20,7 +20,7 @@ const money = (n) => {
   return '$' + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac !== undefined ? '.' + frac : '');
 };
 
-const badges = (data, ctx) => (ctx.fit.badges ? '' : data.badges.filter(Boolean).map((b) => fg(ctx.P.sub, b)).join(' '));
+const badges = (data, ctx) => (ctx.fit.badges || !Array.isArray(data.badges) ? '' : data.badges.filter(Boolean).map((b) => fg(ctx.P.sub, b)).join(' '));
 const badgesRight = (data, ctx) => (ctx.fit.badges || !Array.isArray(data.badgesRight) ? '' : data.badgesRight.filter(Boolean).map((b) => fg(ctx.P.sub, b)).join(' '));
 
 function head(data, ctx, word = true) {
@@ -111,7 +111,7 @@ function items(data, ctx) {
   // Fable resets with the weekly limit; while Weekly shows that countdown, one is enough. Only while it
   // really shows it: a fine Weekly with reset times off, or squeezed to its run-out time, shows none.
   const weekItem = out.find((i) => i.id === 'week');
-  const weekSaysReset = weekItem && wants(ctx, weekItem) && !((fit.shortWords || fit.outOnly) && saysOut(weekItem.assessed, !!fit.shortWords));
+  const weekSaysReset = weekItem && wants(ctx, weekItem) && !((fit.shortWords || fit.outOnly) && saysOut(weekItem.assessed, !!fit.shortWords, ctx.now));
   const week = weekSaysReset ? weekItem.assessed.resetsAt : null;
   for (const i of out) if (i.id === 'fable' && week && i.assessed.resetsAt && Math.abs(i.assessed.resetsAt - week) < 60000) i.sameReset = true;
   return out;
@@ -121,13 +121,13 @@ function items(data, ctx) {
 const name = (ctx, i, long) => (i.hot ? fg(ctx.P.accent, long ? i.long : i.short) : lbl(ctx, long ? i.long : i.short));
 // A battery that shares its reset with one on screen still says when it runs out, just not the repeated countdown.
 // noNotes, the very last fit step: no words at all, so a red battery's number stays on screen.
-const wants = (ctx, i) => !ctx.fit.noNotes && (!i.sameReset || saysOut(i.assessed, !!ctx.fit.shortWords))
+const wants = (ctx, i) => !ctx.fit.noNotes && (!i.sameReset || saysOut(i.assessed, !!ctx.fit.shortWords, ctx.now))
   && (i.level !== 'ok' || (!!i.note && !i.assessed) || ((ctx.fit.noRefills ? 'warnings' : ctx.settings.refills) === 'always' && !!i.assessed));
 function say(ctx, i) {
   const n = i.assessed
     ? limitNote(i.assessed, ctx.now, {
         squeezed: !!ctx.fit.shortWords,
-        noReset: !!i.sameReset || (!!ctx.fit.outOnly && saysOut(i.assessed, !!ctx.fit.shortWords)),
+        noReset: !!i.sameReset || (!!ctx.fit.outOnly && saysOut(i.assessed, !!ctx.fit.shortWords, ctx.now)),
         clockMode: ctx.settings.clock ?? 'auto',
         resetsMode: ctx.settings.resets ?? 'auto',
       })
@@ -178,6 +178,8 @@ export const LAYOUTS = {
   },
 
   panel: (data, ctx) => {
+    const it = items(data, ctx);
+    const col = Math.max(12, ...it.map((i) => vis(i.long))) + 1;
     const picture = (i) => (ctx.fit.bare ? '' : batteryLow(ctx, i.used, paint(i), ctx.fit.small ? 8 : 14, i.assessed?.elapsed) + '  ');
     // In a pane too narrow for the columns, each row keeps just its name, number and warning.
     const row = (i) => {
@@ -185,11 +187,11 @@ export const LAYOUTS = {
       // Every row pads its tail to the same room, so the columns line up for any marks.
       const m = marksFor(ctx, i, { where: 'afterWord' });
       const note = wants(ctx, i) ? say(ctx, i) : i.id === 'memory' && !ctx.fit.noNotes ? lbl(ctx, 'in this chat') : '';
-      // A closing edge sits right after the last visible part, so with no note it skips the padding.
-      const used = !note && m.close ? lbl(ctx, ' used') + (m.tail ? ' ' + m.tail : '') : lbl(ctx, ' used ') + m.tail + ' '.repeat(m.room - vis(m.tail));
-      return m.lead + name(ctx, i, true) + ' '.repeat(Math.max(1, 13 - i.long.length)) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + used + note + m.close;
+      // With no note there is nothing after the tail to align, so skip the trailing padding.
+      const used = !note ? lbl(ctx, ' used') + (m.tail ? ' ' + m.tail : '') : lbl(ctx, ' used ') + m.tail + ' '.repeat(m.room - vis(m.tail));
+      return m.lead + name(ctx, i, true) + ' '.repeat(Math.max(1, col - vis(i.long))) + picture(i) + num(ctx, `${i.used}%`.padStart(4), i.level) + used + note + m.close;
     };
-    return [join([badges(data, ctx), head(data, ctx), cost(data, ctx), badgesRight(data, ctx)], lbl(ctx, '     ·     ')), ...items(data, ctx).map(row)].filter(Boolean).join('\n');
+    return [join([badges(data, ctx), head(data, ctx), cost(data, ctx), badgesRight(data, ctx)], lbl(ctx, '     ·     ')), ...it.map(row)].filter(Boolean).join('\n');
   },
 
   // Each battery a capsule: a fine one stays dark, a warning fills with its colour. Only one time is said,
@@ -206,7 +208,7 @@ export const LAYOUTS = {
     const pill = (i, time) => {
       if (ctx.fit.bare) return marked(ctx, i, 'glued', (tail) => name(ctx, i) + ' ' + num(ctx, `${i.used}%`, i.level) + tail + time);
       // Each set of marks once: the capsule's own (plain ink) and the edge outside it.
-      const pad = ctx.fit.tight ? '' : ' ', inside = marksFor(ctx, i, { plain: true, where: pad ? 'afterWord' : 'glued' }), edge = marksFor(ctx, i, { outside: true });
+      const pad = ctx.fit.tight || ctx.mono ? '' : ' ', inside = marksFor(ctx, i, { plain: true, where: pad ? 'afterWord' : 'glued' }), edge = marksFor(ctx, i, { outside: true });
       return edge.lead + capsule(i, inside, pad) + time + edge.close;
     };
     // The time sits right after its own capsule, so it needs no name.

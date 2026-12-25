@@ -6,7 +6,7 @@ import { NOTHING_SHOWN } from './schema.js';
 import { loadSettings } from './settings.js';
 import { fwd, launcherTarget, launcherFor } from './launcher-file.js';
 import { inspectInstall, isJuice, samePath } from './install.js';
-import { hostInfo } from './paths.js';
+import { hostInfo, hideHome } from './paths.js';
 
 // Keys in another order (a hand edit, another tool) are the same status line.
 const sorted = (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
@@ -203,8 +203,8 @@ export function install(p, { pluginRoot, yes = false, platform = process.platfor
 }
 
 // Always leaves a way out: with no saved copy, juice is simply removed.
-export function restore(p) {
-  const s = look(p), { statusLine, ...rest } = s.settings;
+export function restore(p, { env = process.env, platform = process.platform } = {}) {
+  const s = look(p, { platform, env }), { statusLine, ...rest } = s.settings;
   if (s.owner === 'other') return ["juice isn't your status line right now, so there is nothing to undo. Nothing changed."];
   const backup = s.backup.value;
   const saved = s.backup.usable;
@@ -220,7 +220,7 @@ export function restore(p) {
   try { unlinkSync(p.launcherFile); } catch {} // nothing runs it now; /juice setup writes it again
   return [old !== null ? 'Your old status line is back.'
     : saved && backup.statusLine === null ? 'Removed juice. You had no status line before, so none is set now.'
-    : damaged ? `Removed juice. Its saved copy of your old status line is damaged, so it couldn't be put back; it is still in ${fwd(p.backupFile)}.`
+    : damaged ? `Removed juice. Its saved copy of your old status line is damaged, so it couldn't be put back; it is still in ${hideHome(fwd(p.backupFile), env, platform)}.`
     : 'Removed juice. No earlier status line was saved, so none is set now.',
   'To use juice again, run /juice setup.'];
 }

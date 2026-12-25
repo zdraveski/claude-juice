@@ -26,11 +26,21 @@ const hero = (theme) => page(theme, W, 640, `${WINDOW_CSS}
 
 // ---------- Looks: 6 cards in 2 columns, featuring 2.0 looks alongside favourites ----------
 const GRID = ['juice', 'split', 'dev', 'pulse', 'spotlight', 'capsule'];
+const gridShow = (id) => (id === 'split' ? ['model', 'folder', 'branch', 'session', 'week']
+  : id === 'dev' ? ['model', 'folder', 'branch', 'tokens', 'session', 'week']
+  : id === 'spotlight' ? ['memory', 'session']
+  : ['session', 'week']);
 const grid = (theme) => page(theme, W, 4000, `.g{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.card{border:1.5px solid var(--line);border-radius:12px;background:var(--term);overflow:hidden}
+.card{border:1.5px solid var(--line);border-radius:12px;background:var(--term);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
 .top{padding:18px 24px 6px}.top b{font-size:26px;font-weight:700;letter-spacing:-.01em}.top p{font-size:21px;color:var(--sub);line-height:1.35;margin-top:4px;min-height:2.7em}
-.card .term{padding:14px 0 22px 16px;font-size:19.3px}`,
-`<div class="g">${GRID.map((id) => { const l = look(id); const show = l.set.layout === 'stack' ? ['model', 'branch', 'session', 'week'] : ['session', 'week']; return `<div class="card"><div class="top"><b>${l.name}</b><p>${l.note}</p></div>${term(line(demo, { ...l.set, show, cost: 'off', refills: 'warnings' }, 53, theme).html)}</div>`; }).join('')}</div>`);
+.card .term{padding:14px 16px 22px;font-size:19.3px}`,
+`<div class="g">${GRID.map((id) => {
+  const l = look(id);
+  const r = line(demo, { ...l.set, show: gridShow(id), cost: 'off', refills: 'warnings' }, 51, theme);
+  if (l.set.layout === 'stack' && !r.text.includes('\n')) throw new Error(`looks-grid: ${id} collapsed to 1 row`);
+  if (id === 'spotlight' && r.dropped.includes('battery pictures')) throw new Error('looks-grid: spotlight dropped to bare text');
+  return `<div class="card"><div class="top"><b>${l.name}</b><p>${l.note}</p></div>${term(r.html)}</div>`;
+}).join('')}</div>`);
 
 // ---------- Social: the link card, in the page's dark brand. Syne (inlined, from web/fonts), the gradient mark, a faint planet; 40px safe margins ----------
 const SYNE = readFileSync(join(import.meta.dirname, '../../web/fonts/syne-latin.woff2')).toString('base64');
@@ -42,9 +52,9 @@ const social = page('dark', W, 640, `@font-face{font-family:Syne;font-weight:400
 .mk{display:flex;align-items:center;gap:16px;font-family:Syne,sans-serif;font-weight:800;font-size:56px;letter-spacing:-.02em}
 h1{font-family:Syne,sans-serif;font-size:76px;line-height:1.08;font-weight:800;letter-spacing:-.025em;margin-top:26px}
 .by{margin-top:14px;font-size:26px;font-weight:500;color:var(--sub)}
-.box{padding:0;position:relative}.box .term{font-size:28px;padding:34px 30px}`,
+.box{padding:0;position:relative}.box .term{font-size:25px;padding:34px 20px}`,
 `${PLANET}<div class="in"><div><div class="mk">${MARK_G}<span>juice 2.0</span></div><h1>Claude Code &amp; Antigravity limits as batteries.</h1><p class="by">github.com/zdraveski/claude-juice</p></div>
-<div class="box">${term(line(demo, { show: ['memory', 'session', 'week'], cost: 'off' }, 70, 'dark').html)}</div></div>`);
+<div class="box">${term(line(demo, { show: ['memory', 'session', 'week'], cost: 'off' }, 78, 'dark').html)}</div></div>`);
 
 const br = await browser();
 for (const theme of THEMES) {

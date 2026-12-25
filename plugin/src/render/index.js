@@ -10,7 +10,8 @@ const WAIT_AGY = 'batteries appear after the first reply';
 export function render(data, settings, terminal) {
   const ctx = makeCtx(data, settings, terminal);
   const cols = Number.isFinite(terminal.columns) && terminal.columns > 0 ? terminal.columns : 120;
-  const fitted = fit(LAYOUTS[settings.layout] || LAYOUTS.bar, data, ctx, cols);
+  const layoutFn = Object.hasOwn(LAYOUTS, settings.layout) ? LAYOUTS[settings.layout] : LAYOUTS.bar;
+  const fitted = fit(layoutFn, data, ctx, cols);
   let { text } = fitted;
   // A new chat has no numbers until the first reply (memory comes with it, for every kind of account),
   // so the line says why it is short instead of looking broken. Only after something shown (empty or bad input

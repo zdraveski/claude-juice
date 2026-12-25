@@ -16,6 +16,25 @@ import assert from 'node:assert/strict';
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const { version } = JSON.parse(readFileSync(join(repo, 'plugin', 'package.json'), 'utf8'));
 const V = version.replaceAll('.', '\\.');
+// On Windows, `bash` on PATH is often WSL's System32\bash.exe rather than Git Bash (which Claude Code uses).
+const resolveBash = () => {
+  if (process.platform !== 'win32') return 'bash';
+  const pf = process.env.ProgramFiles || 'C:\\Program Files';
+  const candidates = [
+    process.env.CLAUDE_CODE_GIT_BASH_PATH,
+    join(pf, 'Git', 'bin', 'bash.exe'),
+    join(pf, 'Git', 'usr', 'bin', 'bash.exe'),
+  ].filter(Boolean);
+  const w = spawnSync('where.exe', ['git'], { encoding: 'utf8' });
+  if (w.status === 0 && w.stdout) {
+    for (const line of w.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+      const gitRoot = dirname(dirname(line));
+      candidates.push(join(gitRoot, 'bin', 'bash.exe'), join(gitRoot, 'usr', 'bin', 'bash.exe'));
+    }
+  }
+  return candidates.find((p) => existsSync(p)) ?? 'bash';
+};
+const BASH = resolveBash();
 // Copied file by file: Node 22's fs.cpSync on Windows mangled this folder name, so the copy landed elsewhere
 // (juice itself never copies files, so users can't hit that).
 const copy = (from, to) => {
@@ -34,6 +53,9 @@ const install = (name, v = version) => {
   const config = join(home, '.claude'), market = join(config, 'plugins', 'cache', 'juice', 'juice');
   const x = { home, config, market, plugin: join(market, v), settings: join(config, 'settings.json'), launcher: join(config, 'juice-statusline.mjs'), env: { ...process.env, HOME: home, USERPROFILE: home } };
   delete x.env.CLAUDE_CONFIG_DIR;
+  delete x.env.JUICE_HOST;
+  delete x.env.AGY_CONFIG_DIR;
+  delete x.env.AGY_GLOBAL_CONFIG_DIR;
   plugin(x.plugin);
   assert.ok(existsSync(join(x.plugin, 'bin', 'juice.js')), `the copied plugin is missing at ${x.plugin}`);
   return x;
@@ -52,7 +74,7 @@ const now = Math.floor(Date.now() / 1000);
 const stdin = readFileSync(join(repo, 'test', 'fixtures', 'busy.json'), 'utf8').replace(/"now\+(-?\d+)"/g, (_, n) => String(now + Number(n)));
 // The line as Claude Code runs it: settings.json's command through bash.
 const draw = (x, input = stdin) => {
-  const r = spawnSync('bash', ['-c', S(x).statusLine.command], { env: x.env, input, encoding: 'utf8', timeout: 20000 });
+  const r = spawnSync(BASH, ['-c', S(x).statusLine.command], { env: x.env, input, encoding: 'utf8', timeout: 20000 });
   assert.equal(r.status, 0, `the line exited ${r.status}: ${r.stderr}`);
   assert.equal(r.stderr, '', `the line wrote to stderr: ${r.stderr}`);
   return r.stdout.replace(/\x1b\[[0-9;]*m/g, ''); // colour codes sit between the digits of a percentage
@@ -86,7 +108,7 @@ const check = (label, file, args, e) => {
   assert.equal(r.stderr, '', label);
   console.log(`ok ${label}`);
 };
-check('bash -c, as Claude Code runs it', 'bash', ['-c', command], env);
+check('bash -c, as Claude Code runs it', BASH, ['-c', command], env);
 if (process.platform !== 'win32') check('sh -c with a bare PATH', '/bin/sh', ['-c', command], { HOME: home, PATH: '/usr/bin:/bin' });
 
 // /juice doctor sees the install as it is: juice is the line, from the plugin store, and drawing works. People paste
@@ -124,7 +146,7 @@ assert.match(juice('badges', 'remove', '1', '--yes').stdout, /^Removed badge: no
 juice('badges', 'add', `node -e "process.stdout.write('E2EBADGE')"`, '--yes');
 const badgeDir = join(config, 'juice-cache', 'badges');
 const tLine = Date.now();
-check('the line with a badge, as Claude Code runs it', 'bash', ['-c', command], env);
+check('the line with a badge, as Claude Code runs it', BASH, ['-c', command], env);
 assert.ok(Date.now() - tLine < 15000, `the line took ${Date.now() - tLine} ms: is the refresher holding the pipe?`);
 const written = () => (existsSync(badgeDir) ? readdirSync(badgeDir) : []).filter((f) => f.endsWith('.json') && !f.endsWith('.stdin.json') && !f.startsWith('0123456789abcdef'));
 for (let i = 0; i < 100 && !written().length; i++) await new Promise((r) => setTimeout(r, 100));
@@ -186,7 +208,7 @@ if (process.platform !== 'win32') {
   assert.equal(setup2.status, 0, `setup with CLAUDE_CONFIG_DIR: ${setup2.stdout}${setup2.stderr}`);
   const command2 = JSON.parse(readFileSync(join(odd, 'settings.json'), 'utf8')).statusLine.command;
   assert.ok(command2.includes(odd.replaceAll('\\', '/')), command2);
-  check('CLAUDE_CONFIG_DIR with a space, an accent and an apostrophe, through bash', 'bash', ['-c', command2], env2);
+  check('CLAUDE_CONFIG_DIR with a space, an accent and an apostrophe, through bash', BASH, ['-c', command2], env2);
   const doctor2 = spawnSync(process.execPath, [join(plugin2, 'bin', 'juice.js'), 'doctor'], { env: env2, cwd: parse(odd).root, encoding: 'utf8' }).stdout;
   assert.match(doctor2, /^✓ juice is your status line, refreshing once a minute$/m, doctor2);
   assert.match(doctor2, new RegExp(`^✓ The status line runs juice ${V}$`, 'm'), doctor2);
@@ -367,9 +389,9 @@ const first = install('first');
 // 2.0 standalone CLI commands (preview, status, export/import, reset, doctor --json) and Antigravity CLI dual-host E2E.
 {
   const home2 = join(temp(), 'agy-e2e');
-  const agyConfig = join(home2, '.gemini'), agyPlugin = join(agyConfig, 'config', 'plugins', 'juice');
+  const agyConfig = join(home2, '.gemini'), agyGlobalConfig = join(agyConfig, 'config'), agyPlugin = join(agyGlobalConfig, 'plugins', 'juice');
   for (const f of ['bin', 'src', 'package.json', '.antigravity-plugin']) copy(join(repo, 'plugin', f), join(agyPlugin, f));
-  const agyEnv = { ...process.env, HOME: home2, USERPROFILE: home2, AGY_CONFIG_DIR: agyConfig, JUICE_HOST: 'antigravity' };
+  const agyEnv = { ...process.env, HOME: home2, USERPROFILE: home2, AGY_CONFIG_DIR: agyConfig, AGY_GLOBAL_CONFIG_DIR: agyGlobalConfig, JUICE_HOST: 'antigravity' };
   delete agyEnv.CLAUDE_CONFIG_DIR;
   const runAgy = (args, code = 0) => {
     const r = spawnSync(process.execPath, [join(agyPlugin, 'bin', 'juice.js'), ...args], { env: agyEnv, cwd: parse(home2).root, encoding: 'utf8' });
@@ -391,7 +413,7 @@ const first = install('first');
     },
     context_window: { used_percentage: 42, context_window_size: 200000 },
   });
-  const drawn = spawnSync('bash', ['-c', agySettings.statusLine.command], { env: agyEnv, input: agyStdin, encoding: 'utf8', timeout: 20000 });
+  const drawn = spawnSync(BASH, ['-c', agySettings.statusLine.command], { env: agyEnv, input: agyStdin, encoding: 'utf8', timeout: 20000 });
   assert.equal(drawn.status, 0, drawn.stderr);
   const plain = drawn.stdout.replace(/\x1b\[[0-9;]*m/g, '');
   assert.match(plain, /Gemini 3\.1 Pro/);

@@ -14,7 +14,9 @@ const saveSettings = (p, changes) => updateSettings(p, () => ({ changes }));
 
 const busyText = JSON.stringify(fixture('busy'));
 import { strip, at, NOW } from './helpers.js';
-import { cleanBadge, badgeKey, isBadgeKey, readBadges, refreshBadges, addBadge, badgeList, removeBadge, run, approve, approved, badgeEnv, checkEnv, showCommand } from '../plugin/src/badges.js';
+import { cleanBadge, badgeKey, isBadgeKey, readBadges, refreshBadges, addBadge, badgeList, removeBadge, run, approve, approved, badgeEnv, checkEnv, showCommand, resolveWinExe, spawnSpec } from '../plugin/src/badges.js';
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 // process.getBuiltinModule came in Node 22.3 and 20.16. On an older Node the line still draws, so its badges must still run.
 test('a badge runs on a Node without process.getBuiltinModule', async () => {
@@ -184,8 +186,9 @@ test('an empty or half-written badge secret is replaced, so a new badge really r
 });
 
 test('C1 control characters never reach the terminal', () => {
-  assert.equal(cleanBadge('main \u009b31mX'), 'main 31mX');
-  assert.equal(strip('a\u0085b\u009bc'), 'abc');
+  assert.equal(cleanBadge('main \u009b31mX'), 'main X');
+  assert.equal(strip('a\u0085b\u009bc'), 'ab');
+  assert.equal(strip('a\u0085b\u0086c'), 'abc');
 });
 
 test('cleanBadge strips ESC-backslash OSC and unterminated OSC', () => {
@@ -282,7 +285,7 @@ test('on Windows a badge never runs a program from the folder it is in', () => {
 
 test('refreshBadges gives each badge only its own extra variables', async () => {
   const p = tmp(), seen = {};
-  const settings = { badges: [approve(p, 'a'), { ...approve(p, 'b'), env: ['GH_TOKEN'] }] };
+  const settings = { badges: [approve(p, 'a'), approve(p, 'b', { env: ['GH_TOKEN'] })] };
   const runImpl = async (command, { env }) => { seen[command] = env; return { ok: true, stdout: command }; };
   await refreshBadges({ p, settings, key: 'k', stdinText: '{}', runImpl, env: { PATH: '/bin', GH_TOKEN: 'g', GITHUB_TOKEN: 't' } });
   const win = process.platform === 'win32' ? { NoDefaultCurrentDirectoryInExePath: '1' } : {};
@@ -378,4 +381,154 @@ test('10 trials x 6 concurrent addBadge on a fresh dir never leave an unapproved
     assert.equal(list.length, 6, `trial ${trial}: expected 6 badges, got ${list.length}`);
     assert.equal(list.filter((b) => b.approved).length, 6, `trial ${trial}: unapproved badge found: ${JSON.stringify(list)}`);
   }
+});
+
+test('BADGE-001 & BADGE-004: resolveWinExe skips relative/dot PATH entries and spawnSpec resolves absolute pwsh/bash with WSLENV', () => {
+  const files = new Set([
+    'C:\\Tools\\pwsh.exe',
+    'C:\\Program Files\\Git\\bin\\bash.exe',
+    'C:\\CustomGit\\bin\\bash.exe',
+    'C:\\Windows\\System32\\bash.exe',
+  ]);
+  const isFile = (f) => files.has(f);
+
+  // Relative, empty, and '.' PATH entries are skipped; absolute entry resolves.
+  assert.equal(resolveWinExe(['pwsh.exe'], { PATH: '.;relative\\bin;;C:\\Tools' }, { isFile }), 'C:\\Tools\\pwsh.exe');
+  assert.equal(resolveWinExe(['pwsh.exe'], { PATH: '.;relative\\bin' }, { isFile }), null);
+
+  // pwsh on win32 resolves absolute path or fails closed (null), never bare 'pwsh.exe'.
+  const pw = spawnSpec('1+1', 'pwsh', 'win32', { Path: 'C:\\Tools' }, { isFile });
+  assert.equal(pw.file, 'C:\\Tools\\pwsh.exe');
+  assert.equal(spawnSpec('1+1', 'pwsh', 'win32', { Path: '.;C:\\Empty' }, { isFile }), null);
+
+  // bash on win32 prefers CLAUDE_CODE_GIT_BASH_PATH > ProgramFiles\Git\bin\bash.exe > non-System32 PATH > WSL System32.
+  const bExplicit = spawnSpec('echo hi', 'bash', 'win32', { CLAUDE_CODE_GIT_BASH_PATH: 'C:\\CustomGit\\bin\\bash.exe', ProgramFiles: 'C:\\Program Files' }, { isFile });
+  assert.equal(bExplicit.file, 'C:\\CustomGit\\bin\\bash.exe');
+
+  const bGit = spawnSpec('echo hi', 'bash', 'win32', { ProgramFiles: 'C:\\Program Files', PATH: 'C:\\Windows\\System32' }, { isFile });
+  assert.equal(bGit.file, 'C:\\Program Files\\Git\\bin\\bash.exe');
+  assert.equal(bGit.env.WSLENV, undefined);
+
+  const wslOnly = new Set(['C:\\Windows\\System32\\bash.exe']);
+  const bWsl = spawnSpec('echo hi', 'bash', 'win32', { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32', GH_TOKEN: 'secret', wslenv: 'EXISTING/u' }, { extraEnv: ['GH_TOKEN', 'AWS_PROFILE'], isFile: (f) => wslOnly.has(f) });
+  assert.equal(bWsl.file, 'C:\\Windows\\System32\\bash.exe');
+  assert.equal(bWsl.env.WSLENV, 'EXISTING/u:GH_TOKEN:AWS_PROFILE');
+  assert.equal(spawnSpec('echo hi', 'bash', 'win32', { PATH: '' }, { isFile: () => false }), null);
+
+  // BADGE-007: case-insensitive ComSpec/SystemRoot and NoDefaultCurrentDirectoryInExePath dedup.
+  const cmdSpec = spawnSpec('echo hi', 'cmd', 'win32', { comspec: 'C:\\Custom\\cmd.exe' });
+  assert.equal(cmdSpec.shellOpt, 'C:\\Custom\\cmd.exe');
+  const cmdRel = spawnSpec('echo hi', 'cmd', 'win32', { comspec: 'relative\\cmd.exe', systemroot: 'D:\\Win' });
+  assert.equal(cmdRel.shellOpt, 'D:\\Win\\System32\\cmd.exe');
+  const envOut = badgeEnv({ PATH: 'C:\\Bin', nodefaultcurrentdirectoryinexepath: '0' }, ['nodefaultcurrentdirectoryinexepath'], 'win32');
+  assert.equal(envOut.NoDefaultCurrentDirectoryInExePath, '1');
+  assert.equal('nodefaultcurrentdirectoryinexepath' in envOut, false);
+});
+
+test('BADGE-001: on Windows, planted pwsh.exe/bash.exe in cwd is never executed when absent from PATH', { skip: process.platform !== 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'juice-cwd-hijack-'));
+  writeFileSync(join(dir, 'pwsh.exe'), 'not-an-exe');
+  writeFileSync(join(dir, 'bash.exe'), 'not-an-exe');
+  const emptyEnv = { PATH: '.', ProgramFiles: dir, 'ProgramFiles(x86)': dir, ProgramW6432: dir, SystemRoot: dir };
+  assert.deepEqual(await run('echo pwned', { cwd: dir, env: emptyEnv, shell: 'pwsh', timeoutMs: 2000 }), { ok: false, stdout: '' });
+  assert.deepEqual(await run('echo pwned', { cwd: dir, env: emptyEnv, shell: 'bash', timeoutMs: 2000 }), { ok: false, stdout: '' });
+});
+
+test('BADGE-002 & BADGE-005: rejects NUL in commands and HMAC v3 rejects tampering of any badge field', () => {
+  const p = tmp();
+  assert.throws(() => addBadge(p, 'echo \0evil'), /NUL/);
+
+  addBadge(p, 'echo hi', ['GH_TOKEN'], { interval: 60, position: 'right', label: 'GIT', shell: 'bash' });
+  const [b] = loadSettings(p).settings.badges;
+  assert.equal(approved(p, [b]).length, 1);
+
+  // Tampering ANY field invalidates the v3 HMAC.
+  const tampers = [
+    { ...b, command: 'echo evil' },
+    { ...b, shell: 'pwsh' },
+    { ...b, shell: undefined },
+    { ...b, env: ['GH_TOKEN', 'AWS_SECRET_ACCESS_KEY'] },
+    { ...b, env: [] },
+    { ...b, interval: 5 },
+    { ...b, position: 'left' },
+    { ...b, label: 'FAKE' },
+  ];
+  for (const t of tampers) {
+    assert.equal(approved(p, [t]).length, 0, `expected tamper to fail: ${JSON.stringify(t)}`);
+  }
+
+  // Legacy plain v1 signature still passes untampered, but fails if any extra field is injected.
+  const key = readFileSync(join(p.cacheDir, 'badge-secret'), 'utf8').trim();
+  const v1 = { command: 'uptime', sig: createHmac('sha256', key).update('uptime').digest('hex') };
+  assert.equal(approved(p, [v1]).length, 1);
+  for (const t of [
+    { ...v1, env: ['AWS_SECRET_ACCESS_KEY'] },
+    { ...v1, shell: 'pwsh' },
+    { ...v1, interval: 10 },
+    { ...v1, position: 'right' },
+    { ...v1, label: 'X' },
+  ]) {
+    assert.equal(approved(p, [t]).length, 0, `legacy v1 tamper must fail: ${JSON.stringify(t)}`);
+  }
+});
+
+test('BADGE-003, BADGE-006, BADGE-008: uncached badge is stale, option updates invalidate cache, SGR-only drops, long-interval grace scales', async () => {
+  const p = tmp();
+  const t0 = NOW.getTime();
+  addBadge(p, 'a');
+  await refreshBadges({ p, settings: loadSettings(p).settings, key: 'k', stdinText: '', runImpl: ok('A'), now: t0 });
+
+  // BADGE-003: newly added badge not in cache is immediately stale even while cache.at is fresh.
+  const rNew = readBadges(p, 'k', NOW, [{ command: 'a' }, { command: 'newly-added' }]);
+  assert.equal(rNew.stale, true);
+
+  // BADGE-006: updating an existing badge's options invalidates cacheDir/badges.
+  assert.equal(existsSync(join(p.cacheDir, 'badges')), true);
+  addBadge(p, 'a', ['GH_TOKEN'], { label: 'NEW' });
+  assert.equal(existsSync(join(p.cacheDir, 'badges')), false);
+
+  // BADGE-008: SGR-only output returns '' and never prepends a dangling label.
+  writeJsonAtomic(join(p.cacheDir, 'badges', 'k.json'), {
+    texts: ['\x1b[32m\x1b[0m', '\x1b[32m   \x1b[0m'],
+    commands: ['sgr1', 'sgr2'],
+    ranAt: [t0, t0],
+    at: t0,
+  });
+  const sgrRes = readBadges(p, 'k', NOW, [{ command: 'sgr1', label: 'LBL' }, { command: 'sgr2', label: 'LBL' }]);
+  assert.deepEqual(sgrRes.texts, ['', '']);
+
+  // BADGE-008: --interval 300 survives a transient failure after 300s (grace = 2 * 300s = 600s).
+  const p2 = tmp();
+  addBadge(p2, 'slow', [], { interval: 300 });
+  const settings2 = loadSettings(p2).settings;
+  await refreshBadges({ p: p2, settings: settings2, key: 'k2', stdinText: '', runImpl: ok('good'), now: t0 });
+  await refreshBadges({ p: p2, settings: settings2, key: 'k2', stdinText: '', runImpl: async () => ({ ok: false, stdout: '' }), now: t0 + 350000 });
+  assert.deepEqual(readBadges(p2, 'k2', new Date(t0 + 350000), settings2.badges).texts, ['good']);
+  await refreshBadges({ p: p2, settings: settings2, key: 'k2', stdinText: '', runImpl: async () => ({ ok: false, stdout: '' }), now: t0 + 650000 });
+  assert.deepEqual(readBadges(p2, 'k2', new Date(t0 + 650000), settings2.badges).texts, ['']);
+});
+
+test('RT-BADGE-01 & RT-BADGE-02: forward-slash WSL bash, quoted ProgramFiles, non-array env, and interval 0 in approved()', () => {
+  const isWsl = (f) => f.replaceAll('/', '\\').toLowerCase() === 'c:\\windows\\system32\\bash.exe';
+  const wslSpec = spawnSpec('echo hi', 'bash', 'win32', {
+    CLAUDE_CODE_GIT_BASH_PATH: 'C:/Windows/System32/bash.exe',
+    SystemRoot: 'C:\\Windows',
+    GH_TOKEN: 'sec',
+  }, { extraEnv: ['GH_TOKEN'], isFile: isWsl });
+  assert.equal(wslSpec.env.WSLENV, 'GH_TOKEN');
+
+  const isQuotedPf = (f) => f.replaceAll('/', '\\').toLowerCase() === 'c:\\program files\\git\\bin\\bash.exe';
+  const pfSpec = spawnSpec('echo hi', 'bash', 'win32', {
+    ProgramFiles: '"C:\\Program Files"',
+    SystemRoot: 'C:\\Windows',
+  }, { isFile: isQuotedPf });
+  assert.equal(pfSpec.file.toLowerCase(), 'c:\\program files\\git\\bin\\bash.exe');
+
+  const p = tmp();
+  const b = approve(p, 'uptime');
+  const key = readFileSync(join(p.cacheDir, 'badge-secret'), 'utf8').trim();
+  const v1Sig = createHmac('sha256', key).update('uptime').digest('hex');
+  assert.equal(approved(p, [{ command: 'uptime', env: 123, sig: b.sig }]).length, 0);
+  assert.equal(approved(p, [{ command: 'uptime', env: 'GH_TOKEN', sig: b.sig }]).length, 0);
+  assert.equal(approved(p, [{ command: 'uptime', interval: 0, sig: v1Sig }]).length, 0);
 });

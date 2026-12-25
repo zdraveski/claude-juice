@@ -321,3 +321,20 @@ test('M2: fetchFable treats invalid HTTPS_PROXY as offline without bypassing the
   assert.equal(await fetchFable(TOKEN, globalThis.fetch, 'v', 500, { env: { HTTPS_PROXY: 'not-a-url' } }), 'offline');
   assert.equal(await fetchFable(TOKEN, globalThis.fetch, 'v', 500, { env: { https_proxy: 'socks5://127.0.0.1:1080' } }), 'offline');
 });
+
+test('SM-05: refreshFable holds lock for the computed wait (12h denied / Retry-After busy) when cache write fails', async () => {
+  const pDenied = setup();
+  mkdirSync(cacheFile(pDenied), { recursive: true }); // force writeJsonAtomic to throw
+  assert.equal(await refreshFable({ p: pDenied, platform: 'darwin', env: {}, execFileSync: refused, fetchImpl: okFetch(), now: NOW, version: 'v' }), false);
+  assert.equal(takeLock(pDenied, 'fable', new Date(NOW + 6 * 3600000)), false, 'denied lock must hold past 15m');
+  assert.equal(takeLock(pDenied, 'fable', new Date(NOW + 12 * 3600000 + 1)), true, 'denied lock releases after 12h');
+
+  const pBusy = setup();
+  mkdirSync(cacheFile(pBusy), { recursive: true });
+  assert.equal(await refreshFable({
+    p: pBusy, platform: 'win32', execFileSync: noExec, now: NOW, version: 'v',
+    fetchImpl: async () => ({ ok: false, status: 429, headers: new Headers({ 'retry-after': '3600' }) }),
+  }), false);
+  assert.equal(takeLock(pBusy, 'fable', new Date(NOW + 30 * 60000)), false, 'busy Retry-After lock must hold past 15m');
+  assert.equal(takeLock(pBusy, 'fable', new Date(NOW + 3600001)), true, 'busy Retry-After lock releases after 1h');
+});

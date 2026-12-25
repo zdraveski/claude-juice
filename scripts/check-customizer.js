@@ -1103,6 +1103,11 @@ test('host switcher toggles Claude Code vs Antigravity CLI, honours ?host=antigr
   const { page, errors } = await open(1280, `${url}?host=antigravity`);
   assert.equal(await page.getAttribute('.top [data-host=antigravity]', 'aria-pressed'), 'true');
   assert.equal(await page.isDisabled('[data-show=fable]'), true);
+  assert.equal(await page.textContent('[data-show=fable]'), 'N/A');
+  assert.equal(await page.getAttribute('[data-show=fable]', 'aria-pressed'), 'false');
+  assert.equal(await page.getAttribute('[data-bat=fable]', 'draggable'), 'false');
+  assert.equal(await page.locator('[data-move=fable]:not([disabled])').count(), 0);
+  assert.doesNotMatch(await page.textContent('#d-budget'), /Pick Gateway under Preview/);
   assert.match(await page.textContent('#hterm'), /Gemini 4 Neon/);
   await openMore(page);
   assert.equal(await page.isDisabled('[data-pplan=gateway]'), true);
@@ -1112,6 +1117,8 @@ test('host switcher toggles Claude Code vs Antigravity CLI, honours ?host=antigr
   assert.match(await cmd(page), /^\/juice set /);
   await page.click('.top [data-host=claude]');
   assert.equal(await page.isDisabled('[data-show=fable]'), false);
+  await page.waitForFunction(() => location.search === '');
+  assert.equal(await page.evaluate(() => location.pathname.endsWith('/web/')), true);
   assert.deepEqual(errors, []);
 });
 
@@ -1155,4 +1162,129 @@ test('Reset offers Undo to restore previous settings, and self-hosted preview fo
   assert.match(await page.textContent('#hterm'), /Budget/);
   assert.deepEqual(requests.filter((u) => !u.startsWith(NEXT_ORIGIN()) && !u.startsWith('data:')), []);
   assert.deepEqual(errors, []);
+});
+
+test('motion=on keeps reset countdowns intact in non-UTC timezones', async () => {
+  for (const timezoneId of ['America/Los_Angeles', 'Asia/Tokyo']) {
+    const { page, errors } = await open(1280, undefined, { timezoneId });
+    await openMore(page);
+    await page.click('[data-k=motion][data-v=on]');
+    await page.waitForTimeout(1250);
+    assert.match(await page.textContent('#hterm'), /Session.*47%.*resets in 2h 10m/, timezoneId);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('quoted colors and --host import cleanly and clear any stale damaged-link notice', async () => {
+  const { page, errors } = await openSaved(settingsOf(['look=sand']), nextUrl('#c=garbage'));
+  assert.equal(await page.locator('#linknote').isVisible(), true);
+  await page.click('.impbox summary');
+  await page.fill('#imp-in', 'juice --host=antigravity set colors="dark:#11aa22,#ddbb33,#ff4455,#88aaff/light:#006622,#885500,#aa1122,#334499" layout="stack"');
+  await page.locator('#imp-in').press('Enter');
+  assert.equal(await page.locator('#linknote').isVisible(), false, 'stale damaged-link notice clears on import');
+  assert.match(await cmd(page), /layout=stack/);
+  assert.match(await cmd(page), /#11aa22/);
+  assert.deepEqual(errors, []);
+});
+
+test('Two-row tile renders 2 lines, Gateway/API key keep style and layout tiles non-empty, and truecolor=off updates preview', async () => {
+  const { page, errors } = await open();
+  assert.equal(await page.locator('[data-k=layout][data-v=stack] .t .ln').count(), 2);
+  await openMore(page);
+  for (const plan of ['gateway', 'payg']) {
+    await page.click(`[data-pplan=${plan}]`);
+    assert.match(await page.textContent('[data-k=battery][data-v=glossy] .t'), /Session/, `${plan} battery tile`);
+    assert.match(await page.textContent('[data-k=layout][data-v=bar] .t'), /Session/, `${plan} layout tile`);
+    assert.equal(await page.locator('[data-k=layout][data-v=stack] .t .ln').count(), 2, `${plan} Two-row tile`);
+  }
+  await page.click('[data-pplan=max]');
+  const truecolorHtml = await page.innerHTML('#hterm');
+  await page.click('[data-k=truecolor][data-v=off]');
+  assert.notEqual(await page.innerHTML('#hterm'), truecolorHtml, '256 colours visibly updates preview');
+  assert.deepEqual(errors, []);
+});
+
+test('custom hex inputs normalize in place and retain Tab focus without DOM teardown', async () => {
+  const { page, errors } = await open();
+  await page.click('[data-preset=custom]');
+  await page.focus('[data-hex="0"]');
+  await page.fill('[data-hex="0"]', 'AABBCC');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.inputValue('[data-hex="0"]'), '#aabbcc');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.custom), '1', 'Tab advances cleanly to next picker without focus loss');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.hex), '1');
+  assert.match(await cmd(page), /#aabbcc/);
+  assert.deepEqual(errors, []);
+});
+
+test('mobile sheet & scrim stack above header, sticky chosen has zero overlap, chips stay wide, chevrons & single opacity & ligatures work', async () => {
+  // Mobile z-index stacking context at 375x667 and 390x844
+  for (const [width, height] of [[375, 667], [390, 844]]) {
+    const { page, errors } = await open(width);
+    await page.setViewportSize({ width, height });
+    await page.click('#tunebtn');
+    const topHit = await page.evaluate(() => {
+      const el = document.elementFromPoint(20, 20);
+      return el?.id || el?.closest('#side, #scrim, .top')?.id || el?.closest('.top')?.className;
+    });
+    assert.ok(topHit === 'scrim' || topHit === 'side', `${width}x${height}: expected scrim/side above .top, got ${topHit}`);
+    await page.click('#sheet-close');
+    // Sticky chosen flush under .top (zero overlap)
+    await page.click('.look[data-look=pulse]');
+    await page.evaluate(() => {
+      const heroBottom = document.getElementById('hero').getBoundingClientRect().bottom + scrollY;
+      scrollTo(0, Math.round(heroBottom + 60));
+    });
+    await page.waitForFunction(() => !document.getElementById('chosen').hidden);
+    const gap = await page.evaluate(() => document.getElementById('chosen').getBoundingClientRect().top - document.querySelector('.top').getBoundingClientRect().bottom);
+    assert.ok(gap >= -0.5, `${width}x${height}: sticky #chosen overlapped .top by ${gap}px`);
+    assert.deepEqual(errors, []);
+  }
+  // Tablet 768x1024 sticky chosen zero overlap
+  {
+    const { page } = await open(768);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.click('.look[data-look=pulse]');
+    await page.evaluate(() => {
+      const heroBottom = document.getElementById('hero').getBoundingClientRect().bottom + scrollY;
+      scrollTo(0, Math.round(heroBottom + 60));
+    });
+    await page.waitForFunction(() => !document.getElementById('chosen').hidden);
+    const gap = await page.evaluate(() => document.getElementById('chosen').getBoundingClientRect().top - document.querySelector('.top').getBoundingClientRect().bottom);
+    assert.ok(gap >= -0.5, `768x1024: sticky #chosen overlapped .top by ${gap}px`);
+  }
+  // 901-1300px: chips are not crushed into a narrow sliver and bar <= 98px
+  for (const w of [901, 1100, 1300]) {
+    const { page } = await open(w);
+    const m = await page.evaluate(() => {
+      const bar = document.getElementById('bar').getBoundingClientRect();
+      const chips = document.getElementById('chips').getBoundingClientRect();
+      return { barH: bar.height, barW: bar.width, chipsW: chips.width };
+    });
+    assert.ok(m.barH <= 98, `${w}: bar height ${m.barH}`);
+    assert.ok(m.chipsW >= m.barW - 2, `${w}: chips width ${m.chipsW} crushed vs bar ${m.barW}`);
+  }
+  // Chevrons, single opacity on disabled tiles, ligatures disabled, and concise More group names
+  {
+    const { page } = await open(1280);
+    await page.click('[data-k=layout][data-v=panel]');
+    const info = await page.evaluate(() => ({
+      gridOp: Number(getComputedStyle(document.querySelector('.grid.dim')).opacity),
+      tileOp: Number(getComputedStyle(document.querySelector('[data-k=battery]')).opacity),
+      lig: getComputedStyle(document.getElementById('hterm')).fontVariantLigatures,
+      chev: getComputedStyle(document.querySelector('.more summary'), '::before').content,
+    }));
+    assert.equal(info.gridOp, 1);
+    assert.ok(info.tileOp >= 0.5 && info.tileOp <= 0.65, String(info.tileOp));
+    assert.equal(info.lig, 'none');
+    assert.notEqual(info.chev, 'none');
+    await openMore(page);
+    const moreNames = await page.evaluate(() => {
+      const seg = document.querySelector('.more .seg[aria-labelledby="row-motion"]');
+      return { lbl: document.getElementById(seg.getAttribute('aria-labelledby')).textContent, desc: seg.getAttribute('aria-describedby') };
+    });
+    assert.equal(moreNames.lbl, 'Motion');
+    assert.equal(moreNames.desc, 'hint-motion');
+  }
 });

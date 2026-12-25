@@ -34,11 +34,14 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, COLORTERM: 'truecolor' };
 delete env.NO_COLOR;
 delete env.TERM;
-const p = paths(env);
+delete env.JUICE_HOST;
+delete env.AGY_CONFIG_DIR;
+delete env.AGY_GLOBAL_CONFIG_DIR;
+const p = paths(env, { host: 'claude' });
 install(p, { pluginRoot: plugin });
 
 // A terminal that doesn't announce full colour gets 256 colours, which costs a colour search on every refresh.
-const { COLORTERM, WT_SESSION, ...env256 } = env;
+const { COLORTERM, WT_SESSION, KITTY_WINDOW_ID, TERM_PROGRAM, WEZTERM_EXECUTABLE, ...env256 } = env;
 const runs = { node: [['-e', '0'], env], juice: [[join(plugin, 'bin/juice-statusline.js')], env], launcher: [[p.launcherFile], env],
   launcher256: [[p.launcherFile], env256] };
 // A broken juice can be fast too, so it must really draw the batteries before its time counts.

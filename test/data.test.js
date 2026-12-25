@@ -5,8 +5,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalize, agyGroupOf } from '../plugin/src/data.js';
-import { remember } from '../plugin/src/lastseen.js';
-import { sendsPromptCache, toSave, toShow } from '../plugin/src/readings.js';
+import { remember, recall } from '../plugin/src/lastseen.js';
+import { sendsPromptCache, toSave, toShow, accountOf } from '../plugin/src/readings.js';
+import { SAMPLES, withAccount, withHost } from '../plugin/src/samples.js';
 
 const nowS = Math.floor(NOW / 1000);
 // Last seen as lastseen.js answers it: the saved Session and Weekly readings, no other chats.
@@ -382,4 +383,145 @@ test('memoryUsed fallback handles partial current_usage and agyBucket avoids IEE
     const d = normalize({ product: 'antigravity', quota: { 'gemini-5h': { remaining_fraction: rem, reset_in_seconds: 3600 } } }, {}, NOW);
     assert.equal(d.limits.session.used, exact);
   }
+});
+
+test('FUZZ-03: readings time() handles string and non-Date resetsAt without throwing', () => {
+  const futureIso = new Date(NOW.getTime() + 3600e3).toISOString();
+  const pastIso = new Date(NOW.getTime() - 3600e3).toISOString();
+  assert.equal(toShow({ own: { used: 20, resetsAt: futureIso }, fetched: { used: 45, resetsAt: futureIso } }, NOW).used, 45);
+  assert.equal(toSave({ used: 50, resetsAt: pastIso }, { used: 10, resetsAt: futureIso }, { known: false, news: false }, NOW).used, 10);
+  assert.equal(toShow({ own: { used: 30, resetsAt: {} }, saved: { used: 50, resetsAt: true } }, NOW).used, 30);
+});
+
+test('DATA-01: live spend_limit beats cached recent subscriber; empty spend_limit stays payg', () => {
+  const gw = fixture('gateway'); // has valid spend_limit, no prompt_cache
+  assert.equal(normalize(gw, { lastSeen: seen() }, NOW).account, 'gateway');
+  assert.equal(accountOf({ input: {}, hasLimits: false, subscriberSeenAt: NOW.getTime() - 1000, spendLimit: true }, NOW), 'gateway');
+
+  // Empty spend_limit: {} has no valid budget and must not suppress PAYG cost.
+  const emptySpend = { rate_limits: { spend_limit: {} }, cost: { total_cost_usd: 1.5 } };
+  const d = normalize(emptySpend, {}, NOW);
+  assert.equal(d.account, 'payg');
+  assert.equal(d.limits.budget, undefined);
+});
+
+test('DATA-02..06, MATH-006/007, SEC-03: period flattening, nonNeg tokens, unrounded fallback, agyBucket 100 reserve, plan_tier, 3P models, effort', () => {
+  // spend_limit.period flattens CR/LF/tab and strips ANSI.
+  const gw = normalize({
+    rate_limits: { spend_limit: { used_percentage: 40, period: '\x1b[31mper\n\tmonth\r\n\x1b[0m' } },
+  }, {}, NOW);
+  assert.equal(gw.limits.budget.period, 'per month');
+
+  // Negative current_usage token counts are rejected.
+  const negTok = normalize({
+    context_window: {
+      context_window_size: 200000,
+      current_usage: { input_tokens: -500, cache_creation_input_tokens: -100, cache_read_input_tokens: -50 },
+    },
+  }, {}, NOW);
+  assert.equal(negTok.memoryUsed, null);
+  assert.equal(negTok.tokens, null);
+  assert.equal(negTok.cacheHitPct, null);
+
+  const partialNeg = normalize({
+    context_window: {
+      context_window_size: 200000,
+      current_usage: { input_tokens: 50000, cache_read_input_tokens: -1000 },
+    },
+  }, {}, NOW);
+  assert.equal(partialNeg.tokens.used, 50000);
+  assert.equal(partialNeg.cacheHitPct, null);
+
+  // Fallback tokensUsed uses raw unrounded percentage instead of rounded memoryUsed.
+  const rawUsed = normalize({ context_window: { context_window_size: 1000000, used_percentage: 32.4 } }, {}, NOW);
+  assert.equal(rawUsed.memoryUsed, 32);
+  assert.equal(rawUsed.tokens.used, 324000);
+  const rawRem = normalize({ context_window: { context_window_size: 1000000, remaining_percentage: 67.6 } }, {}, NOW);
+  assert.equal(rawRem.memoryUsed, 32);
+  assert.equal(rawRem.tokens.used, 324000);
+
+  // agyBucket reserves 100 strictly for rem <= 0.
+  const tinyRem = normalize({
+    product: 'antigravity',
+    quota: { 'gemini-5h': { remaining_fraction: 1e-7, reset_in_seconds: 3600 } },
+  }, {}, NOW);
+  assert.equal(tinyRem.limits.session.used, 99);
+  const zeroRem = normalize({
+    product: 'antigravity',
+    quota: { 'gemini-5h': { remaining_fraction: 0, reset_in_seconds: 3600 } },
+  }, {}, NOW);
+  assert.equal(zeroRem.limits.session.used, 100);
+
+  // plan_tier PAYG regex handles underscores and pay-as-you-go variants.
+  for (const tier of ['API_KEY', 'pay_as_you_go', 'Pay-as-you-go', 'Pay As You Go', 'PAYG']) {
+    assert.equal(normalize({ product: 'antigravity', plan_tier: tier }, { lastSeen: seen() }, NOW).account, 'payg', tier);
+  }
+  for (const tier of ['Rapid', 'Capital', 'Pro']) {
+    assert.equal(normalize({ product: 'antigravity', plan_tier: tier }, { lastSeen: seen() }, NOW).account, 'subscriber', tier);
+  }
+
+  // Extended THIRD_PARTY_MODEL families vs Google/Gemini codenames.
+  for (const id of ['chatgpt-4o-latest', 'codellama-34b', 'codestral-latest', 'devstral-small', 'pixtral-12b', 'ministral-8b', 'qwq-32b']) {
+    assert.equal(agyGroupOf({ id }), '3p', id);
+  }
+  for (const id of ['pro1', 'neo3', 'gemma-3-27b', 'gemini-3.1-pro', 'orchestrator']) {
+    assert.equal(agyGroupOf({ id }), 'gemini', id);
+  }
+
+  // Lowercase input.effort.level and strip (None) suffix when rawEffort === 'none'.
+  const hi = normalize({ effort: { level: 'High' }, model: { display_name: 'Opus 5.5' } }, {}, NOW);
+  assert.equal(hi.effort, 'high');
+  const noneAgy = normalize({
+    product: 'antigravity',
+    effort: { level: 'None' },
+    model: { id: 'Gemini 4 Neon', display_name: 'Gemini 4 Neon (None)' },
+  }, {}, NOW);
+  assert.equal(noneAgy.effort, null);
+  assert.equal(noneAgy.model.name, 'Gemini 4 Neon');
+});
+
+test('SM-01 & SM-03: Claude lastseen computes news per bucket, ignores 1s reset jitter, and prunes stale history', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'juice-sm01-'));
+  const p = { cacheDir: dir };
+  try {
+    const r5 = nowS + 7200, r7 = nowS + 5 * 86400;
+    // s1 sends 5h=40%, 7d=30%.
+    remember({ session_id: 's1', rate_limits: { five_hour: { used_percentage: 40, resets_at: r5 }, seven_day: { used_percentage: 30, resets_at: r7 } } }, p, NOW);
+    // s2 raises 7d to 60%.
+    remember({ session_id: 's2', rate_limits: { five_hour: { used_percentage: 40, resets_at: r5 }, seven_day: { used_percentage: 60, resets_at: r7 } } }, p, at(10));
+    // s1 updates ONLY 5h to 45% while still repeating 7d=30%: must NOT clobber 7d=60%!
+    const after = remember({ session_id: 's1', rate_limits: { five_hour: { used_percentage: 45, resets_at: r5 }, seven_day: { used_percentage: 30, resets_at: r7 } } }, p, at(20));
+    assert.equal(after.session.saved.used, 45);
+    assert.equal(after.week.saved.used, 60);
+
+    // 1s resets_at jitter in s1 must NOT fabricate news or clobber s2's higher 5h.
+    remember({ session_id: 's2', rate_limits: { five_hour: { used_percentage: 55, resets_at: r5 }, seven_day: { used_percentage: 60, resets_at: r7 } } }, p, at(30));
+    const jitter = remember({ session_id: 's1', rate_limits: { five_hour: { used_percentage: 45, resets_at: r5 + 1 }, seven_day: { used_percentage: 30, resets_at: r7 - 1 } } }, p, at(40));
+    assert.equal(jitter.session.saved.used, 55);
+    assert.equal(jitter.week.saved.used, 60);
+
+    // SM-03: when five_hour reading is missing/expired, expired history entries are pruned instead of kept forever.
+    const later = at(3 * 3600); // past r5 (2h)
+    remember({ session_id: 's2', rate_limits: { seven_day: { used_percentage: 65, resets_at: r7 } } }, p, later);
+    const pruned = recall(p);
+    assert.deepEqual(pruned.session.history, []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('SAMP-01: withAccount gateway varies by sample state and is ignored for Antigravity', () => {
+  const q = withAccount(SAMPLES.quiet, 'gateway');
+  const b = withAccount(SAMPLES.busy, 'gateway');
+  const t = withAccount(SAMPLES.trouble, 'gateway');
+  assert.equal(q.account, 'gateway');
+  assert.equal(q.limits.budget.used, 22);
+  assert.equal(q.limits.budget.usedUsd, 110);
+  assert.equal(b.limits.budget.used, 63);
+  assert.equal(b.limits.budget.usedUsd, 314.12);
+  assert.equal(t.limits.budget.used, 94);
+  assert.equal(t.limits.budget.usedUsd, 470);
+
+  const agy = withAccount(withHost(SAMPLES.busy, 'antigravity'), 'gateway');
+  assert.equal(agy.account, 'subscriber');
+  assert.equal(agy.limits.budget, undefined);
+  assert.ok(agy.limits.session && agy.limits.week);
 });

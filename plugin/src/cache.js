@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync, statSync, lstatSync, readlinkSync, chmodSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -73,10 +74,10 @@ export const writeJsonAtomic = (file, value, opts) => writeAtomic(file, JSON.str
 // including dangling symlinks whose target does not exist yet.
 export const writeJsonThroughLink = (file, value, opts) => writeJsonAtomic(resolveThroughLink(file), value, opts);
 
-const CONFIG_TMP = /^(?:settings\.json|juice\.json|juice-statusline\.mjs|juice-backup\.json)\..*\.tmp$/;
-// Temp files a killed write left. An hour old at least: another window may be writing one right now.
+const CONFIG_TMP = /^(?:settings\.json|juice\.json|juice-statusline\.mjs|juice-backup\.json)\..*\.(?:tmp|steal)$/;
+// Temp and lock-steal files a killed write left. An hour old at least: another window may be writing one right now.
 export function sweepTemp(p) {
-  removeOld(p.cacheDir, (f) => f.endsWith('.tmp'), 3600000);
+  removeOld(p.cacheDir, (f) => f.endsWith('.tmp') || f.endsWith('.steal'), 3600000);
   if (p?.config) removeOld(p.config, (f) => CONFIG_TMP.test(f), 3600000);
 }
 
@@ -84,10 +85,17 @@ export function sweepTemp(p) {
 // modeFrom: for a new file, the file whose permissions it should take (the old file's win when there is one).
 export function writeAtomic(file, text, { maxWaitMs = 2500, modeFrom } = {}) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  // Born private, so not even the temp copy of a settings.json holding API keys is readable by others for a moment;
-  // then it takes the old file's permissions (or modeFrom's).
-  try { writeFileSync(tmp, text, { mode: 0o600 }); } catch (e) { try { unlinkSync(tmp); } catch {} throw e; } // a full disk leaves a half temp file
+  // Born private and created exclusively (wx), so not even the temp copy of a settings.json holding API keys is
+  // readable by others or follows a pre-existing symlink; then it takes the old file's permissions (or modeFrom's).
+  let tmp;
+  for (let attempt = 0; ; attempt++) {
+    tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    try { writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 }); break; } catch (e) {
+      if (e.code === 'EEXIST' && attempt < 2) continue;
+      if (e.code !== 'EEXIST') { try { unlinkSync(tmp); } catch {} } // a full disk leaves a half temp file
+      throw e;
+    }
+  }
   if (process.platform !== 'win32') {
     for (const from of [file, modeFrom].filter(Boolean)) { try { chmodSync(tmp, statSync(from).mode & 0o777); break; } catch {} }
   }
@@ -120,7 +128,7 @@ export function withFileLock(lockFile, fn, { waitMs = 3000, staleMs = 8000 } = {
       if (e.code !== 'EEXIST') {
         // On Windows, a lock file just unlinked by another process can briefly return EPERM/EACCES (delete-pending).
         if (process.platform === 'win32' && /^(EPERM|EACCES|EBUSY)$/.test(e.code)) {
-          if (!winTransientDeadline) winTransientDeadline = Date.now() + 200;
+          if (!winTransientDeadline) winTransientDeadline = Math.min(deadline, Date.now() + 200);
           if (Date.now() < winTransientDeadline) {
             pause(5 + Math.floor(Math.random() * 10));
             continue;
@@ -129,20 +137,40 @@ export function withFileLock(lockFile, fn, { waitMs = 3000, staleMs = 8000 } = {
         throw e;
       }
       winTransientDeadline = 0;
-      const st = statSync(lockFile, { throwIfNoEntry: false });
+      let st;
+      try { st = statSync(lockFile, { throwIfNoEntry: false }); } catch (se) {
+        if (process.platform === 'win32' && /^(EPERM|EACCES|EBUSY)$/.test(se.code)) {
+          if (Date.now() >= deadline) throw Object.assign(new Error('Timed out waiting for lock'), { code: 'EBUSY' });
+          pause(5 + Math.floor(Math.random() * 15));
+          continue;
+        }
+        throw se;
+      }
       if (st && !touchedWithin(st, staleMs)) {
         const steal = `${lockFile}.${st.mtimeMs}.steal`;
         removeOld(dirname(lockFile), (f) => f.startsWith(`${basename(lockFile)}.`) && f.endsWith('.steal'), staleMs);
         let claimed = false;
         try { writeFileSync(steal, '', { flag: 'wx', mode: 0o600 }); claimed = true; } catch {}
         if (claimed) {
+          let evicted = false;
           try {
-            if (statSync(lockFile, { throwIfNoEntry: false })?.mtimeMs === st.mtimeMs) {
-              try { unlinkSync(lockFile); } catch {}
+            let cur = null;
+            try { cur = statSync(lockFile, { throwIfNoEntry: false }); } catch (se) {
+              if (!(process.platform === 'win32' && /^(EPERM|EACCES|EBUSY)$/.test(se.code))) throw se;
+            }
+            if (cur === undefined) {
+              evicted = true;
+            } else if (cur && cur.mtimeMs === st.mtimeMs) {
+              try { unlinkSync(lockFile); evicted = true; } catch (ue) {
+                if (ue.code === 'ENOENT') evicted = true;
+              }
             }
           } finally {
             try { unlinkSync(steal); } catch {}
           }
+          if (evicted) continue;
+          if (Date.now() >= deadline) throw Object.assign(new Error('Timed out waiting for lock'), { code: 'EBUSY' });
+          pause(5 + Math.floor(Math.random() * 15));
           continue;
         }
       }
@@ -195,9 +223,14 @@ function claimLock(p, name, now, maxAgeMs) {
     if (typeof t === 'number' && age > -maxAgeMs && age < hold) return false;
     // A window stopped mid-claim leaves its marker, so old ones go first or the lock would stay stuck.
     removeOld(p.cacheDir, (f) => f.startsWith(`${name}.lock.`) && f.endsWith('.steal'), maxAgeMs);
-    try { writeFileSync(`${file}.${st.mtimeMs}.steal`, '', { flag: 'wx', mode: 0o600 }); } catch { return false; }
-    if (statSync(file, { throwIfNoEntry: false })?.mtimeMs !== st.mtimeMs) return false; // replaced meanwhile, by a holdLock
-    try { unlinkSync(file); } catch { return false; }
+    const steal = `${file}.${st.mtimeMs}.steal`;
+    try { writeFileSync(steal, '', { flag: 'wx', mode: 0o600 }); } catch { return false; }
+    try {
+      if (statSync(file, { throwIfNoEntry: false })?.mtimeMs !== st.mtimeMs) return false; // replaced meanwhile, by a holdLock
+      try { unlinkSync(file); } catch { return false; }
+    } finally {
+      try { unlinkSync(steal); } catch {}
+    }
   }
   return false;
 }

@@ -21,16 +21,19 @@ export const RESERVE = 4;
 
 // Steps that make things smaller without hiding any of them.
 const SQUEEZES = ['tight', 'small', 'shortWords', 'bare'];
+const BATTERY_HIDE = new Set(['onlyTrouble', 'onlyRed']);
+const SUBSUMED_BY = { onlyTrouble: ['onlyRed'] };
 
 const widest = (t) => Math.max(...t.split('\n').map(vis));
+const overSum = (t, cols) => t.split('\n').reduce((n, ln) => n + Math.max(0, vis(ln) - cols), 0);
 
 // The last resort cuts between items, never through a number or a time. Items are two or more spaces apart, or
 // " │ " and " · " in the spotlight layout. The last item keeps as much as is whole: its name, number and mark
 // ("Week 95%!!", "Week 5% left!!") if they fit, else it goes; a first item too long for the window keeps the same.
 // Only an item without even that much room is cut mid-way.
 const GAP = / {2,}| [│·] /g;
-// An item's head: an optional lead (a shape or the spine's edge), the name, the number, " used" or " left", then the mark.
-const HEAD = new RegExp(`^(?: [│·] | *)(?:(?:${MARK_PARTS.leads.join('|')}) ?)?(?:\\S+ )?\\d+%(?: used| left)?(?: ?(?:${MARK_PARTS.tails.join('|')}))?`);
+// An item's head: an optional lead (a shape or the spine's edge), the name (up to 6 words), the number, " used" or " left", then the mark.
+const HEAD = new RegExp(`^(?: [│·] | *)(?:(?:${MARK_PARTS.leads.join('|')}) ?)?(?:[^\\s%│·]+ ){0,6}\\d+%(?: used| left)?(?: ?(?:${MARK_PARTS.tails.join('|')}))?`);
 function wholeItems(ln, columns) {
   const plain = strip(ln);
   const gap = Math.max(0, ...[...plain.matchAll(GAP)].map((m) => m.index).filter((i) => i > 0 && vis(plain.slice(0, i)) <= columns - 2));
@@ -42,14 +45,29 @@ function wholeItems(ln, columns) {
   return end ? vis(plain.slice(0, end)) + 1 : columns - 1; // keeps the space after it, before the '…'
 }
 
-const without = (flags, flag) => { const rest = { ...flags }; delete rest[flag]; return rest; };
+const without = (flags, ...drop) => { const rest = { ...flags }; for (const f of drop) delete rest[f]; return rest; };
 
 export function fit(layoutFn, data, ctx, columns) {
   const draw = (flags) => layoutFn(data, { ...ctx, fit: flags });
   let flags = {}, text = draw(flags);
-  for (const [flag] of FIT_STEPS) {
+  for (let idx = 0; idx < FIT_STEPS.length; idx++) {
     if (widest(text) <= columns) break;
-    flags = { ...flags, [flag]: true };
+    const [flag] = FIT_STEPS[idx];
+    let nextFlags = { ...flags, [flag]: true }, nextText = draw(nextFlags);
+    // On multi-row layouts (stack, panel), do not keep a hiding flag that only strips a row that already fits.
+    if (text.includes('\n') && nextText !== text && overSum(nextText, columns) >= overSum(text, columns)) continue;
+    // Once a battery itself must be hidden, drop any skipped lesser metadata too so nothing less important outlives it.
+    if (BATTERY_HIDE.has(flag) && text.includes('\n') && nextText !== text) {
+      for (let j = 0; j < idx; j++) if (!SQUEEZES.includes(FIT_STEPS[j][0])) nextFlags[FIT_STEPS[j][0]] = true;
+      nextText = draw(nextFlags);
+    }
+    flags = nextFlags;
+    text = nextText;
+  }
+  if (widest(text) > columns && !FIT_STEPS.every(([f]) => flags[f])) {
+    const allFlags = { ...flags };
+    for (const [f] of FIT_STEPS) allFlags[f] = true;
+    flags = allFlags;
     text = draw(flags);
   }
   // Hiding follows the order strictly and is never undone: nothing less important comes back while something
@@ -69,7 +87,12 @@ export function fit(layoutFn, data, ctx, columns) {
   }
   let dropped;
   return { text, get dropped() {
-    dropped ??= FIT_STEPS.filter(([flag]) => flags[flag] && draw(without(flags, flag)) !== fitted).map(([, label]) => label)
+    dropped ??= FIT_STEPS.filter(([flag]) => {
+      if (!flags[flag]) return false;
+      const later = SUBSUMED_BY[flag]?.filter((f) => flags[f]);
+      if (later?.length) return draw(without(flags, flag, ...later)) !== draw(without(flags, ...later));
+      return draw(without(flags, flag)) !== fitted;
+    }).map(([, label]) => label)
       .concat(cutEnd ? ['the end of the line'] : []);
     return dropped;
   } };

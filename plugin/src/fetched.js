@@ -44,7 +44,7 @@ export function readFetched(p, setting, platform, now) {
   // A wait longer than its reason's can only come from a clock that was ahead, so it is ignored.
   const maxWait = c?.why === 'busy' && Number.isFinite(c?.retryAfterMs) && c.retryAfterMs >= WAIT_MS.busy && c.retryAfterMs <= MAX_RETRY_AFTER_MS
     ? c.retryAfterMs : waitAfter(c?.why);
-  const backedOff = c?.backoffUntil > t && c.backoffUntil - t <= maxWait;
+  const backedOff = Number.isFinite(c?.backoffUntil) && c.backoffUntil > t && c.backoffUntil - t <= maxWait;
   const checkedAt = fetchedAt !== null && fetchedAt > 0 ? new Date(fetchedAt) : null;
   return {
     on: true,

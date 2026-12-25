@@ -1,6 +1,6 @@
 {
   "name": "juice",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "A status line for Claude Code and Antigravity CLI that shows your usage limits as batteries: 5-hour session, weekly and model limits, context fullness, zero-spawn folder and git branch, reset times, burst warnings and standalone terminal forms.",
   "keywords": ["status line", "statusline", "usage limits", "rate limit", "session limit", "weekly limit", "fable", "context", "battery"],
   "homepage": "https://zdraveski.github.io/claude-juice/web/",

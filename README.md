@@ -19,7 +19,7 @@ Free and unofficial. Not made by Anthropic or Google.
 
 juice is a zero-dependency status line for **Claude Code** and **Antigravity CLI (`agy`)**, plus standalone terminal dashboards for **tmux, Starship and scripts**. It turns your limits into batteries under the prompt, turns a battery amber then red when your pace (or a sudden burn burst) heads for empty, and tells you when it resets.
 
-- **Session** is your 5-hour limit and **Weekly** is your weekly limit (tracked separately for Gemini and 3P pools in Antigravity CLI).
+- **Session** is your 5-hour limit and **Weekly** is your weekly limit (tracked separately for Gemini and third-party (3P) models such as Claude, GPT, and DeepSeek in Antigravity CLI).
 - **Memory** is how full this chat is, with optional **Tokens** (`128k/200k`), **Folder**, **Duration**, and zero-spawn **Git branch** (read straight from `.git/HEAD`).
 - **Fable** (Claude Code) is the separate weekly limit for the Fable model; **Budget** shows enterprise spend limits (`$314/$500`).
 
@@ -32,7 +32,7 @@ juice is a zero-dependency status line for **Claude Code** and **Antigravity CLI
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-forms-dark.png">
-  <img src="docs/images/terminal-forms-light.png" alt="Juice 2.0 highlights: Two-row Developer look with zero-spawn folder, git branch, tokens and duration; Antigravity CLI with Gemini 4 Neon; and standalone juice status dashboard.">
+  <img src="docs/images/terminal-forms-light.png" alt="Juice 2.0 highlights: Two-row Developer look with zero-spawn folder, git branch, tokens and duration; Antigravity CLI with Gemini 4 Neon and critical 3P Session alert; and standalone juice status dashboard and --oneline bar.">
 </picture>
 
 - **Full Antigravity CLI (`agy`) parity**: Separate Gemini and 3P quota buckets, clear `3P` pool labels, automatic critical secondary-pool alerts, and host-aware `/juice looks`, `/juice customize` and `/juice doctor`.
@@ -63,7 +63,13 @@ Type these into Claude Code, one at a time:
 
 ### Antigravity CLI (`agy`)
 
-Install the `juice` plugin into your Antigravity plugins folder (`~/.gemini/config/plugins/juice`, `~/.agents/plugins/juice`, or `AGY_GLOBAL_CONFIG_DIR/plugins/juice`), then type inside `agy`:
+Install the contents of the `plugin/` folder (not the repo root) into `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`, or `AGY_GLOBAL_CONFIG_DIR/plugins/juice`)—for example, from a clone of this repo run:
+
+```bash
+agy plugin install ./plugin
+```
+
+Then type inside `agy`:
 
 ```
 /juice setup
@@ -110,6 +116,8 @@ Type `/juice` in chat (or run `juice` directly in your terminal with zero LLM to
 /juice my terminal is light        # if the text is hard to read
 ```
 
+**Running `juice` from a terminal**: plugin installs do not add `juice` to `PATH` automatically. Either run `node <plugin-folder>/bin/juice.js ...` directly, or run `npm link` once inside the plugin folder (or add a shell alias) so bare `juice` works everywhere—see [Running `juice` from a terminal](docs/commands.md#running-juice-from-a-terminal) for the exact plugin paths.
+
 Use juice outside chat too:
 
 ```bash
@@ -128,7 +136,7 @@ The pictures here show rounded battery ends (on automatically in VS Code, Kitty,
 
 - Setup saves your old status line first. `/juice restore` puts it back. All files stay inside your Claude (`~/.claude`) or Antigravity (`~/.gemini/antigravity-cli`) folder.
 - **Privacy**: Zero telemetry, zero analytics, zero external font requests in the customizer. The only network request juice ever makes is one optional usage lookup to `api.anthropic.com` on Claude Code while Fable is on—only after you say yes.
-- **Fast & zero dependencies**: Adds ~60 ms on top of Node startup (budget enforced at <= 75 ms in CI). Built-in git branch reads `.git/HEAD` directly in `< 0.3 ms` with zero shell spawns.
+- **Fast & zero dependencies**: Adds ~60 ms on top of Node startup (tracked against a <= 75 ms budget with `node scripts/bench.js`, reported in CI). Built-in git branch reads `.git/HEAD` directly in `< 0.3 ms` with zero shell spawns.
 - Open source under MIT. Over 700 automated tests, dual-host E2E checks, and Playwright browser checks run in CI on Windows, macOS and Linux.
 
 [Privacy](docs/privacy.md) has the details, with links to the exact code.
@@ -136,8 +144,9 @@ The pictures here show rounded battery ends (on automatically in VS Code, Kitty,
 <details>
 <summary>Update, fix or remove juice</summary>
 
-- **Update**: open `/plugin`, pick juice, update it, then restart Claude Code or `agy`. [What's new](CHANGELOG.md) lists each version.
-- **Fix**: type `/juice doctor` (or `juice doctor --json`). [Troubleshooting](docs/troubleshooting.md) covers common problems and uninstalling.
+- **Update (Claude Code)**: open `/plugin`, pick juice, update it, then restart Claude Code.
+- **Update (Antigravity CLI)**: re-run `agy plugin install ./plugin` (or replace `~/.gemini/config/plugins/juice` with the updated `plugin/` contents), then restart `agy`. [What's new](CHANGELOG.md) lists each version.
+- **Fix**: type `/juice doctor` (or `juice doctor --json`). [Troubleshooting](docs/troubleshooting.md) covers common problems and uninstalling on both apps.
 - **Reset or move settings**: `/juice reset` restores visual defaults (keeping Fable and badges); `/juice export` and `/juice import` move settings cleanly between machines.
 
 </details>

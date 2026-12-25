@@ -450,3 +450,49 @@ test('bar with spine marks drops │ item dividers so edges do not double up', (
   assert.doesNotMatch(s, /  │  /);
   assert.match(s, /▊Weekly/);
 });
+
+test('GEO-3: panel dynamically aligns long multi-word labels like Gemini Session and custom scopeName', () => {
+  const d = {
+    ...SAMPLES.trouble, host: 'antigravity', pool: '3p', hasBothPools: true,
+    limits: {
+      ...SAMPLES.trouble.limits,
+      fable: { ...SAMPLES.trouble.limits.fable, scopeName: 'Frontier Model' },
+    },
+    otherPool: {
+      group: 'gemini',
+      items: [
+        { kind: 'session', used: 92, resetsAt: at(3600), windowSec: 18000 },
+        { kind: 'week', used: 94, resetsAt: at(86400), windowSec: 604800 },
+      ],
+    },
+  };
+  const rows = text(d, { layout: 'panel' }).split('\n').slice(1);
+  assert.ok(rows.some((r) => r.startsWith('Gemini Session ')), rows.join('\n'));
+  assert.ok(rows.some((r) => r.startsWith('Frontier Model weekly ')), rows.join('\n'));
+  assert.equal(new Set(rows.map((r) => r.search(/[▆■]/))).size, 1, `bars misaligned:\n${rows.join('\n')}`);
+  assert.equal(new Set(rows.map((r) => r.indexOf('% used'))).size, 1, `pcts misaligned:\n${rows.join('\n')}`);
+});
+
+test('GEO-4: panel emits no trailing spaces on noteless rows across all mark styles', () => {
+  for (const marks of ['classic', 'faces', 'shapes', 'spine']) {
+    const rows = text(SAMPLES.busy, { layout: 'panel', marks }).split('\n');
+    for (const r of rows) assert.equal(r, r.trimEnd(), `${marks}: trailing space in ${JSON.stringify(r)}`);
+  }
+});
+
+test('GEO-6: pills omits capsule padding spaces in mono/NO_COLOR mode', () => {
+  const plain = run(SAMPLES.busy, { layout: 'pills' }, { colorDepth: 'none', ends: 'plain' });
+  assert.ok(!plain.includes('\x1b'));
+  assert.ok(!plain.includes('   '), `unexpected wide gap from capsule padding: ${JSON.stringify(plain)}`);
+  assert.match(plain, /Memory 64%  Session 47%  Fable 41%  Weekly 50%!/);
+});
+
+test('GEO-7 & FUZZ-04: non-array data.badges and prototype-key layout names never throw', () => {
+  for (const bad of [undefined, null, 'nope', 42]) {
+    for (const layout of LAYOUT_IDS) {
+      assert.doesNotThrow(() => text({ ...SAMPLES.busy, badges: bad }, { layout }), `${layout}/${bad}`);
+    }
+  }
+  assert.equal(run(SAMPLES.busy, { layout: 'toString' }), run(SAMPLES.busy));
+  assert.equal(run(SAMPLES.busy, { layout: 'constructor' }), run(SAMPLES.busy));
+});

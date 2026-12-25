@@ -1,7 +1,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, LAYOUT_IDS, PRESET_IDS, LOOKS, sanitize, applySet, toCommand, encodeLink, parseLink, CUSTOMIZER_URL, BATTERY_IDS, SHOW_IDS, NAMES, CHOICES } from '../plugin/src/schema.js';
+import { DEFAULTS, LAYOUT_IDS, PRESET_IDS, LOOKS, sanitize, applySet, toCommand, encodeLink, parseLink, parseLinkWithWarnings, CUSTOMIZER_URL, BATTERY_IDS, SHOW_IDS, NAMES, CHOICES, cleanBadgeLabel } from '../plugin/src/schema.js';
 
 const A = { plentyLeft: '#11AA22', goingFast: '#223344', almostEmpty: '#abcdef', accent: '#000000' };
 const custom = { dark: A, light: { ...A, accent: '#ffffff' } };
@@ -75,8 +75,10 @@ test('sanitize badges', () => {
   const x = { badges: [{ command: 'echo hi' }] };
   assert.deepEqual(sanitize(x, { allowBadges: false }).settings.badges, []);
   assert.deepEqual(sanitize(x, { allowBadges: true }).settings.badges, [{ command: 'echo hi' }]);
-  const bad = sanitize({ badges: [{ command: '' }, { command: 'a'.repeat(501) }, { command: 5 }, 'x', { command: 'ok' }] }, { allowBadges: true });
-  assert.deepEqual(bad.settings.badges, [{ command: 'ok' }]);
+  const bad = sanitize({ badges: [{ command: '' }, { command: 'a'.repeat(501) }, { command: 'echo \0bad' }, { command: 5 }, 'x', { command: 'ok', label: '\x1b]0;x\x07OK\n2' }] }, { allowBadges: true });
+  assert.deepEqual(bad.settings.badges, [{ command: 'ok', label: 'OK 2' }]);
+  assert.equal(cleanBadgeLabel('\x1b[31mHi\x1b[0m\tthere'), 'Hi there');
+  assert.equal(cleanBadgeLabel('\x1b[31m   \x1b[0m'), undefined);
 });
 
 test('applySet', () => {
@@ -315,7 +317,14 @@ test('every juice command the /juice skill runs matches its allowed-tools line, 
     const ask = MUST_ASK.some((a) => rest.startsWith(a));
     for (const tool of ['Bash', 'PowerShell']) assert.equal(ok(tool, `${PREFIX} ${rest}`), !ask, `${tool}: JUICE ${rest}`);
   }
-  for (const tool of ['Bash', 'PowerShell']) for (const sub of ['get', 'looks', 'customize', 'setup', 'restore', 'doctor', 'badges list']) assert.ok(ok(tool, `${PREFIX} ${sub}`), `${tool}: ${sub}`);
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const sub of ['get', 'looks', 'status', 'export', 'customize', 'setup', 'restore', 'doctor', 'badges list']) {
+      assert.ok(ok(tool, `${PREFIX} ${sub}`), `${tool}: ${sub}`);
+    }
+    for (const mustAsk of ['reset', 'reset --yes', 'import #c=abc', 'import #c=abc --yes']) {
+      assert.equal(ok(tool, `${PREFIX} ${mustAsk}`), false, `${tool}: ${mustAsk} must ask`);
+    }
+  }
   assert.ok(ok('Bash', 'node --version') && ok('PowerShell', 'node --version'));
 });
 
@@ -333,14 +342,14 @@ test('battery setting: default glossy, all twenty-six ids accepted, junk falls b
 });
 
 // A style picked in a layout that draws its own shapes changed nothing on screen, with no word why (1.1.0).
-test('battery set in a layout that keeps its own shapes says so; bar and focus say nothing', () => {
+test('battery set in a layout that keeps its own shapes says so; bar, focus and stack say nothing', () => {
   for (const layout of ['segments', 'panel', 'pills', 'tank']) {
     const { warnings, settings } = applySet({ ...DEFAULTS, layout }, ['battery=outline']);
     assert.equal(settings.battery, 'outline', layout);
     assert.equal(warnings.length, 1, layout);
     assert.match(warnings[0], /^battery: .*layout=bar/, layout);
   }
-  for (const layout of ['bar', 'focus']) assert.deepEqual(applySet({ ...DEFAULTS, layout }, ['battery=outline']).warnings, [], layout);
+  for (const layout of ['bar', 'focus', 'stack']) assert.deepEqual(applySet({ ...DEFAULTS, layout }, ['battery=outline']).warnings, [], layout);
   assert.deepEqual(applySet({ ...DEFAULTS, layout: 'segments' }, ['battery=outline', 'layout=bar']).warnings, []);
   assert.deepEqual(applySet({ ...DEFAULTS, layout: 'segments' }, ['colors=ocean']).warnings, []);
   // The customizer's command always carries battery=; pasting a Retro look must not warn about a style nobody picked.
@@ -387,4 +396,15 @@ test('a value in a warning is one short line', () => {
 
 test('every choice the customizer offers has a name, and every name is a choice', () => {
   for (const [key, names] of Object.entries(NAMES)) assert.deepEqual(Object.keys(names), CHOICES[key], key);
+});
+
+test('parseLinkWithWarnings returns sanitized settings and warnings while parseLink returns settings', () => {
+  const hash = '#c=' + Buffer.from(JSON.stringify({ layout: 'nope', clock: '24h', fable: 'on', badges: [{ command: 'echo x' }] })).toString('base64url');
+  const res = parseLinkWithWarnings(hash);
+  assert.equal(res.settings.layout, 'bar');
+  assert.equal(res.settings.clock, '24h');
+  assert.equal(res.settings.fable, 'auto');
+  assert.deepEqual(res.settings.badges, []);
+  assert.equal(res.warnings.length, 1);
+  assert.deepEqual(parseLink(hash), res.settings);
 });

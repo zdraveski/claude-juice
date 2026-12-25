@@ -16,7 +16,11 @@ export function hideHome(text, env = process.env, platform = process.platform) {
   }))].sort((a, b) => b.length - a.length);
   const flags = platform === 'win32' ? 'giu' : 'gu';
   const end = String.raw`(?![\p{L}\p{M}\p{N}_\-]|\.[\p{L}\p{N}_\-])`;
-  return homes.reduce((s, h) => s.replace(new RegExp(h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + end, flags), '~'), text);
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pat = (h) => (platform === 'win32'
+    ? h.split(/[\\/]+/).map(esc).join(String.raw`(?:\\\\|\\|/)`)
+    : esc(h));
+  return homes.reduce((s, h) => s.replace(new RegExp(pat(h) + end, flags), '~'), text);
 }
 
 export function isClaudePluginRoot(pluginRoot) {

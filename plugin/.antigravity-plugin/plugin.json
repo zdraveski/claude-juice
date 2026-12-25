@@ -2,14 +2,13 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "juice",
   "displayName": "Juice",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Battery-style status line for Antigravity CLI (and Claude Code): Gemini & 3P 5-hour/weekly quotas, context fullness, zero-spawn folder & git branch, reset times, burst warnings, and standalone terminal dashboards.",
   "logo": "assets/icon.png",
   "suggestedPrompts": [
     "/juice setup",
     "/juice looks",
-    "/juice status",
-    "/juice doctor"
+    "/juice status"
   ],
   "author": {
     "name": "zdraveski",

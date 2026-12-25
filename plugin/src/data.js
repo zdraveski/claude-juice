@@ -2,6 +2,7 @@ import { strip } from './render/ansi.js';
 import { toShow, accountOf, toMs } from './readings.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const nonNeg = (v) => { const n = num(v); return n !== null && n >= 0 ? n : null; };
 // Whole percents, but 100 only when really used up: 99.6% rounds to 99, not to a "used up" that would block nothing.
 const pct = (v) => { const n = num(v); return n === null ? null : n >= 100 ? 100 : Math.min(99, Math.round(Math.max(0, n))); };
 const obj = (v) => (v && typeof v === 'object' ? v : {});
@@ -10,7 +11,7 @@ const SESSION_SEC = 18000, WEEK_SEC = 604800;
 const DAY = 86400000;
 // Match third-party model families explicitly (Claude, GPT/OpenAI, DeepSeek, Qwen, Llama, Mistral, Kimi, GLM, MiniMax, Grok, Cohere)
 // so Google/Gemini first-party IDs and internal codenames (e.g. pro1, neo3) stay in the gemini quota pool.
-const THIRD_PARTY_MODEL = /(?:^|[^a-z0-9])(?:claude|anthropic|sonnet|opus|haiku|fable|openai|gpt|codex|o[134](?![0-9])|deepseek|qwen|llama|mistral|mixtral|kimi|moonshot|glm|zhipu|minimax|grok|xai|cohere|command-?[ar])(?:[^a-z]|$)/i;
+const THIRD_PARTY_MODEL = /(?:^|[^a-z0-9])(?:claude|anthropic|sonnet|opus|haiku|fable|openai|chatgpt|gpt|codex|o[134](?![0-9])|deepseek|qwen|qwq|llama|codellama|mistral|mixtral|codestral|devstral|pixtral|ministral|kimi|moonshot|glm|zhipu|minimax|grok|xai|cohere|command-?[ar])(?:[^a-z]|$)/i;
 const AGY_EFFORT_SUFFIX = /\s*\((?:none|low|medium|high|extra(?:\s+high)?|xhigh|max)\)\s*$/i;
 const folderOf = (p) => {
   if (typeof p !== 'string') return null;
@@ -42,8 +43,11 @@ function agyBucket(raw, now) {
   if (b.disabled === true) return null;
   const rem = num(b.remaining_fraction);
   if (rem === null) return null;
+  const clamped = Math.max(0, Math.min(1, rem));
   // Round to 4 decimal places so IEEE-754 drift (e.g. (1 - 0.9) * 100 = 9.999999999999998) never leaks into lastseen.
-  const used = Math.round((1 - Math.max(0, Math.min(1, rem))) * 1e6) / 1e4;
+  // Reserve 100 strictly for rem <= 0 so a tiny positive remaining_fraction never renders as "used up".
+  const rawUsed = Math.round((1 - clamped) * 1e6) / 1e4;
+  const used = clamped > 0 ? Math.min(99.9999, rawUsed) : 100;
   let resetsAt = null;
   if (typeof b.reset_time === 'string' && b.reset_time.trim()) {
     const parsed = Date.parse(b.reset_time);
@@ -125,14 +129,17 @@ export function normalize(stdin, extras, now) {
   const spendUsed = num(spend.used_usd), spendLimit = num(spend.limit_usd);
   if (spendUsed !== null && spendUsed >= 0) spendExtra.usedUsd = spendUsed;
   if (spendLimit !== null && spendLimit > 0) spendExtra.limitUsd = spendLimit;
-  if (typeof spend.period === 'string' && spend.period.trim()) spendExtra.period = strip(spend.period).trim().slice(0, 20);
+  if (typeof spend.period === 'string' && spend.period.trim()) {
+    const period = strip(spend.period).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+    if (period) spendExtra.period = period;
+  }
   const budget = limit(spend.used_percentage, spend.resets_at, null, Object.keys(spendExtra).length ? spendExtra : undefined);
   const subAt = num(seen.subscriberSeenAt);
   const subAge = subAt !== null ? now.getTime() - subAt : Infinity;
-  const isPaygTier = isAgy && /\b(?:payg|api)\b/i.test(String(input.plan_tier ?? ''));
+  const isPaygTier = isAgy && /(?:^|[^a-z0-9])(?:payg|api|pay[-_\s]*as[-_\s]*you[-_\s]*go)(?:[^a-z0-9]|$)/i.test(String(input.plan_tier ?? ''));
   const account = isAgy
     ? (!isPaygTier && (fresh.session || fresh.week || agy.hasQuota || (subAge >= 0 && subAge <= 30 * DAY)) ? 'subscriber' : 'payg')
-    : accountOf({ input, hasLimits: !!(fresh.session || fresh.week), subscriberSeenAt: subAt, spendLimit: rl.spend_limit }, now);
+    : accountOf({ input, hasLimits: !!(fresh.session || fresh.week), subscriberSeenAt: subAt, spendLimit: !!budget }, now);
 
   const limits = {};
   const live = !isAgy && !!fetched;
@@ -157,25 +164,26 @@ export function normalize(stdin, extras, now) {
   }
   if (budget) limits.budget = budget;
 
-  let memoryUsed = pct(cw.used_percentage);
-  if (memoryUsed === null && num(cw.remaining_percentage) !== null) {
-    memoryUsed = pct(100 - cw.remaining_percentage);
-  }
+  const rawPct = num(cw.used_percentage) ?? (num(cw.remaining_percentage) !== null ? 100 - cw.remaining_percentage : null);
+  let memoryUsed = pct(rawPct);
   const u = obj(cw.current_usage), size = num(cw.context_window_size);
-  const parts = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].map(num);
+  const parts = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].map(nonNeg);
   const hasUsageParts = parts.some((p) => p !== null);
   const usageSum = hasUsageParts ? (parts[0] ?? 0) + (parts[1] ?? 0) + (parts[2] ?? 0) : null;
   if (memoryUsed === null && size > 0 && usageSum !== null) {
     memoryUsed = pct(usageSum / size * 100);
   }
-  const tokensUsed = usageSum !== null ? usageSum : (size > 0 && memoryUsed !== null ? Math.round((memoryUsed / 100) * size) : null);
+  const clampedPct = rawPct !== null ? Math.min(100, Math.max(0, rawPct)) : null;
+  const tokensUsed = usageSum !== null ? usageSum : (size > 0 && clampedPct !== null ? Math.round((clampedPct / 100) * size) : null);
   const tokens = size > 0 && tokensUsed !== null ? { used: tokensUsed, size } : null;
   const cacheHitPct = usageSum > 0 && parts[2] !== null ? Math.min(100, Math.max(0, Math.round((parts[2] / usageSum) * 100))) : null;
 
-  const rawEffort = obj(input.effort).level ?? (typeof m.effort === 'string' ? m.effort.toLowerCase() : null);
+  const inputEffort = obj(input.effort).level;
+  const rawEffort = typeof inputEffort === 'string' ? inputEffort.toLowerCase()
+    : typeof m.effort === 'string' ? m.effort.toLowerCase() : null;
   const effort = EFFORTS.includes(rawEffort) ? rawEffort : null;
   let name = typeof m.display_name === 'string' ? strip(m.display_name.replace(/[\r\n\t]+/g, ' ')).trim() : '';
-  if (isAgy && effort && name) {
+  if (isAgy && (effort || rawEffort === 'none') && name) {
     const stripped = name.replace(AGY_EFFORT_SUFFIX, '').trim();
     if (stripped) name = stripped;
   }

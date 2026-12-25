@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, cpSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths, detectHost, isAgyPluginRoot } from '../plugin/src/paths.js';
 import { normalize, agyGroupOf, agyQuotaLimits } from '../plugin/src/data.js';
-import { remember } from '../plugin/src/lastseen.js';
+import { remember, recall } from '../plugin/src/lastseen.js';
 import { runStatusLine } from '../plugin/src/statusline.js';
 import { main } from '../plugin/src/cli.js';
 import { install, restore, matchRefresh, overrides } from '../plugin/src/setup.js';
@@ -381,4 +381,96 @@ test('Antigravity setup cleans enabled=false and stale refreshInterval, upgrades
   writeFileSync(p.launcherFile, launcherFor(pluginDir, process.platform, 'claude'));
   const badReport = doctor(p, { env, platform: process.platform, now: NOW, cwd: agyDir, version }).join('\n');
   assert.match(badReport, /^! .*wrong/mi);
+});
+
+test('SM-01/02/03: Antigravity lastseen uses per-bucket news, protects saved quota from unknown null-reset sessions, and clears history on known reset', () => {
+  const p = paths({ AGY_CONFIG_DIR: tmp(), JUICE_HOST: 'antigravity' });
+  const r5 = new Date(NOW.getTime() + 2 * 3600e3).toISOString();
+  const r7 = new Date(NOW.getTime() + 4 * 86400e3).toISOString();
+
+  // s1 reports 5h=30%, 7d=20%; s2 reports 5h=30%, 7d=50%.
+  remember(agyPayload({
+    session_id: 's1',
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.7, reset_time: r5 },
+      'gemini-weekly': { remaining_fraction: 0.8, reset_time: r7 },
+    },
+  }), p, NOW);
+  remember(agyPayload({
+    session_id: 's2',
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.7, reset_time: r5 },
+      'gemini-weekly': { remaining_fraction: 0.5, reset_time: r7 },
+    },
+  }), p, new Date(NOW.getTime() + 120e3));
+
+  // SM-01: s1 updates ONLY 5h to 40% while repeating 7d=20%: must NOT clobber s2's 7d=50%!
+  const after = remember(agyPayload({
+    session_id: 's1',
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.6, reset_time: r5 },
+      'gemini-weekly': { remaining_fraction: 0.8, reset_time: r7 },
+    },
+  }), p, new Date(NOW.getTime() + 240e3));
+  assert.equal(after.groups.gemini.session.saved.used, 40);
+  assert.equal(after.groups.gemini.week.saved.used, 50);
+  assert.ok(after.groups.gemini.session.history.length >= 2);
+
+  // SM-02: unknown new session s3 with resetsAt: null must NOT wipe live saved quota from s1/s2.
+  const unknownNull = remember(agyPayload({
+    session_id: 's3-new',
+    quota: { 'gemini-5h': { remaining_fraction: 1 }, 'gemini-weekly': { remaining_fraction: 1 } },
+  }), p, new Date(NOW.getTime() + 300e3));
+  assert.equal(unknownNull.groups.gemini.session.saved.used, 40);
+  assert.equal(unknownNull.groups.gemini.week.saved.used, 50);
+
+  // SM-02 & SM-03: known session s1 explicitly transitioning 5h to resetsAt: null clears 5h and its history, leaving 7d intact.
+  const cleared = remember(agyPayload({
+    session_id: 's1',
+    quota: {
+      'gemini-5h': { remaining_fraction: 1 },
+      'gemini-weekly': { remaining_fraction: 0.8, reset_time: r7 },
+    },
+  }), p, new Date(NOW.getTime() + 360e3));
+  assert.equal(cleared.groups.gemini.session.saved, undefined);
+  assert.deepEqual(cleared.groups.gemini.session.history, []);
+  assert.equal(cleared.groups.gemini.week.saved.used, 50);
+});
+
+test('SM-04: concurrent multi-window Antigravity updates preserve both pools and fall back cleanly when locked', async () => {
+  const dir = tmp('juice-agy-lock-');
+  const p = paths({ AGY_CONFIG_DIR: dir, JUICE_HOST: 'antigravity' });
+  const url = new URL('../plugin/src/lastseen.js', import.meta.url).href;
+  const go = Date.now() + 400;
+  const payloads = [
+    agyPayload({
+      session_id: 'win-gem',
+      model: { id: 'gemini-3-pro', display_name: 'Gemini 3 Pro' },
+      quota: { 'gemini-5h': { remaining_fraction: 0.65, reset_in_seconds: 7200 } },
+    }),
+    agyPayload({
+      session_id: 'win-3p',
+      model: { id: 'Claude Opus 5.5', display_name: 'Claude Opus 5.5' },
+      quota: { '3p-5h': { remaining_fraction: 0.25, reset_in_seconds: 3600 } },
+    }),
+  ];
+  await Promise.all(payloads.map((stdin) => new Promise((res, rej) => {
+    const code = `import(${JSON.stringify(url)}).then(m=>{while(Date.now()<${go});m.remember(${JSON.stringify(stdin)},${JSON.stringify(p)},new Date(${NOW.getTime()}))})`;
+    const c = spawn(process.execPath, ['-e', code], { stdio: 'inherit' });
+    c.on('exit', (st) => (st ? rej(new Error('child exit ' + st)) : res()));
+  })));
+  const saved = recall(p);
+  assert.equal(saved.groups.gemini.session.saved.used, 35);
+  assert.equal(saved.groups['3p'].session.saved.used, 75);
+
+  // Held lock falls back cleanly without throwing or hanging.
+  const lock = join(p.cacheDir, 'lastseen.json.lock');
+  writeFileSync(lock, '999999');
+  const t0 = Date.now();
+  const fallback = remember(agyPayload({
+    session_id: 'win-locked',
+    quota: { 'gemini-5h': { remaining_fraction: 0.1, reset_in_seconds: 7200 } },
+  }), p, new Date(NOW.getTime() + 1000));
+  assert.ok(Date.now() - t0 < 500, 'locked update fell back quickly');
+  assert.equal(fallback.groups.gemini.session.saved.used, 90);
 });

@@ -176,8 +176,8 @@ test('the divided bar fits 30-160 columns, never splits a number, and gives way 
   }
 });
 
-test('every battery style and form fits 30-160 columns in Status bar and Tightest first, never splitting a number', () => {
-  for (const battery of BATTERY_IDS) for (const layout of ['bar', 'focus']) for (let w = 30; w <= 160; w++) {
+test('every battery style and form fits 30-160 columns in Status bar, Tightest first and Two-row, never splitting a number', () => {
+  for (const battery of BATTERY_IDS) for (const layout of ['bar', 'focus', 'stack']) for (let w = 30; w <= 160; w++) {
     const r = render(SAMPLES.trouble, { ...DEFAULTS, layout, battery }, term(w)), t = strip(r.text);
     assert.ok(widest(r.text) <= w, `${battery} ${layout} ${w}: ${t}`);
     assert.doesNotMatch(t, /\d…$| \d+$/, `${battery} ${layout} ${w}: split number: ${t}`);
@@ -280,4 +280,77 @@ test('wholeItems last-resort cut measures CJK wide prefixes by columns, never ov
     const r = fit(layout, SAMPLES.trouble, ctx, w);
     assert.ok(widest(r.text) <= w, `@${w}: ${widest(r.text)} cols: ${strip(r.text)}`);
   }
+});
+
+test('GEO-1: multi-row stack and panel keep Row 0 metadata when only Row 1+ overflows', () => {
+  const dev = applySet(DEFAULTS, ['look=dev']).settings;
+  const split = applySet(DEFAULTS, ['look=split']).settings;
+  const everything = applySet(DEFAULTS, ['look=everything']).settings;
+
+  // look=dev at w=120 keeps folder, branch, duration (and tokens when Row 1 fits or tokens is on Row 0).
+  const dev120 = strip(render(SAMPLES.busy, dev, term(120)).text);
+  assert.equal(dev120.split('\n').length, 2, dev120);
+  for (const part of ['checkout-app', 'main', '14m']) assert.ok(dev120.includes(part), `dev@120 missing ${part}: ${dev120}`);
+  const devPro120 = strip(render(withAccount(SAMPLES.busy, 'pro'), dev, term(120)).text);
+  for (const part of ['checkout-app', 'main', '128k/200k', '14m']) assert.ok(devPro120.includes(part), `dev Pro@120 missing ${part}: ${devPro120}`);
+  const devNoMem = { ...dev, show: dev.show.filter((id) => id !== 'memory') };
+  const devNoMem120 = strip(render(SAMPLES.busy, devNoMem, term(120)).text);
+  for (const part of ['checkout-app', 'main', '128k/200k', '14m']) assert.ok(devNoMem120.includes(part), `dev no-mem@120 missing ${part}: ${devNoMem120}`);
+
+  // look=split and look=dev stay 2 rows at w=80 and w=100, squeezing Row 1 instead of wiping Row 0.
+  for (const [name, s] of [['split', split], ['dev', dev]]) {
+    for (const w of [80, 100]) for (const d of [SAMPLES.busy, SAMPLES.trouble]) {
+      const r = render(d, s, term(w));
+      const lines = strip(r.text).split('\n');
+      assert.equal(lines.length, 2, `${name}@${w}: ${strip(r.text)}`);
+      assert.ok(lines[0].includes('Opus 5.5') && lines[0].includes('checkout-app') && lines[0].includes('main'), `${name}@${w} Row 0: ${lines[0]}`);
+      assert.ok(widest(r.text) <= w, `${name}@${w} widest ${widest(r.text)}`);
+    }
+  }
+
+  // look=everything (panel) at w=80 keeps its header row intact when only a battery row overflows.
+  const panel80 = render(SAMPLES.trouble, everything, term(80));
+  const pLines = strip(panel80.text).split('\n');
+  assert.equal(pLines.length, 5, strip(panel80.text));
+  assert.ok(pLines[0].includes('Opus 5.5') && pLines[0].includes('max') && pLines[0].includes('$11.20 value'), pLines[0]);
+  assert.ok(widest(panel80.text) <= 80);
+});
+
+test('GEO-2: HEAD matches multi-word battery names and preserves tank "left" guard', () => {
+  const at = (s) => new Date(SAMPLES.trouble.now.getTime() + s * 1000);
+  const agy3p = {
+    ...SAMPLES.trouble, host: 'antigravity', pool: '3p', hasBothPools: true, memoryUsed: null,
+    limits: {
+      session: { used: 96, resetsAt: at(3600), windowSec: 18000 },
+      week: { used: 96, resetsAt: at(86400), windowSec: 604800 },
+    },
+    otherPool: { group: 'gemini', items: [{ kind: 'week', used: 96, resetsAt: at(7200), windowSec: 604800 }] },
+  };
+  for (let w = 8; w <= 28; w++) {
+    const t = strip(go(agy3p, 'tank', w).text);
+    assert.ok(widest(t) <= w, `@${w}: ${t}`);
+    assert.ok(!/\d+%(?! left)/.test(t), `@${w}: truncated before "left": ${t}`);
+  }
+  const customScope = {
+    ...SAMPLES.trouble, memoryUsed: null,
+    limits: { fable: { used: 96, resetsAt: at(86400), windowSec: 604800, scopeName: 'Claude Pro Max' } },
+  };
+  for (let w = 8; w <= 28; w++) {
+    const t = strip(render(customScope, { ...DEFAULTS, layout: 'tank', show: ['fable'] }, term(w)).text);
+    assert.ok(widest(t) <= w, `scope@${w}: ${t}`);
+    assert.ok(!/\d+%(?! left)/.test(t), `scope@${w}: truncated before "left": ${t}`);
+  }
+});
+
+test('GEO-5: mutually subsuming onlyTrouble and onlyRed do not mask each other in dropped', () => {
+  // SAMPLES.trouble has ok (Fable) + crit (Memory, Session, Weekly) and NO warn.
+  const rTrouble = go(SAMPLES.trouble, 'bar', 40);
+  assert.ok(rTrouble.dropped.includes('batteries that are fine'), `expected fine batteries in dropped: ${rTrouble.dropped}`);
+  assert.ok(!rTrouble.dropped.includes('batteries going a bit fast'), `no amber batteries existed: ${rTrouble.dropped}`);
+
+  // Sample with ok (Fable) + warn (Memory 72%) + crit (Session 88%, Weekly 95%) where onlyRed drops both ok and warn.
+  const mixed = { ...SAMPLES.trouble, memoryUsed: 72 };
+  const rMixed = go(mixed, 'bar', 45);
+  assert.ok(rMixed.dropped.includes('batteries that are fine'), `fine missing: ${rMixed.dropped}`);
+  assert.ok(rMixed.dropped.includes('batteries going a bit fast'), `amber missing: ${rMixed.dropped}`);
 });

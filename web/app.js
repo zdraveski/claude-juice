@@ -1,7 +1,7 @@
 // The customizer page: the shell, the Install dialog, the Workbench hero, the look list, Fine-tune and the phone sheet.
 // All drawing of the status line is done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
-import { arrive, tabRecord, reset, baseFor, previewOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, importCommand, FONTS } from './state.js';
+import { arrive, tabRecord, reset, baseFor, previewOf, sampleOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, importCommand, FONTS } from './state.js';
 import { spokenText, htmlOf, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,7 +56,7 @@ let lastWrote = '', saved = 0, pending = 0;
 function write() {
   pending = 0; saved = performance.now();
   const q = view.host === 'antigravity' ? '?host=antigravity' : '';
-  try { history.replaceState(null, '', `${q}#c=${encodeLink(st.s)}`); } catch { /* the address stays as it was */ }
+  try { history.replaceState(null, '', `${location.pathname}${q}#c=${encodeLink(st.s)}`); } catch { /* the address stays as it was */ }
   lastWrote = location.hash;
   put('localStorage', SAVED, JSON.stringify(st.s));
   put('sessionStorage', TAB, tabRecord({ prev: read('sessionStorage', TAB), wrote: location.hash, start, mine, st, yours, base }));
@@ -98,17 +98,26 @@ function syncSlider() {
   document.querySelectorAll('[data-pwidth]').forEach((b) => b.setAttribute('aria-pressed', String(!view.cols && b.dataset.pwidth === view.width)));
 }
 
+function syncHeroOverflow() {
+  const el = $('hterm'), wrap = $('htermwrap');
+  if (!el || !wrap) return;
+  wrap.classList.toggle('more-r', el.scrollWidth > el.clientWidth + 1 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+}
+$('hterm').addEventListener('scroll', syncHeroOverflow, { passive: true });
+
 function drawHeroOnly() {
   const s = st.s;
   const animate = s.motion === 'on' && view.host !== 'antigravity' && !reduce.matches;
-  const now = animate ? new Date(Date.UTC(2026, 9, 28, 14, 20, 0) + animTick) : undefined;
+  const now = animate ? new Date(sampleOf(view).now.getTime() + animTick) : undefined;
   const { text, dropped, term: shown, blank } = previewOf(s, view, { animate, now });
   const html = htmlOf(text, shown);
   $('hterm').innerHTML = `<div aria-hidden="true">${html}</div>`;
   $('hterm').setAttribute('aria-label', spokenText(text, view.model));
   $('sterm').innerHTML = html;
   $('sterm').classList.toggle('light', shown === 'light');
+  $('stermbox')?.classList.toggle('light', shown === 'light');
   $('hero').classList.toggle('light', shown === 'light');
+  syncHeroOverflow();
   return { dropped, shown, blank };
 }
 
@@ -262,7 +271,7 @@ const watch = () => { $('chosen').hidden = seen($('hero')) || seen(document.quer
 let queued = false;
 const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); }); } };
 addEventListener('scroll', later, { passive: true });
-addEventListener('resize', later);
+addEventListener('resize', () => { later(); syncHeroOverflow(); });
 
 function changed(rows, controls = true) {
   keeping(() => {
@@ -307,6 +316,7 @@ function runImport() {
   const res = importCommand(st, $('imp-in').value);
   if (!res.ok) { $('imp-msg').textContent = res.error; $('imp-msg').className = 'impmsg bad'; return; }
   undoSnap = null;
+  if (damaged) { damaged = false; showNote(); }
   st = res.st;
   base = baseFor(st);
   $('imp-msg').textContent = res.warnings.length ? `Loaded with note: ${res.warnings[0]}` : 'Loaded settings from command.';
@@ -343,7 +353,7 @@ document.addEventListener('click', (e) => {
   if ('jump' in d) { document.querySelector('.look[aria-checked=true]')?.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
   if (d.look) { if (d.look !== base) pick(d.look); if (phone.matches) sheet(true); return; }
   if (d.show) { if (!b.disabled) { undoSnap = null; st = toggleBattery(st, d.show); changed([base]); } return; }
-  if (d.move) { undoSnap = null; move(d.move, Number(d.dir)); return; }
+  if (d.move) { if (!b.disabled) { undoSnap = null; move(d.move, Number(d.dir)); } return; }
   if (d.preset) { undoSnap = null; st = choosePreset(st, d.preset); changed([base]); return; }
   if (d.k) { undoSnap = null; st = choose(st, d.k, d.v); changed([base]); return; }
   if (d.host || d.phost) { setHost(d.host || d.phost); return; }
@@ -380,9 +390,10 @@ tune.addEventListener('change', (e) => {
     const idx = Number(e.target.dataset.hex), t = termOf(st.s, view);
     const raw = e.target.value.trim(), norm = raw.startsWith('#') ? raw : `#${raw}`;
     if (/^#[0-9a-f]{6}$/i.test(norm)) {
+      const hex = norm.toLowerCase();
+      e.target.value = hex;
       e.target.removeAttribute('aria-invalid');
-      st = setCustom(st, t, idx, norm.toLowerCase());
-      keeping(drawTune);
+      if (st.customs[t][idx] !== hex || typeof st.s.colors !== 'object') syncCustomLive(t, idx, hex, true);
     } else {
       e.target.value = st.customs[t][idx];
       e.target.removeAttribute('aria-invalid');
@@ -401,7 +412,7 @@ function move(k, dir) {
 }
 let dragged = null;
 const rowsBox = $('b-show');
-rowsBox.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-bat]'); if (!r) return; dragged = r.dataset.bat; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+rowsBox.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-bat]'); if (!r || !r.draggable) return; dragged = r.dataset.bat; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
 rowsBox.addEventListener('dragover', (e) => {
   const r = e.target.closest('[data-bat]'); if (!r || !dragged) return; e.preventDefault();
   rowsBox.querySelectorAll('.over').forEach((x) => x.classList.remove('over', 'below'));

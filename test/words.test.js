@@ -1,7 +1,7 @@
 import { NOW, at } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countdown, clock, resetWhen, limitNote, memoryNote, LABELS, EFFORT } from '../plugin/src/render/words.js';
+import { countdown, clock, resetWhen, limitNote, memoryNote, saysOut, LABELS, EFFORT } from '../plugin/src/render/words.js';
 import { assess } from '../plugin/src/render/limits.js';
 
 test('countdown: minutes, hours and minutes, or days and hours', () => {
@@ -125,4 +125,26 @@ test('limitNote never rounds an imminent future run-out time backward into the c
   const outAt = new Date(NOW.getTime() + 26 * 1000); // 2:20:26 PM (6s in the future, rounds down to 2:20 without ceil)
   const note = limitNote({ level: 'crit', used: 99, resetsAt: new Date(now.getTime() + 3600e3), outAt }, now);
   assert.match(note.text, /^runs out ~2:21 PM/);
+});
+
+test('MATH-008: limitNote suppresses runs out when clamped outAt lands on the same minute as resetsAt', () => {
+  const now = new Date(NOW.getTime() + 20 * 1000); // 2:20:20 PM
+  const outAt = new Date(NOW.getTime() + 26 * 1000); // 2:20:26 PM -> ceil to 2:21 PM
+  const resetsAt = new Date(NOW.getTime() + 86 * 1000); // 2:21:26 PM -> rounds to 2:21 PM
+  const aSame = { level: 'crit', used: 99, resetsAt, outAt };
+  const same = limitNote(aSame, now, { resetsMode: 'clock' });
+  assert.doesNotMatch(same.text, /runs out/);
+  assert.equal(same.text, 'resets 2:21 PM');
+  assert.equal(saysOut(aSame, false, now), false, 'WORDS-01: saysOut matches suppressed clamped outAt');
+
+  // If resetsAt rounds to a later minute (2:22 PM), runs out stays shown.
+  const aLater = { level: 'crit', used: 99, resetsAt: new Date(NOW.getTime() + 100 * 1000), outAt };
+  const later = limitNote(aLater, now, { resetsMode: 'clock' });
+  assert.equal(later.text, 'runs out ~2:21 PM · resets 2:22 PM');
+  assert.equal(saysOut(aLater, false, now), true);
+});
+
+test('MATH-012: compactUsd rounds 99.995 to $100 instead of $100.00', () => {
+  assert.equal(limitNote({ used: 99, level: 'crit', usedUsd: 99.995, limitUsd: 100, resetsAt: null }, NOW).text, '$100/$100');
+  assert.equal(limitNote({ used: 99, level: 'crit', usedUsd: 99.994, limitUsd: 100, resetsAt: null }, NOW).text, '$99.99/$100');
 });

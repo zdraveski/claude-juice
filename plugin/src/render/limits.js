@@ -10,7 +10,7 @@ export const ALERT_PRESETS = Object.freeze({
   early: Object.freeze({ memWarn: 55, memCrit: 75, warnProj: 75, critUsed: 80, critPaceFloor: 40 }),
   late: Object.freeze({ memWarn: 80, memCrit: 92, warnProj: 92, critUsed: 95, critPaceFloor: 65 }),
 });
-const presetOf = (alerts) => ALERT_PRESETS[alerts] ?? ALERT_PRESETS.default;
+const presetOf = (alerts) => (Object.hasOwn(ALERT_PRESETS, alerts) ? ALERT_PRESETS[alerts] : ALERT_PRESETS.default);
 
 export function assess(limit, now, alerts = 'default') {
   const th = presetOf(alerts);
@@ -21,41 +21,55 @@ export function assess(limit, now, alerts = 'default') {
   const nowMs = now?.getTime?.();
   const secsLeft = resetsAt && Number.isFinite(nowMs) ? (resetsMs - nowMs) / 1000 : null;
   if (secsLeft !== null && secsLeft <= 0) {
-    return { ...out, used: 0, resetsAt: null, level: 'ok' };
+    return { ...out, used: 0, resetsAt: null, usedUsd: undefined, level: 'ok' };
   }
   const win = Number.isFinite(limit.windowSec) && limit.windowSec > 0 ? limit.windowSec : null;
   let projected = used, elapsed = 0;
   if (win && secsLeft !== null) {
     elapsed = win - secsLeft;
     out.elapsed = Math.min(1, Math.max(0, elapsed / win)); // where an even pace would have the fill by now
-    if (elapsed >= 60 && used > 0) out.paceMultiplier = (used / 100) / (elapsed / win);
     // Early pace is noisy, so it is ignored in the first tenth of a window, unless half is already gone:
     // then it is real (84% used 24 minutes in is not "plenty left"). Wait at least 60 s so server reset-time
     // rounding jitter at the very start of a window cannot invent an absurd burn rate.
     // The grace is at most 3 hours: a tenth of a week (17 hours) would show a fast drain as "plenty left".
-    if (elapsed >= 60 && (elapsed >= Math.min(win * 0.1, 3 * 3600) || used >= th.critPaceFloor)) out.projected = projected = (used / elapsed) * win;
+    if (elapsed >= 60 && (elapsed >= Math.min(win * 0.1, 3 * 3600) || used >= th.critPaceFloor)) {
+      out.projected = projected = (used / elapsed) * win;
+      if (used > 0) out.paceMultiplier = (used / 100) / (elapsed / win);
+    }
   }
-  // Rolling recent-burn burst check: catches sudden spikes after days idle (same window, >=10 min span, >=5% delta, no drop, recent activity).
+  // Rolling recent-burn burst check: catches sudden spikes after days idle (same window, >=10 min active span, >=5% delta, no drop, recent activity).
   let burstOutAtMs = null, burstRunsOutEarly = false;
   if (used >= 20 && used < 100 && resetsAt && Number.isFinite(nowMs) && secsLeft > 60 && Array.isArray(limit.history) && limit.history.length >= 2) {
     const maxSpanMs = win && win <= 18000 ? 2 * 3600e3 : 24 * 3600e3;
     const same = limit.history.filter((e) => Array.isArray(e) && Number.isFinite(e[0]) && Number.isFinite(e[1]) && Number.isFinite(e[2])
       && Math.abs(e[2] - resetsMs) <= TOLERANCE && e[0] <= nowMs && nowMs - e[0] <= maxSpanMs);
     if (same.length >= 2) {
-      const oldest = same[0], newest = same.at(-1);
-      const spanMs = (nowMs - oldest[0] >= BURST_MIN_SPAN_MS ? nowMs : newest[0]) - oldest[0];
-      const deltaUsed = used - oldest[1];
-      if (used >= newest[1] && nowMs - newest[0] <= 30 * 60000 && spanMs >= BURST_MIN_SPAN_MS && deltaUsed >= BURST_MIN_DELTA) {
-        const ratePerSec = deltaUsed / (spanMs / 1000);
-        const burstProj = used + ratePerSec * secsLeft;
-        out.burstRatePerHr = ratePerSec * 3600;
-        if (burstProj >= 100) {
-          const est = nowMs + ((100 - used) / ratePerSec) * 1000;
-          if (resetsMs - est >= 60000) {
-            burstOutAtMs = est;
-            burstRunsOutEarly = true;
-            out.burst = true;
-            out.projected = Math.max(out.projected ?? projected, burstProj);
+      let segStart = 0;
+      for (let i = 1; i < same.length; i++) if (same[i][1] < same[i - 1][1]) segStart = i;
+      const tail = same.slice(segStart);
+      const newest = tail.at(-1);
+      if (used >= newest[1] && nowMs - newest[0] <= 30 * 60000) {
+        const endMs = used > newest[1] ? nowMs : newest[0];
+        let ratePerSec = 0;
+        for (const pt of tail) {
+          const spanMs = endMs - pt[0];
+          const deltaUsed = used - pt[1];
+          if (spanMs >= BURST_MIN_SPAN_MS && deltaUsed >= BURST_MIN_DELTA) {
+            const rate = deltaUsed / (spanMs / 1000);
+            if (rate > ratePerSec) ratePerSec = rate;
+          }
+        }
+        if (ratePerSec > 0) {
+          const burstProj = used + ratePerSec * secsLeft;
+          if (burstProj >= 100) {
+            const est = nowMs + ((100 - used) / ratePerSec) * 1000;
+            if (resetsMs - est >= 60000) {
+              burstOutAtMs = est;
+              burstRunsOutEarly = true;
+              out.burst = true;
+              out.burstRatePerHr = ratePerSec * 3600;
+              out.projected = Math.max(out.projected ?? projected, burstProj);
+            }
           }
         }
       }

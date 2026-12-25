@@ -1,7 +1,9 @@
 // Colour escapes, width counting, cutting and 256-colour mapping. No node: imports.
 const E = '\x1b[';
 const SGR = /\x1b\[[0-9;]*m/g;
-const WIDE = /\p{Extended_Pictographic}|[\u1100-\u115F\u2329\u232A\u2E80-\u303E\u3040-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6B\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DFF}\u{1AFF0}-\u{1B2FF}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}]/u;
+const CJK_WIDE = /[\u1100-\u115F\u2329\u232A\u2E80-\u303E\u3040-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6B\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DFF}\u{1AFF0}-\u{1B2FF}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}]/u;
+const WIDE = new RegExp(`\\p{Emoji_Presentation}|${CJK_WIDE.source}`, 'u');
+const EXT_PICT = /^\p{Extended_Pictographic}/u;
 
 const rgbOf = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 // a blended t of the way toward b (t 0..1), as #rrggbb.
@@ -10,26 +12,30 @@ export const fg = (h, s) => (s ? `${E}38;2;${rgbOf(h).join(';')}m${s}${E}39m` : 
 export const bg = (h, s) => `${E}48;2;${rgbOf(h).join(';')}m${s}${E}49m`;
 export const bold = (s) => `${E}1m${s}${E}22m`;
 export const dim = (s) => `${E}2m${s}${E}22m`;
-// Every escape sequence (CSI, OSC ending in BEL or ESC \, other ESC x) and control character except \n,
+// Every escape sequence (7-bit & 8-bit CSI, OSC, DCS/SOS/PM/APC, other ESC x) and control character except \n,
 // including C1 controls (\x80-\x9f), which some terminals treat as escapes and git allows in branch names.
 // Also bidi overrides and zero-width marks, which reorder or hide neighbours (U+200C/D stay: emoji and some scripts need them),
 // and other invisible ones: the Arabic letter mark, word joiners, soft hyphen, annotation marks and tag characters.
-export const ESCAPES = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)|\x1b[^[\]]?|[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029\ufeff\u00ad\u061c\u180e\u2060-\u2064\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
+const ESC_BODY = String.raw`\x1b\[[0-?]*[ -/]*[@-~]?|\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)|\x1b[PX^_][^\x1b\x9c]*(?:\x1b\\|\x9c|$)|\x1b[ -/]+[@-~]?|\x1b[\s\S]?|\x9b[0-?]*[ -/]*[@-~]?|\x9d[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)|[\x90\x98\x9e\x9f][^\x1b\x9c]*(?:\x1b\\|\x9c|$)|[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u2028\u2029\ufeff\u00ad\u061c\u180e\ufff9-\ufffb]|\udb40[\udc00-\udc7f]`;
+export const ESCAPES = new RegExp(ESC_BODY, 'g');
+export const NON_SGR = new RegExp(`\\x1b\\[[0-9;]*m|(${ESC_BODY})`, 'g');
 export const strip = (s) => s.replace(ESCAPES, '');
 
-// ♥, ♡ and ▪ are pictographic (♡ only in older Node) but draw one column (text presentation by default); lives and outline use them bare.
-// A character plus VS16 (U+FE0F) draws as a 2-column emoji; a lone VS16 draws nothing.
+// Pictographs with Emoji_Presentation draw 2 columns; text-default pictographs draw 1 column unless followed by VS16 (U+FE0F).
+// VS15 (U+FE0E) forces text presentation (1 column) on non-CJK bases; lone VS15/VS16 draw nothing.
 // Combining marks, joiners, Hangul medial/final jamo and skin-tone modifiers add 0 columns;
 // keycaps, flag pairs and ZWJ emoji clusters each draw 2 columns, without building an Intl.Segmenter.
 const ASCII = /^[\x20-\x7e]*$/;
 const ZERO = /^[\p{Mn}\p{Me}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u200c\u200d\ufe0e\ufe0f]$/u;
 const RI_PAIR = /^\p{RI}\p{RI}$/u;
-const CLUSTER = /[0-9#*]\ufe0f?\u20e3|\p{RI}\p{RI}|\p{Extended_Pictographic}(?:[\ufe0e\ufe0f\p{Emoji_Modifier}\p{Mn}\p{Me}]|\u200d\p{Extended_Pictographic})*|[\p{Mn}\p{Me}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u200c\u200d\ufe0e\ufe0f]|[\s\S]\ufe0f?/gu;
+const CLUSTER = /[0-9#*]\ufe0f?\u20e3|\p{RI}\p{RI}|\p{Extended_Pictographic}(?:[\ufe0e\ufe0f\p{Emoji_Modifier}\p{Mn}\p{Me}]|\u200d\p{Extended_Pictographic})*|[\p{Mn}\p{Me}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u200c\u200d\ufe0e\ufe0f]|[\s\S]/gu;
 const width = (ch) => {
   if (ch.length === 1 && ch >= ' ' && ch <= '~') return 1;
   if (ZERO.test(ch)) return 0;
-  if (ch.endsWith('\u20e3') || ch.includes('\u200d') || ch.includes('\ufe0f') || RI_PAIR.test(ch)) return 2;
-  return !'♥♡▪'.includes(ch[0]) && WIDE.test(ch) ? 2 : 1;
+  if (ch.endsWith('\u20e3') || RI_PAIR.test(ch)) return 2;
+  if (ch.includes('\ufe0e') && !CJK_WIDE.test(ch)) return 1;
+  if ((ch.includes('\u200d') || ch.includes('\ufe0f')) && EXT_PICT.test(ch)) return 2;
+  return WIDE.test(ch) ? 2 : 1;
 };
 export const vis = (s) => {
   if (ASCII.test(s)) return s.length;
@@ -46,18 +52,18 @@ export const vis = (s) => {
 // Hangul part, Thai or Lao sara am) steps by code point and the segmenter is made only for text that needs it.
 let SEG;
 const JOINS = /[\p{M}\p{Cf}\p{RI}\p{Emoji_Modifier}\u1160-\u11ff\ud7b0-\ud7ff\u0e33\u0eb3]/u;
-const NON_SGR = /\x1b\[[0-9;]*m|(\x1b\[[0-?]*[ -\/]*[@-~]?|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)|\x1b[\s\S]?)/g;
 const chars = (t) => (JOINS.test(t) ? Array.from((SEG ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(t), (g) => g.segment) : Array.from(t));
 export function cut(s, n) {
-  const clean = s.includes('\x1b') ? s.replace(NON_SGR, (m, bad) => (bad ? '' : m)) : s;
+  const clean = ASCII.test(s) ? s : s.replace(NON_SGR, (m, bad) => (bad ? '' : m));
   if (vis(clean) <= n) return clean + `${E}0m`; // what fits is never segmented: a badge is cut on every refresh
-  let out = '', seen = 0;
+  let out = '', plainOut = '', seen = 0;
   for (const m of clean.matchAll(/\x1b\[[0-9;]*m|[^\x1b]+/g)) {
     if (/^\x1b\[[0-9;]*m$/.test(m[0])) { out += m[0]; continue; }
     for (const segment of chars(m[0])) {
-      const w = vis(segment);
-      if (seen + w > n) return out + `${E}0m`;
-      seen += w;
+      const nextSeen = plainOut && JOINS.test(segment) ? vis(plainOut + segment) : seen + vis(segment);
+      if (nextSeen > n) return out + `${E}0m`;
+      seen = nextSeen;
+      plainOut += segment;
       out += segment;
     }
   }
@@ -111,6 +117,7 @@ const rgbAt = (p, i) => {
 // The shapes a battery draws in its fill's colour: block cells (U+2580-U+259F, such as a full or part cell) and the
 // round ends pieces.js draws (CAP_R, CAP_L).
 const SHAPE = new RegExp('[' + String.fromCharCode(0x2580) + '-' + String.fromCharCode(0x259f, 0xe0b4, 0xe0b6) + ']');
+const SHADE = /[\u2591-\u2593]/;
 export const to256 = (s, bg) => {
   const back = bg ? lum(bg) : 0;
   let under = back; // shortcut: a fill sent in the same code after its words counts from the next code on
@@ -120,29 +127,34 @@ export const to256 = (s, bg) => {
   const fills = new Set();
   if (bg && SHAPE.test(s)) for (const [, ps] of s.matchAll(/\x1b\[([0-9;]*)m/g)) {
     const p = ps.split(';');
-    for (let i = 0; i < p.length; i++) if ((p[i] === '38' || p[i] === '48') && (p[i + 1] === '2' || p[i + 1] === '5')) {
-      if (p[i] === '48' && p[i + 1] === '2') fills.add(rgbAt(p, i).join());
-      i += p[i + 1] === '2' ? 4 : 2;
+    for (let i = 0; i < p.length; i++) {
+      const k = +p[i], m2 = +p[i + 1];
+      if ((k === 38 || k === 48) && (m2 === 2 || m2 === 5)) {
+        if (k === 48 && m2 === 2) fills.add(rgbAt(p, i).join());
+        i += m2 === 2 ? 4 : 2;
+      }
     }
   }
   return s.replace(/\x1b\[([0-9;]*)m/g, (m, ps, at) => {
     const p = ps.split(';'), out = [], end = SHAPE.test(s[at + m.length] ?? '');
     for (let i = 0; i < p.length; i++) {
-      if ((p[i] === '38' || p[i] === '48') && p[i + 1] === '2') {
+      const k = +p[i], m2 = +p[i + 1];
+      if ((k === 38 || k === 48) && m2 === 2) {
         const rgb = rgbAt(p, i);
         const hex = '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
-        const asFill = p[i] === '48' || (end && fills.has(rgb.join()));
-        const away = !bg ? 0 : asFill ? (inkOn(hex) === '#ffffff' ? -1 : 1) : Math.sign(lumOf(rgb) - under);
+        const asFill = k === 48 || (end && fills.has(rgb.join()));
+        // Match readable(inkOn(hex), hex): white ink wins iff contrast with white is >= 4.5 (darken fill), else black ink wins (lighten fill).
+        const away = !bg ? 0 : asFill ? (contrast(hex, '#ffffff') >= 4.5 ? -1 : 1) : Math.sign(lumOf(rgb) - under);
         const n = index256(rgb, away);
-        if (bg && p[i] === '48') under = xterm()[n - 16].y;
-        out.push(p[i], '5', n); i += 4;
+        if (bg && k === 48) under = xterm()[n - 16].y;
+        out.push(String(k), '5', n); i += 4;
       }
-      else if ((p[i] === '38' || p[i] === '48') && p[i + 1] === '5') {
-        if (i + 2 < p.length && p[i + 2] !== '') out.push(p[i], '5', Math.min(255, Math.max(0, +p[i + 2] || 0)));
+      else if ((k === 38 || k === 48) && m2 === 5) {
+        if (i + 2 < p.length && p[i + 2] !== '') out.push(String(k), '5', Math.min(255, Math.max(0, Math.floor(+p[i + 2]) || 0)));
         i += 2;
       } // its colour number is not a code
       else {
-        if (p[i] === '0' || p[i] === '' || p[i] === '49') under = back; // the fill ends
+        if (k === 0 || k === 49) under = back; // the fill ends
         out.push(p[i]);
       }
     }
@@ -170,35 +182,40 @@ export const to16 = (s, dark) => {
   return s.replace(/\x1b\[([0-9;]*)m/g, (m, ps, at) => {
     const p = ps.split(';'), out = [];
     for (let i = 0; i < p.length; i++) {
-      const k = +p[i];
-      if ((p[i] === '38' || p[i] === '48') && (p[i + 1] === '2' || p[i + 1] === '5')) {
-        const rgb = p[i + 1] === '2' ? rgbAt(p, i) : null, v = Math.min(255, +p[i + 2] || 0);
-        const n = rgb ? slot16(rgb, dark) : v < 16 ? v : slot16(xterm()[v - 16].v, dark);
-        if (p[i] === '38') f = n; else b = n;
-        i += rgb ? 4 : 2;
+      const k = +p[i], m2 = +p[i + 1];
+      if ((k === 38 || k === 48) && (m2 === 2 || m2 === 5)) {
+        if (m2 === 2 || (i + 2 < p.length && p[i + 2] !== '')) {
+          const rgb = m2 === 2 ? rgbAt(p, i) : null, v = Math.min(255, Math.max(0, Math.floor(+p[i + 2]) || 0));
+          const n = rgb ? slot16(rgb, dark) : v < 16 ? v : slot16(xterm()[v - 16].v, dark);
+          if (k === 38) f = n; else b = n;
+        }
+        i += m2 === 2 ? 4 : 2;
       }
       else if (k >= 30 && k <= 37 || k >= 90 && k <= 97) f = k < 90 ? k - 30 : k - 82;
       else if (k >= 40 && k <= 47 || k >= 100 && k <= 107) b = k < 100 ? k - 40 : k - 92;
-      else if (p[i] === '39') f = null;
-      else if (p[i] === '49') b = null;
-      else { if (p[i] === '0' || p[i] === '') f = b = null; out.push(p[i]); }
+      else if (k === 39) f = null;
+      else if (k === 49) b = null;
+      else { if (k === 0) f = b = null; out.push(p[i]); }
     }
-    const ink = b !== null && !SHAPE.test(s[at + m.length] ?? '');
-    const word = ink ? ([0, 1, 4, 5, 8].includes(b) ? 15 : 0) : f; // white only on the usual dark ones
+    const nextCh = s[at + m.length] ?? '';
+    const ink = b !== null && !SHAPE.test(nextCh);
+    let word = ink ? ([0, 1, 4, 5, 8].includes(b) ? 15 : 0) : f; // white only on the usual dark ones
+    if (b !== null && word === b && SHADE.test(nextCh)) word = dark ? (b === 0 ? 8 : 0) : (b === 8 ? 0 : 8);
     out.push(word === null ? '39' : code16('38', word), b === null ? '49' : code16('48', b));
     return `${E}${out.join(';')}m`;
   });
 };
 
-// Converts ANSI SGR colour/bold escapes emitted by ansi.js into native tmux #[fg=...,bg=...,bold] status-line tags.
+// Converts ANSI SGR colour/bold/dim escapes emitted by ansi.js into native tmux #[nodim,fg=...,bg=...,bold] status-line tags.
 export function toTmux(s) {
-  let f = null, b = null, bo = false;
+  const clean = String(s).replace(NON_SGR, (m, bad) => (bad ? '' : m)).replaceAll('\n', '');
+  let f = null, b = null, bo = false, dm = false;
   const tag = () => {
-    const parts = [f ? `fg=${f}` : 'fg=default', b ? `bg=${b}` : 'bg=default', bo ? 'bold' : 'nobold'];
+    const parts = [dm ? 'dim' : 'nodim', f ? `fg=${f}` : 'fg=default', b ? `bg=${b}` : 'bg=default', bo ? 'bold' : 'nobold'];
     return `#[${parts.join(',')}]`;
   };
   let out = '';
-  for (const m of String(s).matchAll(/\x1b\[([0-9;]*)m|([^\x1b]+)/g)) {
+  for (const m of clean.matchAll(/\x1b\[([0-9;]*)m|([^\x1b]+)/g)) {
     if (m[2] !== undefined) {
       // Escape literal # in text so tmux never parses it as a format directive.
       out += m[2].replaceAll('#', '##');
@@ -207,22 +224,27 @@ export function toTmux(s) {
     const raw = (m[1] || '0').split(';'), p = raw.map(Number);
     for (let i = 0; i < p.length; i++) {
       const c = p[i];
-      if (c === 0) { f = b = null; bo = false; }
+      if (c === 0) { f = b = null; bo = dm = false; }
       else if (c === 1) bo = true;
-      else if (c === 22) bo = false;
+      else if (c === 2) dm = true;
+      else if (c === 22) { bo = false; dm = false; }
       else if (c === 39) f = null;
       else if (c === 49) b = null;
       else if (c >= 30 && c <= 37) f = `colour${c - 30}`;
       else if (c >= 90 && c <= 97) f = `colour${c - 82}`;
       else if (c >= 40 && c <= 47) b = `colour${c - 40}`;
       else if (c >= 100 && c <= 107) b = `colour${c - 92}`;
-      else if ((c === 38 || c === 48) && p[i + 1] === 2 && i + 4 < p.length) {
-        const hex = '#' + [p[i + 2], p[i + 3], p[i + 4]].map((v) => Math.min(255, Math.max(0, v | 0)).toString(16).padStart(2, '0')).join('');
-        if (c === 38) f = hex; else b = hex;
+      else if ((c === 38 || c === 48) && p[i + 1] === 2) {
+        if (i + 4 < p.length && raw[i + 2] !== '' && raw[i + 3] !== '' && raw[i + 4] !== '') {
+          const hex = '#' + [p[i + 2], p[i + 3], p[i + 4]].map((v) => Math.min(255, Math.max(0, Math.floor(v) || 0)).toString(16).padStart(2, '0')).join('');
+          if (c === 38) f = hex; else b = hex;
+        }
         i += 4;
-      } else if ((c === 38 || c === 48) && p[i + 1] === 5 && i + 2 < p.length) {
-        const col = `colour${Math.min(255, Math.max(0, p[i + 2] | 0))}`;
-        if (c === 38) f = col; else b = col;
+      } else if ((c === 38 || c === 48) && p[i + 1] === 5) {
+        if (i + 2 < p.length && raw[i + 2] !== '') {
+          const col = `colour${Math.min(255, Math.max(0, Math.floor(p[i + 2]) || 0))}`;
+          if (c === 38) f = col; else b = col;
+        }
         i += 2;
       }
     }

@@ -1,7 +1,7 @@
 import './helpers.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { paths } from '../plugin/src/paths.js';
@@ -87,6 +87,24 @@ test('git.js: rejects UNC paths (including mixed slashes), control chars, and ov
     mkdirSync(join(big, '.git'), { recursive: true });
     writeFileSync(join(big, '.git', 'HEAD'), 'ref: refs/heads/' + 'a'.repeat(5000));
     assert.equal(readGitBranch(big), null);
+
+    // SEC-01: reject symlink/junction .git directory and gitdir target pointing to a symlink/junction.
+    const realGit = join(root, 'real-git');
+    mkdirSync(realGit, { recursive: true });
+    writeFileSync(join(realGit, 'HEAD'), 'ref: refs/heads/secret-branch\n');
+    const linkTarget = join(root, 'git-junction');
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    symlinkSync(realGit, linkTarget, linkType);
+
+    const wtLink = join(root, 'wt-link');
+    mkdirSync(wtLink, { recursive: true });
+    writeFileSync(join(wtLink, '.git'), `gitdir: ../git-junction\n`);
+    assert.equal(readGitBranch(wtLink), null, 'gitdir pointing at symlink/junction must be rejected');
+
+    const dotGitLink = join(root, 'dotgit-link');
+    mkdirSync(dotGitLink, { recursive: true });
+    symlinkSync(realGit, join(dotGitLink, '.git'), linkType);
+    assert.equal(readGitBranch(dotGitLink), null, '.git symlink/junction must be rejected');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -249,13 +267,19 @@ test('fable: strips ANSI from scopeName, preserves scopeName and extraUsage acro
   assert.deepEqual(got.extraUsage, { used: 18, usedCredits: 180, monthlyLimit: 1000 });
 
   writeJsonAtomic(p.fableFile, { ...got, fetchedAt: NOW.getTime() });
-  // Transient 500 failure must keep scopeName and extraUsage.
+  writeJsonAtomic(join(p.config, '.credentials.json'), {
+    claudeAiOauth: { accessToken: 'tok', expiresAt: at(3600).getTime() },
+  });
+  // Transient 500 failure must actually invoke fetchImpl, mark why='busy', and keep scopeName and extraUsage.
+  let fetchCalls = 0;
   await refreshFable({
-    p, platform: 'linux', env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' },
-    fetchImpl: async () => ({ ok: false, status: 500 }),
+    p, platform: 'linux', env: {},
+    fetchImpl: async () => { fetchCalls += 1; return { ok: false, status: 500 }; },
     now: at(400), version: '2.0.0',
   });
+  assert.equal(fetchCalls, 1);
   const cached = readFetched(p, 'on', 'linux', at(401));
+  assert.equal(cached.failed?.why, 'busy');
   assert.equal(cached.reading.scopeName, 'Opus 5');
   assert.deepEqual(cached.reading.extraUsage, { used: 18, usedCredits: 180, monthlyLimit: 1000 });
 });
@@ -383,6 +407,52 @@ test('status.js: dashboard, --oneline, --tmux, --json, NO_COLOR, and Antigravity
   const agyOne = strip(statusReport(ap, { env: {}, platform: 'linux', now: NOW, oneline: true })[0]);
   assert.match(agyOne, /Weekly .*50%/);
   assert.doesNotMatch(agyOne, /Session/);
+
+  // FUZZ-01: out-of-range subscriberSeenAt (9e15) never throws RangeError.
+  const fp = tmpPaths();
+  writeJsonAtomic(join(fp.cacheDir, 'lastseen.json'), { subscriberSeenAt: 9e15 });
+  const fuzzJson = JSON.parse(statusReport(fp, { env: {}, platform: 'linux', now: NOW, json: true })[0]);
+  assert.equal(fuzzJson.updatedAt, null);
+
+  // CLI-01: expired cached readings are filtered out (expired Gemini pool does not shadow active 3P pool).
+  const ep = paths({ AGY_CONFIG_DIR: tmpDir('juice-agy-exp-'), JUICE_HOST: 'antigravity' });
+  writeJsonAtomic(join(ep.cacheDir, 'lastseen.json'), {
+    subscriberSeenAt: NOW.getTime(),
+    groups: {
+      gemini: { fiveHour: { used: 90, resetsAt: at(-60).getTime() } },
+      '3p': { fiveHour: { used: 40, resetsAt: at(3600).getTime() } },
+    },
+  });
+  const expJson = JSON.parse(statusReport(ep, { env: {}, platform: 'linux', now: NOW, json: true })[0]);
+  assert.equal(expJson.limits.length, 1);
+  assert.equal(expJson.limits[0].pool, '3p');
+  assert.equal(expJson.limits[0].used, 40);
+  const expOne = strip(statusReport(ep, { env: {}, platform: 'linux', now: NOW, oneline: true })[0]);
+  assert.match(expOne, /Session .*40%/);
+
+  // CLI-03: Antigravity critical secondary pool surfaces in --oneline and --tmux.
+  const cp = paths({ AGY_CONFIG_DIR: tmpDir('juice-agy-crit-'), JUICE_HOST: 'antigravity' });
+  remember({
+    product: 'antigravity', conversation_id: 'c2', model: { id: 'gemini-3-pro' },
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.7, reset_in_seconds: 7200 },
+      '3p-5h': { remaining_fraction: 0.05, reset_in_seconds: 3600 },
+    },
+  }, cp, NOW);
+  const critOne = strip(statusReport(cp, { env: {}, platform: 'linux', now: NOW, oneline: true })[0]);
+  assert.match(critOne, /3P Session .*95%.*!!/);
+  const critTmux = statusReport(cp, { env: {}, platform: 'linux', now: NOW, tmux: true })[0];
+  assert.match(critTmux, /3P Session/);
+
+  // CLI-08: dashboard color output respects colors=terminal (to16) and truecolor=off (to256).
+  writeJsonAtomic(p.settingsFile, { colors: 'terminal' });
+  const dash16 = statusReport(p, { env: { COLORTERM: 'truecolor' }, platform: 'linux', now: NOW, color: true }).join('\n');
+  assert.doesNotMatch(dash16, /\x1b\[38;2;/);
+  assert.match(dash16, /\x1b\[(?:[39][0-7]|1;)/);
+  writeJsonAtomic(p.settingsFile, { colors: 'claude', truecolor: 'off' });
+  const dash256 = statusReport(p, { env: { COLORTERM: 'truecolor' }, platform: 'linux', now: NOW, color: true }).join('\n');
+  assert.doesNotMatch(dash256, /\x1b\[38;2;/);
+  assert.match(dash256, /\x1b\[38;5;/);
 });
 
 test('cli 2.0 commands: preview, looks --color, reset, export, import, doctor --json, badges add flags', async () => {
@@ -449,4 +519,27 @@ test('cli 2.0 commands: preview, looks --color, reset, export, import, doctor --
   const agyDocJ = doctorJson(ap, { env: { TMUX: '/tmp/tmux' }, platform: 'linux', now: NOW, cwd: proj, version: '2.0.0' });
   assert.equal(agyDocJ.host, 'antigravity');
   assert.equal(agyDocJ.terminal.inTmux, true);
+});
+
+test('RT-GIT-01: git.js rejects intermediate symlink/junction component inside gitdir path', () => {
+  const root = tmpDir('juice-git-junc-');
+  const realParent = join(root, 'real-parent');
+  const subGit = join(realParent, 'sub-git');
+  const repo = join(root, 'repo');
+  mkdirSync(subGit, { recursive: true });
+  mkdirSync(repo, { recursive: true });
+  writeFileSync(join(subGit, 'HEAD'), 'ref: refs/heads/escaped-via-junction\n');
+  const link = join(repo, 'junc');
+  try {
+    symlinkSync(realParent, link, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch {
+    rmSync(root, { recursive: true, force: true });
+    return;
+  }
+  writeFileSync(join(repo, '.git'), 'gitdir: ./junc/sub-git\n');
+  try {
+    assert.equal(readGitBranch(repo), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
