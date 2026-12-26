@@ -28,19 +28,20 @@ juice is a zero-dependency status line for **Claude Code** and **Antigravity CLI
   <img src="docs/images/before-after-light.png" alt="A status line without limits shows only the model and folder. The same window with juice shows Memory, Session, Weekly and Fable batteries, with Weekly in amber and its reset time.">
 </picture>
 
-## New in 2.0
+## Highlights (2.0 & 2.1)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-forms-dark.png">
   <img src="docs/images/terminal-forms-light.png" alt="Juice 2.0 highlights: Two-row Developer look with zero-spawn folder, git branch, tokens and duration; Antigravity CLI with Gemini 4 Neon and critical 3P Session alert; and standalone juice status dashboard and --oneline bar.">
 </picture>
 
-- **Full Antigravity CLI (`agy`) parity**: Separate Gemini and 3P quota buckets, clear `3P` pool labels, automatic critical secondary-pool alerts, and host-aware `/juice looks`, `/juice customize` and `/juice doctor`.
+- **Named profiles, burn timeline & proactive alerts (new in 2.1)**: Save and switch custom setups with `juice profile save|use|list|delete`, inspect local rolling burn curves & `%/hr` rates with `juice history`, opt into once-per-escalation `notify=bell|os` threshold alerts, and monitor both hosts live via `juice status --all --watch --history` or script exit codes with `--check`.
+- **Full Antigravity CLI (`agy`) parity**: Separate Gemini and 3P quota buckets, clear `3P` pool labels, automatic critical secondary-pool alerts, one-command `agy plugin import claude`, and host-aware `/juice looks`, `/juice customize` and `/juice doctor`.
 - **Two-row `stack` layout & zero-spawn metadata**: Built-in `folder`, `branch` (`.git/HEAD`, `< 0.3 ms`, zero shell spawns), `tokens` (`128k/200k`), and `duration` (`14m`)—built for 80–110 column split panes and tmux.
-- **20 battery shapes & 18 looks**: New `spark` (rolling burn-velocity sparkline), `vu` (audio VU meter), `fuse` (burning fuse), and `ascii` (pure 7-bit ASCII) shapes, plus `split`, `dev`, and `pulse` looks.
-- **Standalone terminal forms (zero LLM tokens)**: Run `juice status` (rich dashboard), `juice status --oneline` (Starship / shell prompt), `juice status --tmux` (native tmux `#[fg=...]` bar), `juice status --json` (Waybar / SketchyBar / Raycast), `juice looks --color`, and `juice preview --width 80`.
-- **Burst pace detection, 24-hour clocks & sensitivity presets**: Rolling burn-burst warnings catch sudden spikes after idle days; pick `clock=24h`, `resets=countdown|clock`, and `alerts=early|default|late`.
-- **Customizer 2.0**: Live width scrubber (50–180 cols), Claude Code / Antigravity host switcher, self-hosted monospace Google Fonts (`JetBrains Mono`, `Fira Code`, `IBM Plex Mono`), Command Import, Gateway/Budget preview, and live `motion=on` climb preview.
+- **20 battery shapes & 18 looks**: Includes `spark` (rolling burn-velocity sparkline), `vu` (audio VU meter), `fuse` (burning fuse), and `ascii` (pure 7-bit ASCII) shapes, plus `split`, `dev`, and `pulse` looks.
+- **Standalone terminal forms (zero LLM tokens)**: Run `juice status` (visual battery dashboard, `--all`, `--watch`, `--check`, `--history`), `juice status --oneline`, `juice status --tmux`, `juice status --json`, `juice history`, `juice looks --color`, and `juice preview --width 80`.
+- **Burst pace detection, 24-hour clocks & sensitivity presets**: Rolling burn-burst warnings catch sudden spikes after idle days; pick `clock=24h`, `resets=countdown|clock`, `alerts=early|default|late`, and `notify=off|bell|os`.
+- **Interactive Web Customizer + Quota & Pace Simulator**: Live width scrubber (50–180 cols + `80`/`110`/`Full` presets), Stress test, expandable **Simulate quota & pace** sliders (test green → amber → red and burst spikes live), Claude Code / Antigravity host switcher, custom contrast auto-fix, self-hosted monospace fonts, Command Import, and live `motion=on` climb preview.
 
 ## Is it for you?
 

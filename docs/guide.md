@@ -129,8 +129,13 @@ Set with `marks=classic` (`!` / `!!`), `marks=faces` (`(^_^)` / `(-_-;)` / `(@_@
 Use juice anywhere outside the chat prompt using your local cached readings (zero network calls, zero LLM tokens). After `/juice setup`, run the update-proof launcher (`node ~/.claude/juice.mjs ...` or `node ~/.gemini/antigravity-cli/juice.mjs ...`), or alias it to `juice` (see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal)):
 
 ```bash
-juice status                       # rich dashboard (Claude Code)
-juice --host antigravity status    # rich dashboard (both Gemini + 3P pools)
+juice status                       # visual battery dashboard (Claude Code)
+juice status --all                 # Claude Code + Antigravity CLI side by side
+juice status --watch 5 --all       # live auto-refreshing local dashboard (q / Ctrl+C to quit)
+juice status --check               # exit code 0 ok / 1 warn / 2 crit (for scripts & hooks)
+juice status --history             # include rolling burn timeline & rate analytics
+juice history --all                # standalone burn curves, avg & peak %/hr (zero network calls)
+juice profile save desk            # save current visual setup; switch later with `juice profile use desk`
 juice status --tmux                # native tmux #[fg=...] status-right string
 juice status --oneline --width 60  # Starship / Zsh / Bash / PowerShell prompt
 juice status --json                # Waybar, SketchyBar, Polybar, scripts

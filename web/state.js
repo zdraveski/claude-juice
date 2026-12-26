@@ -5,6 +5,7 @@
 import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, sanitize, applySet, toPair, parseLink, toCommand, encodeLink, readability } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { render } from '../plugin/src/render/index.js';
+import { assess, memLevel } from '../plugin/src/render/limits.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { strip } from '../plugin/src/render/ansi.js';
 import { SAMPLES, withAccount, withHost } from '../plugin/src/samples.js';
@@ -172,13 +173,13 @@ export function importCommand(st, text) {
   const pairs = stripped.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g)?.map((t) =>
     t.replace(/^(['"])(.*)\1$/, '$2').replace(/^([^=]+)=(['"])(.*)\2$/, '$1=$3')
   ) ?? [];
-  const hadRestricted = pairs.some((p) => /^(?:fable|badges)=/i.test(p));
-  const safePairs = pairs.filter((p) => !/^(?:fable|badges)=/i.test(p));
+  const hadRestricted = pairs.some((p) => /^(?:fable|badges|notify)=/i.test(p));
+  const safePairs = pairs.filter((p) => !/^(?:fable|badges|notify)=/i.test(p));
   if (!safePairs.length || !safePairs.some((p) => p.includes('='))) {
     return {
       ok: false, st,
       error: hadRestricted
-        ? 'fable and badges can only be changed inside your CLI for security.'
+        ? 'fable and badges (plus notify) can only be changed inside your CLI for security.'
         : 'Paste a /juice set key=value command or customizer link.',
     };
   }
@@ -186,7 +187,7 @@ export function importCommand(st, text) {
     const r = applySet(sanitize({}, { allowBadges: false }).settings, safePairs);
     if (!r.chosen.length) return { ok: false, st, error: r.warnings[0] || 'No valid settings found in that command.' };
     const flags = Object.fromEntries(CHOSEN_KEYS.map((k) => [`${k}Chosen`, r.chosen.includes(k)]));
-    const warnings = hadRestricted ? ['Skipped fable/badges (CLI-only for security).', ...r.warnings] : r.warnings;
+    const warnings = hadRestricted ? ['Skipped fable/badges/notify (CLI-only for security).', ...r.warnings] : r.warnings;
     return { ok: true, st: fromSettings(r.settings, flags), warnings };
   } catch (e) {
     return { ok: false, st, error: e?.message || 'Could not read that command.' };
@@ -195,6 +196,7 @@ export function importCommand(st, text) {
 
 // ---------- the preview ----------
 export const WIDTHS = { small: 80, medium: 120, wide: 400 };
+export const SIM_DEFAULTS = Object.freeze({ memory: 64, session: 47, sessionLeftMin: 130, week: 52, weekLeftHr: 74, burst: false });
 export const FONTS = {
   jetbrains: { name: 'JetBrains Mono', stack: "'JetBrains Mono',Consolas,'Cascadia Mono',Menlo,monospace" },
   fira: { name: 'Fira Code', stack: "'Fira Code',Consolas,'Cascadia Mono',Menlo,monospace" },
@@ -207,6 +209,9 @@ export const termOf = (s, view) => (s.terminal === 'auto' ? view.term : s.termin
 export const terminalOf = (s, view, columns, { animate = false } = {}) => ({
   columns, theme: termOf(s, view), ends: s.ends === 'plain' ? 'plain' : 'round', colorDepth: s.truecolor === 'off' ? '256' : 'truecolor', animate,
 });
+const burstHistory = (nowMs, used, resetsMs) => (used >= 20 && used < 100
+  ? [[nowMs - 15 * 60_000, Math.max(0, used - 18), resetsMs], [nowMs - 5 * 60_000, Math.max(0, used - 6), resetsMs], [nowMs, used, resetsMs]]
+  : undefined);
 export function sampleOf(view, nowOverride) {
   const host = view.host === 'antigravity' ? 'antigravity' : 'claude';
   let data = withHost(SAMPLES[view.state] ?? SAMPLES.busy, host);
@@ -214,7 +219,37 @@ export function sampleOf(view, nowOverride) {
   if (view.model) data = { ...data, model: { name: view.model, isFable: host !== 'antigravity' && view.model.startsWith('Fable') } };
   if (view.badge) data = { ...data, badges: ['[api-v2]'] };
   if (nowOverride instanceof Date) data = { ...data, now: nowOverride };
+  if (view.sim && typeof view.sim === 'object') {
+    const sim = { ...SIM_DEFAULTS, ...view.sim };
+    const nowMs = data.now.getTime();
+    const limits = { ...data.limits };
+    if (limits.session) {
+      const resetsMs = nowMs + Math.max(10, Math.min(295, Number(sim.sessionLeftMin) || 130)) * 60_000;
+      const used = Math.max(0, Math.min(100, Math.round(Number(sim.session) || 0)));
+      const history = sim.burst ? burstHistory(nowMs, used, resetsMs) : undefined;
+      limits.session = { ...limits.session, used, resetsAt: new Date(resetsMs), ...(history ? { history } : { history: undefined }) };
+    }
+    if (limits.week) {
+      const resetsMs = nowMs + Math.max(2, Math.min(166, Number(sim.weekLeftHr) || 74)) * 3600_000;
+      const used = Math.max(0, Math.min(100, Math.round(Number(sim.week) || 0)));
+      const history = sim.burst ? burstHistory(nowMs, used, resetsMs) : undefined;
+      limits.week = { ...limits.week, used, resetsAt: new Date(resetsMs), ...(history ? { history } : { history: undefined }) };
+    }
+    const mem = Math.max(0, Math.min(100, Math.round(Number(sim.memory) || 0)));
+    data = { ...data, memoryUsed: mem, tokens: data.tokens ? { ...data.tokens, used: Math.round((mem / 100) * data.tokens.size) } : data.tokens, limits };
+  }
   return data;
+}
+// Live pace/burst telemetry for the customizer's Quota & Pace Simulator.
+export function simTelemetry(s, view) {
+  const data = sampleOf(view), alerts = s.alerts ?? 'default';
+  const memUsed = Number.isFinite(data.memoryUsed) ? data.memoryUsed : 0;
+  return {
+    alerts,
+    memory: { used: memUsed, level: memLevel(memUsed, alerts) },
+    session: data.limits.session ? assess(data.limits.session, data.now, alerts) : null,
+    week: data.limits.week ? assess(data.limits.week, data.now, alerts) : null,
+  };
 }
 // A battery the preview's plan/host has no limit for can't be switched on; memory is every plan's.
 export const offered = (view, id) => id === 'memory' || id in sampleOf(view).limits;

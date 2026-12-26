@@ -4,6 +4,19 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code (or Antigravity CLI).
 
+## 2.1.0 (2026-12-26)
+
+[Changes since 2.0.2](https://github.com/zdraveski/claude-juice/compare/v2.0.2...v2.1.0)
+
+### Added
+
+- **Named profiles (`juice profile`)**: Save, list, switch, and delete named visual presets (`juice profile save desk`, `juice profile use laptop`, `juice profile list [--json]`, `juice profile delete <name> --yes`) stored in `juice-profiles.json`. Profiles store visual settings only and always preserve local `fable`, `notify`, and `badges`.
+- **Upgraded `juice status` dashboard**: Renders real visual battery bars beside each limit row (following your chosen battery style, colours, and `NO_COLOR`), plus `--all` (Claude Code and Antigravity CLI side by side across dashboard, `--oneline`, `--tmux`, and `--json`), `--watch [seconds]` (live auto-refreshing local terminal view with `q`/`Ctrl+C` exit), `--check` (scriptable exit codes `0` ok / `1` warning / `2` critical), `--history` (inline burn timeline), and `--notify[=bell|os]`.
+- **Burn timeline & usage analytics (`juice history`)**: Visualize local rolling burn history from `lastseen.json` with zero network calls—Unicode/ASCII burn curves, total delta, average & peak burn rate (`%/hr`), active burst detection, and `--all` / `--json` output.
+- **Proactive edge-triggered threshold alerts (`notify=off|bell|os`)**: Opt-in local setting (`notify=bell` for terminal bell or `notify=os` for native macOS/Linux/Windows desktop notifications) that fires once when a limit escalates (`ok → warn` or `warn → crit`) within a window without spamming on every refresh. Excluded from shared links, profiles, and `import` for security, with zero hot-path overhead when `notify=off`.
+- **Interactive Quota & Pace Simulator in the Web Customizer**: Collapsible live simulator inside the hero workbench with native sliders for Memory, Session, Weekly, and reset countdowns, a `Burst spike` toggle, synced `Balanced`/`Early`/`Relaxed` alert sensitivity controls, and live pace/run-out telemetry—so you can test green → amber → red thresholds in real time.
+- **Standalone launcher health checks in `/juice doctor`**: `/juice doctor` and `doctor --json` now verify `~/.claude/juice.mjs` / `~/.gemini/antigravity-cli/juice.mjs` health (missing, wrong host, or outdated target), backed by permanent Claude Code and Antigravity upgrade/restore E2E tests in `scripts/e2e.mjs`.
+
 ## 2.0.2 (2026-12-26)
 
 [Changes since 2.0.1](https://github.com/zdraveski/claude-juice/compare/v2.0.1...v2.0.2)

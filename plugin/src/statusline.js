@@ -11,6 +11,8 @@ import { remember } from './lastseen.js';
 import { readGitBranch } from './git.js';
 import { normalize } from './data.js';
 import { render } from './render/index.js';
+import { assess } from './render/limits.js';
+import { limitNote } from './render/words.js';
 import { strip, dim, vis, cut } from './render/ansi.js';
 import { upgradeLauncher } from './launcher-file.js';
 
@@ -63,6 +65,40 @@ export async function runStatusLine({ stdinText, env, now, platform, spawnDetach
     const terminal = detectTerminal({ env, settings, claudeTheme: () => readClaudeTheme(p.claudeSettings), width: stdin?.terminal_width });
     // Only the real line moves, and only with motion on: each climb needs a refresh every second (Antigravity has no 1s timer).
     const { text } = render(data, settings, { ...terminal, animate: !isAgy && settings.motion === 'on' });
+
+    // Opt-in edge-triggered threshold alerts: notify.js is lazy-loaded ONLY when notify !== 'off' (+0 ms when off).
+    if (settings.notify && settings.notify !== 'off' && data.limits) {
+      try {
+        const { evaluateAlerts, sendNotifications } = await import('./notify.js');
+        const alertsMode = settings.alerts ?? 'default';
+        const noteOpts = { clockMode: settings.clock ?? 'auto', resetsMode: settings.resets ?? 'auto' };
+        const buckets = [];
+        const addBucket = (key, label, lim) => {
+          if (!lim) return;
+          const a = assess(lim, now, alertsMode);
+          buckets.push({
+            key, label, used: a.used, level: a.level,
+            resetsAtMs: a.resetsAt?.getTime() ?? null,
+            note: limitNote(a, now, noteOpts).text,
+          });
+        };
+        const poolPfx = isAgy ? `${data.pool === '3p' ? '3p' : 'gemini'}:` : '';
+        const labelPfx = isAgy && data.hasBothPools ? (data.pool === '3p' ? '3P ' : 'Gemini ') : '';
+        addBucket(`${p.host}:${poolPfx}session`, `${labelPfx}Session`, data.limits.session);
+        addBucket(`${p.host}:${poolPfx}week`, `${labelPfx}Weekly`, data.limits.week);
+        if (!isAgy && data.limits.fable) addBucket('claude:fable', data.limits.fable.scopeName ? `${data.limits.fable.scopeName} weekly` : 'Fable weekly', data.limits.fable);
+        if (!isAgy && data.account === 'gateway' && data.limits.budget) addBucket('claude:budget', 'Budget', data.limits.budget);
+        if (isAgy && data.otherPool?.items?.length) {
+          const og = data.otherPool.group === '3p' ? '3p' : 'gemini';
+          const oLabel = og === '3p' ? '3P' : 'Gemini';
+          for (const oc of data.otherPool.items) {
+            addBucket(`antigravity:${og}:${oc.kind}`, `${oLabel} ${oc.kind === 'week' ? 'Weekly' : 'Session'}`, oc);
+          }
+        }
+        const transitions = evaluateAlerts(p, buckets, now);
+        if (transitions.length) sendNotifications(transitions, { mode: settings.notify, platform, env });
+      } catch {}
+    }
 
     // Only subscribers have these limits, so nobody else's login is sent to Anthropic for nothing.
     if (!isAgy && data.account === 'subscriber' && fetched.due && takeLock(p, FABLE_REFRESH.lock, now, FABLE_REFRESH.holdMs)) {
