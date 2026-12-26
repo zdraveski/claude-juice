@@ -120,10 +120,14 @@ const fixedPill = ({ st, view }, k) => {
   return `<button class="pill" type="button" data-show="${k}" aria-pressed="${st.s.show.includes(k)}" aria-describedby="d-${k}">${SHOW[k][0]}</button><span class="sr" id="d-${k}">${esc(desc)}</span>`;
 };
 
+const ICON_GRIP = '<svg viewBox="0 0 12 16" width="12" height="16" aria-hidden="true"><circle cx="3.5" cy="4" r="1.2" fill="currentColor"/><circle cx="8.5" cy="4" r="1.2" fill="currentColor"/><circle cx="3.5" cy="8" r="1.2" fill="currentColor"/><circle cx="8.5" cy="8" r="1.2" fill="currentColor"/><circle cx="3.5" cy="12" r="1.2" fill="currentColor"/><circle cx="8.5" cy="12" r="1.2" fill="currentColor"/></svg>';
+const ICON_UP = '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5L7 5l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_DOWN = '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M3.5 5.5L7 9l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 function batRow({ st, view }, k, i, n) {
   const ok = offered(view, k), agyFable = view.host === 'antigravity' && k === 'fable', on = !agyFable && st.s.show.includes(k), name = SHOW[k][0];
-  return `<div class="brow${agyFable ? ' na' : ''}" draggable="${!agyFable}" data-bat="${k}"><span class="grip" aria-hidden="true">⋮⋮</span><div class="txt"><div class="t" id="lbl-${k}">${name}</div><div class="d" id="d-${k}">${noteOf(k, view)}</div></div>`
-    + `<button class="mv" type="button" data-move="${k}" data-dir="-1" aria-label="Move ${name} up"${i === 0 || agyFable ? ' disabled' : ''}>▲</button><button class="mv" type="button" data-move="${k}" data-dir="1" aria-label="Move ${name} down"${i === n - 1 || agyFable ? ' disabled' : ''}>▼</button>`
+  return `<div class="brow${agyFable ? ' na' : ''}" draggable="${!agyFable}" data-bat="${k}"><span class="grip" aria-hidden="true">${ICON_GRIP}</span><div class="txt"><div class="t" id="lbl-${k}">${name}</div><div class="d" id="d-${k}">${noteOf(k, view)}</div></div>`
+    + `<button class="mv" type="button" data-move="${k}" data-dir="-1" aria-label="Move ${name} up"${i === 0 || agyFable ? ' disabled' : ''}>${ICON_UP}</button><button class="mv" type="button" data-move="${k}" data-dir="1" aria-label="Move ${name} down"${i === n - 1 || agyFable ? ' disabled' : ''}>${ICON_DOWN}</button>`
     + `<button class="pill tog" type="button" data-show="${k}" aria-pressed="${on}" aria-labelledby="lbl-${k}" aria-describedby="${ok ? `d-${k}` : `why-${k}`}"${ok ? '' : ' disabled'}>${agyFable ? 'N/A' : on ? 'On' : 'Off'}</button></div>`;
 }
 
@@ -143,7 +147,7 @@ const swatch = (set) => set.map((c) => `<i style="background:${esc(c)}"></i>`).j
 // How easy a colour is to read on the shown terminal: the same bar juice holds its own colours to.
 export function ratioMark(hex, term) {
   const { ratio, level } = readability(hex, term);
-  return { cls: level === 'hard' ? ' bad' : level === 'faint' ? ' faint' : '', text: `${{ hard: 'Hard to read here', faint: 'A little faint', ok: 'Easy to read' }[level]} (${ratio.toFixed(1)}:1)` };
+  return { level, cls: level === 'hard' ? ' bad' : level === 'faint' ? ' faint' : '', text: `${{ hard: 'Hard to read here', faint: 'A little faint', ok: 'Easy to read' }[level]} (${ratio.toFixed(1)}:1)` };
 }
 export const ownSwatch = (st, term) => swatch(st.customs[term]);
 
@@ -154,7 +158,7 @@ export function colourSection({ st, view }) {
   const mine = `<button class="own" type="button" data-preset="custom" aria-pressed="${own}"><span class="wheel" aria-hidden="true"></span><span class="ot"><b>Make your own colours</b><small>Pick each of the four colours yourself</small></span><span class="sw big" aria-hidden="true" data-ownsw>${ownSwatch(st, t)}</span></button>`;
   const pickers = own ? `<div class="custom"><div class="customhead"><p class="note" id="customfor">Your own colours for the ${t} terminal</p>${st.s.terminal === 'auto' ? seg('Edit palette for', 'term', [['dark', 'Dark'], ['light', 'Light']], view.term) : ''}</div>${COLOR_NAMES.map((name, i) => {
     const hex = st.customs[t][i], m = ratioMark(hex, t);
-    return `<div class="cp"><input type="color" id="custom-${i}" data-custom="${i}" value="${esc(hex)}" aria-label="${name} colour"><span class="cl"><label for="custom-${i}">${name}</label><input type="text" class="hex" data-hex="${i}" value="${esc(hex)}" aria-label="${name} hex" maxlength="7" spellcheck="false" autocomplete="off"><span class="ratio${m.cls}" data-ratio="${i}">${m.text}</span></span></div>`;
+    return `<div class="cp"><input type="color" id="custom-${i}" data-custom="${i}" value="${esc(hex)}" aria-label="${name} colour"><span class="cl"><label for="custom-${i}">${name}</label><span class="hexrow"><input type="text" class="hex" data-hex="${i}" value="${esc(hex)}" aria-label="${name} hex" maxlength="7" spellcheck="false" autocomplete="off"><button type="button" class="fixc" data-fixc="${i}" aria-label="Auto-fix ${name} contrast"${m.level === 'ok' ? ' hidden' : ''}>Fix</button></span><span class="ratio${m.cls}" data-ratio="${i}">${m.text}</span></span></div>`;
   }).join('')}</div>` : '';
   return `<div class="cols" role="group" aria-label="Colour presets">${sets}</div>${mine}${pickers}`;
 }
