@@ -5,10 +5,14 @@ name: tests
 
 on:
   push:
-    branches: ['**'] # not tags: a version tag runs these through release.yml instead
+    branches: [main] # PRs run pull_request (avoids duplicate runs); tags run through release.yml
   pull_request:
   workflow_dispatch: # a "Run workflow" button on the Actions tab
   workflow_call: # lets release.yml run every test before it publishes
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read # it only reads the code
@@ -59,6 +63,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - run: npm i -g playwright@1.65.0 # pinned, so a new release can't turn this red on its own
+      - run: npm i -g playwright@1.66.1 # pinned, so a new release can't turn this red on its own
       - run: playwright install --with-deps chromium
       - run: node scripts/check-customizer.js

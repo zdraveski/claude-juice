@@ -10,7 +10,7 @@ The plugin store serves whatever is newest on `main` (the marketplace entry is `
 once and under whatever version number `main` says. So:
 
 - `main` is protected by the ruleset `main` (id 26291212): a change reaches it only through a pull request whose 7 GitHub checks pass (3 systems × Node 24 and 26, plus `customizer`, the browser checks), docs included.
-  Work on a branch; GitHub runs the tests on every branch.
+  Work on a branch and open a pull request; GitHub runs the tests on every pull request and on `main`.
 - When the test matrix changes, change the ruleset's required checks in the same pull request: a required check that no longer runs blocks every merge.
 - Code reaches `main` only at a release: merge the pull request with the version raised and its CHANGELOG entry in one go
   (then tag it, step 1 below).
