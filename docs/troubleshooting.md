@@ -11,7 +11,7 @@ When juice itself hits a problem, the status line prints `juice: /juice doctor` 
 ### Claude Code or Antigravity CLI doesn't know `/juice`
 
 1. In Claude Code, run `/reload-plugins`, or restart `claude`.
-2. In Antigravity CLI, make sure the contents of `plugin/` (not the repo root—`bin/juice.js` and `.antigravity-plugin/plugin.json` must sit directly inside the plugin folder) are installed at `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`, or via `agy plugin install ./plugin`) and that the plugin isn't disabled in `~/.gemini/config/config.json`, then restart `agy`.
+2. In Antigravity CLI, if you already installed juice in Claude Code you can run `agy plugin import claude`; otherwise make sure the contents of `plugin/` (not the repo root—`bin/juice.js` and `.antigravity-plugin/plugin.json` must sit directly inside the plugin folder) are installed at `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`, or via `agy plugin install ./plugin`) and that the plugin isn't disabled in `~/.gemini/config/config.json`, then restart `agy`.
 
 ### `juice: command not found` in a terminal
 
@@ -68,7 +68,7 @@ Switch to the Two-row layout designed for 80–110 col panes: `/juice set look=s
 ## Update, reset, undo and uninstall
 
 - **Update (Claude Code)**: update juice in `/plugin`, then restart Claude Code.
-- **Update (Antigravity CLI)**: re-run `agy plugin install ./plugin` from a clone (or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/`, not the repo root), then restart `agy`.
+- **Update (Antigravity CLI)**: re-run `agy plugin import claude` (after updating juice in Claude Code), re-run `agy plugin install ./plugin` from a clone, or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/` (not the repo root), then restart `agy`.
 - **Reset visual settings**: `/juice reset` (preserves Fable and badges).
 - **Undo**: `/juice restore` puts your old status line back and deletes `juice-statusline.mjs` and `juice.mjs`.
 - **Full uninstall (Claude Code)**: run `/juice restore`, uninstall juice in `/plugin`, and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.claude`.

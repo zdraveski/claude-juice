@@ -47,6 +47,6 @@ Node 24 or newer (`node --version`).
 ## How do I update, reset or remove it?
 
 - **Update (Claude Code)**: open `/plugin`, update juice, and restart Claude Code.
-- **Update (Antigravity CLI)**: re-run `agy plugin install ./plugin` from a clone (or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/`, not the repo root), then restart `agy`.
+- **Update (Antigravity CLI)**: re-run `agy plugin import claude` (after updating juice in Claude Code), re-run `agy plugin install ./plugin` from a clone, or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/` (not the repo root), then restart `agy`.
 - **Reset look & visual settings**: `/juice reset` (keeps Fable and badges).
 - **Remove**: run `/juice restore`, then uninstall in `/plugin` (Claude Code) or remove the Antigravity plugin via `agy plugin uninstall juice` / deleting `~/.gemini/config/plugins/juice`. See [Troubleshooting](troubleshooting.md#update-reset-undo-and-uninstall).
