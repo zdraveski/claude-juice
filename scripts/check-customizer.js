@@ -1288,3 +1288,51 @@ test('mobile sheet & scrim stack above header, sticky chosen has zero overlap, c
     assert.equal(moreNames.desc, 'hint-motion');
   }
 });
+
+test('workbench width snaps, Stress test toggle, custom contrast Fix, Antigravity install commands, and 1440px alignment', async () => {
+  const { page, errors } = await open(1440);
+  await grant(page);
+
+  // Single-row #bar at 1440px and exact #tnav alignment with #s-show.
+  const layout = await page.evaluate(() => ({
+    barH: document.getElementById('bar').getBoundingClientRect().height,
+    tnavX: document.querySelector('#tnav button:nth-of-type(1)').getBoundingClientRect().x,
+    showX: document.getElementById('s-show').getBoundingClientRect().x,
+  }));
+  assert.ok(layout.barH <= 68, `1440px #bar should stay one row (<=68px), got ${layout.barH}px`);
+  assert.ok(Math.abs(layout.tnavX - layout.showX) <= 1, `#tnav x=${layout.tnavX} vs #s-show x=${layout.showX}`);
+
+  // Width snap buttons update width without changing command.
+  const beforeCmd = await cmd(page);
+  await page.click('[data-wsnap="80"]');
+  assert.equal(await page.textContent('#wval'), '80 cols');
+  assert.equal(await page.getAttribute('[data-wsnap="80"]', 'aria-pressed'), 'true');
+  assert.equal(await cmd(page), beforeCmd);
+  await page.click('[data-wsnap="180"]');
+  assert.equal(await page.textContent('#wval'), 'Full');
+
+  // Stress test toggles critical red Almost out state and restores prior state.
+  await page.click('#stress');
+  assert.equal(await page.getAttribute('#stress', 'aria-pressed'), 'true');
+  assert.ok((await page.innerHTML('#hterm')).includes(rgbOf(PRESETS.claude.dark[2])));
+  assert.equal(await page.locator('#pv [data-state][aria-pressed=true]').count(), 0);
+  await page.click('#stress');
+  assert.equal(await page.getAttribute('#stress', 'aria-pressed'), 'false');
+  assert.equal(await page.getAttribute('#pv [data-state=busy]', 'aria-pressed'), 'true');
+
+  // Auto-fix contrast button appears on low-contrast custom colour and fixes to Easy to read.
+  await page.click('[data-preset=custom]');
+  await page.fill('[data-hex="0"]', '#353550');
+  assert.equal(await page.locator('[data-fixc="0"]').isVisible(), true);
+  await page.click('[data-fixc="0"]');
+  assert.equal(await page.locator('[data-fixc="0"]').isVisible(), false);
+  assert.match(await page.textContent('[data-ratio="0"]'), /^Easy to read/);
+
+  // Antigravity Install dialog includes import, install, and setup copyable commands.
+  await page.click('#inst');
+  await page.click('#install [data-host=antigravity]');
+  assert.equal(await page.locator('#install #inst-agy [data-copy]').count(), 3);
+  await page.click('[data-copy=install-agy0]');
+  assert.equal(await clip(page), 'agy plugin import claude');
+  assert.deepEqual(errors, []);
+});

@@ -1,7 +1,7 @@
 // The customizer page: the shell, the Install dialog, the Workbench hero, the look list, Fine-tune and the phone sheet.
 // All drawing of the status line is done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
-import { arrive, tabRecord, reset, baseFor, previewOf, sampleOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, importCommand, FONTS } from './state.js';
+import { arrive, tabRecord, reset, baseFor, previewOf, sampleOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, fixContrastHex, importCommand, FONTS } from './state.js';
 import { spokenText, htmlOf, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,7 @@ const urlHost = () => (new URLSearchParams(location.search).get('host') === 'ant
 let { st, start, mine, base, yours, damaged } = here(); // mine: what came in, kept for the Yours row even after Reset
 let undoSnap = null;
 let filter = 'all';
+let preStressState = 'busy';
 const initHost = urlHost();
 const view = {
   host: initHost,
@@ -95,15 +96,30 @@ function syncSlider() {
   sl.style.setProperty('--control-value', sl.value);
   sl.setAttribute('aria-valuetext', view.cols ? `${view.cols} columns` : view.width === 'wide' ? 'Full width' : `${val} columns`);
   $('wval').textContent = view.cols ? `${view.cols} cols` : view.width === 'wide' ? 'Full' : `${val} cols`;
+  document.querySelectorAll('[data-wsnap]').forEach((b) => {
+    const snap = Number(b.dataset.wsnap);
+    const active = snap >= 180 ? (!view.cols && view.width === 'wide') : (view.cols === snap || (!view.cols && snap === 80 && view.width === 'small'));
+    b.setAttribute('aria-pressed', String(active));
+  });
+  $('stress')?.setAttribute('aria-pressed', String(view.state === 'trouble'));
   document.querySelectorAll('[data-pwidth]').forEach((b) => b.setAttribute('aria-pressed', String(!view.cols && b.dataset.pwidth === view.width)));
 }
 
 function syncHeroOverflow() {
   const el = $('hterm'), wrap = $('htermwrap');
   if (!el || !wrap) return;
-  wrap.classList.toggle('more-r', el.scrollWidth > el.clientWidth + 1 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  const over = el.scrollWidth > el.clientWidth + 1;
+  wrap.classList.toggle('more-l', over && el.scrollLeft > 1);
+  wrap.classList.toggle('more-r', over && el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
 }
 $('hterm').addEventListener('scroll', syncHeroOverflow, { passive: true });
+$('hterm').addEventListener('wheel', (e) => {
+  const el = $('hterm');
+  if (!el || el.scrollWidth <= el.clientWidth + 1 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (!e.shiftKey) return;
+  el.scrollLeft += e.deltaY;
+  e.preventDefault();
+}, { passive: false });
 
 function drawHeroOnly() {
   const s = st.s;
@@ -174,7 +190,7 @@ const copy = (text, b) => copyText(text).then((ok) => {
 });
 
 const idleCopyNote = () => (view.copyMode === 'cli'
-  ? 'Then run it in your terminal (zero LLM tokens)'
+  ? `Run in terminal (or via ${view.host === 'antigravity' ? '~/.gemini/antigravity-cli/juice.mjs' : '~/.claude/juice.mjs'})`
   : `Then paste it into ${hostLabel()} and press Enter`);
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 let cnoteTimer;
@@ -202,12 +218,13 @@ const dialog = $('install');
 $('inst').addEventListener('click', () => { clearTimeout(noteTimer); $('dnote').textContent = ''; syncHostUi(); dialog.showModal(); });
 $('install-close').addEventListener('click', () => dialog.close());
 if (!('closedBy' in HTMLDialogElement.prototype)) {
-  dialog.addEventListener('click', (e) => {
-    if (e.target !== dialog) return;
+  const outside = (e) => {
     const r = dialog.getBoundingClientRect();
-    if (r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right) return;
-    dialog.close();
-  });
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+  dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) dialog.close(); });
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-copy]');
@@ -217,7 +234,7 @@ document.addEventListener('click', (e) => {
 document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); $('side').focus(); });
 
 // ---------- focus, kept ----------
-const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'undo', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'phost', 'pstate', 'pplan', 'pwidth', 'pmodel', 'pfont', 'pbadge', 'host', 'cmode'];
+const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'undo', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'fixc', 'wsnap', 'stress', 'phost', 'pstate', 'pplan', 'pwidth', 'pmodel', 'pfont', 'pbadge', 'host', 'cmode'];
 const PAIR = { k: 'v', move: 'dir' };
 function focusKey() {
   const el = document.activeElement, k = el?.dataset && KEYS.find((x) => x in el.dataset);
@@ -358,6 +375,30 @@ document.addEventListener('click', (e) => {
   if (d.k) { undoSnap = null; st = choose(st, d.k, d.v); changed([base]); return; }
   if (d.host || d.phost) { setHost(d.host || d.phost); return; }
   if (d.cmode) { view.copyMode = d.cmode; $('cnote').textContent = idleCopyNote(); draw(); return; }
+  if (d.wsnap) {
+    const v = Number(d.wsnap);
+    if (v >= 180) { view.cols = null; view.width = 'wide'; }
+    else { view.cols = v; view.width = v <= 90 ? 'small' : 'medium'; }
+    draw();
+    return;
+  }
+  if ('stress' in d) {
+    if (view.state === 'trouble') view.state = preStressState;
+    else { preStressState = view.state; view.state = 'trouble'; }
+    viewChanged();
+    say(view.state === 'trouble' ? 'Previewing almost out warnings' : 'Previewing normal limits');
+    return;
+  }
+  if (d.fixc !== undefined) {
+    const idx = Number(d.fixc), t = termOf(st.s, view);
+    const fixed = fixContrastHex(st.customs[t][idx], t);
+    syncCustomLive(t, idx, fixed, false);
+    const hexEl = document.querySelector(`[data-hex="${idx}"]`), colEl = document.querySelector(`[data-custom="${idx}"]`);
+    if (hexEl) hexEl.value = fixed;
+    if (colEl) colEl.value = fixed;
+    say('Contrast boosted for readability');
+    return;
+  }
   if (d.pbadge) { view.badge = d.pbadge === 'on'; viewChanged(); return; }
   if (!(d.chip || d.term || d.state || d.pstate || d.pplan || d.pwidth)) return;
   if (d.chip) filter = d.chip;
@@ -431,7 +472,12 @@ function syncCustomLive(t, idx, hex, fromHex) {
   st = setCustom(st, t, idx, hex);
   const peer = document.querySelector(fromHex ? `[data-custom="${idx}"]` : `[data-hex="${idx}"]`);
   if (peer) { peer.value = st.customs[t][idx]; peer.removeAttribute('aria-invalid'); }
-  document.querySelectorAll('[data-ratio]').forEach((el) => { const m = ratioMark(st.customs[t][el.dataset.ratio], t); el.className = `ratio${m.cls}`; el.textContent = m.text; });
+  document.querySelectorAll('[data-ratio]').forEach((el) => {
+    const i = el.dataset.ratio, m = ratioMark(st.customs[t][i], t);
+    el.className = `ratio${m.cls}`; el.textContent = m.text;
+    const fixBtn = document.querySelector(`[data-fixc="${i}"]`);
+    if (fixBtn) fixBtn.hidden = m.level === 'ok';
+  });
   const sw = document.querySelector('[data-ownsw]');
   if (sw) sw.innerHTML = ownSwatch(st, t);
   const j = $('json');

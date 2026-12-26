@@ -2,7 +2,7 @@
 // back on returns to its place), the colour-picker values per terminal, and whether the command must name settings
 // even at their neutral defaults. Each change returns a new state; every setting goes through schema's applySet,
 // so the page follows the same rules as /juice set. app.js draws it. The preview's own rules are at the end.
-import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, sanitize, applySet, toPair, parseLink, toCommand, encodeLink } from '../plugin/src/schema.js';
+import { SHOW_IDS, COLOR_KEYS as KEYS, LOOKS, sanitize, applySet, toPair, parseLink, toCommand, encodeLink, readability } from '../plugin/src/schema.js';
 import { PRESETS } from '../plugin/src/render/palette.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
@@ -139,6 +139,21 @@ export function setCustom(st, term, i, hex) {
   if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return st;
   const customs = { ...st.customs, [term]: st.customs[term].map((c, n) => (n === i ? hex : c)) };
   return put({ ...st, customs }, 'colors', asColors(customs));
+}
+// Nudges a low-contrast custom colour toward lighter (dark terminal) or darker (light terminal) while preserving hue
+// until it meets WCAG AA (>= 4.5:1) against the terminal background.
+export function fixContrastHex(hex, term) {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  if (readability(hex, term).level === 'ok') return hex.toLowerCase();
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const goal = term === 'light' ? 0 : 255;
+  const mix = (t) => '#' + rgb.map((c) => Math.round(c + (goal - c) * t).toString(16).padStart(2, '0')).join('');
+  let lo = 0, hi = 1, best = mix(1);
+  for (let step = 0; step < 12; step++) {
+    const mid = (lo + hi) / 2, cand = mix(mid);
+    if (readability(cand, term).level === 'ok') { best = cand; hi = mid; } else lo = mid;
+  }
+  return best;
 }
 
 // Import a pasted /juice set ... command, juice set ... command, or #c=... link safely (never sets fable or badges).

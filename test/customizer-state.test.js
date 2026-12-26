@@ -2,7 +2,7 @@
 // The page's wiring of each one is checked by scripts/check-customizer.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reset, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, importCommand, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
+import { reset, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, fixContrastHex, startFrom, previewOf, offered, sampleOf, terminalOf, fromSettings, importCommand, CHIPS, rowOf, pickRow, differs, baseFor, arrive, tabRecord } from '../web/state.js';
 import { render } from '../plugin/src/render/index.js';
 import { RESERVE } from '../plugin/src/render/fit.js';
 import { toCommand, hidesStyle, readability, applySet, encodeLink, DEFAULTS, LOOKS } from '../plugin/src/schema.js';
@@ -362,4 +362,13 @@ test('terminalOf honours truecolor=off with 256-colour depth and changes the liv
   assert.equal(terminalOf(full.s, VIEW, 120).colorDepth, 'truecolor');
   assert.equal(terminalOf(c256.s, VIEW, 120).colorDepth, '256');
   assert.notEqual(previewOf(c256.s, VIEW).text, previewOf(full.s, VIEW).text);
+});
+
+test('fixContrastHex lifts low-contrast colours to WCAG AA on dark and light terminals while preserving valid ones', () => {
+  const fixedDark = fixContrastHex('#303060', 'dark');
+  assert.equal(readability(fixedDark, 'dark').level, 'ok', `dark fix ${fixedDark}`);
+  const fixedLight = fixContrastHex('#d0e0ff', 'light');
+  assert.equal(readability(fixedLight, 'light').level, 'ok', `light fix ${fixedLight}`);
+  assert.equal(fixContrastHex('#7fd8a0', 'dark'), '#7fd8a0');
+  assert.equal(fixContrastHex('not-hex', 'dark'), 'not-hex');
 });
