@@ -6,12 +6,17 @@ Type `/juice` in Claude Code or Antigravity CLI (`agy`), then a command or plain
 
 ## Running `juice` from a terminal
 
-Plugin installs do not put `juice` on your `PATH` automatically. Run it with Node using your installed plugin folder:
+After `/juice setup`, juice writes a stable, update-proof CLI launcher right beside its status-line launcher—it automatically follows plugin updates without breaking tmux or shell aliases:
 
-- **Claude Code**: `node ~/.claude/plugins/cache/juice/juice/<version>/bin/juice.js status`
-- **Antigravity CLI**: `node ~/.gemini/config/plugins/juice/bin/juice.js status` (or `~/.agents/plugins/juice/bin/juice.js`)
+- **Claude Code**: `node ~/.claude/juice.mjs status` (on macOS/Linux, `~/.claude/juice.mjs` is also directly executable)
+- **Antigravity CLI**: `node ~/.gemini/antigravity-cli/juice.mjs status`
 
-To use bare `juice` anywhere, either run `npm link` once inside that plugin folder (it exposes `"bin": { "juice": "./bin/juice.js" }`) or define a shell alias / function pointing to `node "<plugin-folder>/bin/juice.js"`.
+To use bare `juice` anywhere, add a one-time shell alias or symlink to that launcher (unlike `npm link` inside a versioned plugin cache folder, this survives every `/plugin` update):
+
+- **Bash / Zsh**: `alias juice='node ~/.claude/juice.mjs'` (or `ln -s ~/.claude/juice.mjs ~/.local/bin/juice`)
+- **PowerShell**: `function juice { node "$HOME\.claude\juice.mjs" @args }`
+
+Before running `/juice setup`, you can still call the plugin directly with `node <plugin-folder>/bin/juice.js ...`.
 
 ## Commands
 

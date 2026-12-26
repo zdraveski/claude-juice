@@ -90,6 +90,7 @@ export function paths(env = process.env, opts = {}) {
     lastErrorFile: join(config, 'juice-cache', 'last-error.json'),
     backupFile: join(config, 'juice-backup.json'),
     launcherFile: join(config, 'juice-statusline.mjs'),
+    cliLauncherFile: join(config, 'juice.mjs'),
     claudeSettings: join(config, 'settings.json'),
   };
 }

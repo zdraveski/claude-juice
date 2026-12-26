@@ -1,10 +1,10 @@
 import { renameSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { readJson, writeJsonAtomic, writeJsonThroughLink, writeAtomic } from './cache.js';
+import { readJson, readText, writeJsonAtomic, writeJsonThroughLink, writeAtomic } from './cache.js';
 import { NOTHING_SHOWN } from './schema.js';
 import { loadSettings } from './settings.js';
-import { fwd, launcherTarget, launcherFor } from './launcher-file.js';
+import { fwd, launcherTarget, launcherFor, cliLauncherFor } from './launcher-file.js';
 import { inspectInstall, isJuice, samePath } from './install.js';
 import { hostInfo, hideHome } from './paths.js';
 
@@ -107,6 +107,9 @@ export function install(p, { pluginRoot, yes = false, platform = process.platfor
   if (stale && !yes) throw new NeedsConfirm('Your status line has changed since juice saved a copy of the old one, so juice changed nothing. Run setup again with --yes to save your current status line too (the earlier copy is kept under a new name) and switch to juice.');
 
   const launcher = launcherFor(pluginRoot, platform, p.host, p.globalConfig);
+  const cliLauncher = p.cliLauncherFile ? cliLauncherFor(pluginRoot, platform, p.host, p.globalConfig) : null;
+  let beforeCli = null;
+  if (p.cliLauncherFile) try { beforeCli = readText(p.cliLauncherFile); } catch {}
   // Said in every case below: what the launcher runs really changed, or it was missing or from an older juice.
   const before = s.launcher.text;
   const beforeTarget = before !== null ? launcherTarget(before) : null, afterTarget = launcherTarget(launcher);
@@ -140,15 +143,23 @@ export function install(p, { pluginRoot, yes = false, platform = process.platfor
   };
   // Written only once the old line is saved. A settings.json juice can't save must not leave the launcher pointing
   // at this copy of juice either.
+  const rollbackLaunchers = () => {
+    try { if (before === null) unlinkSync(p.launcherFile); else writeAtomic(p.launcherFile, before); } catch {}
+    if (p.cliLauncherFile) {
+      try { if (beforeCli === null) unlinkSync(p.cliLauncherFile); else writeAtomic(p.cliLauncherFile, beforeCli, { mode: 0o700 }); } catch {}
+    }
+  };
   try {
     writeAtomic(p.launcherFile, launcher);
+    if (cliLauncher) writeAtomic(p.cliLauncherFile, cliLauncher, { mode: 0o700 });
   } catch (e) {
+    rollbackLaunchers();
     rollbackBackup();
     throw e;
   }
   const save = (s) => {
     try { writeSettings(p, s); } catch (e) {
-      try { if (before === null) unlinkSync(p.launcherFile); else writeAtomic(p.launcherFile, before); } catch {}
+      rollbackLaunchers();
       rollbackBackup();
       throw e;
     }
@@ -218,6 +229,7 @@ export function restore(p, { env = process.env, platform = process.platform } = 
   writeSettings(p, old === null ? rest : { ...rest, statusLine: old });
   if (saved) try { unlinkSync(p.backupFile); } catch {} // the old line is back already: a stuck copy must not stop the rest
   try { unlinkSync(p.launcherFile); } catch {} // nothing runs it now; /juice setup writes it again
+  if (p.cliLauncherFile) try { unlinkSync(p.cliLauncherFile); } catch {}
   return [old !== null ? 'Your old status line is back.'
     : saved && backup.statusLine === null ? 'Removed juice. You had no status line before, so none is set now.'
     : damaged ? `Removed juice. Its saved copy of your old status line is damaged, so it couldn't be put back; it is still in ${hideHome(fwd(p.backupFile), env, platform)}.`

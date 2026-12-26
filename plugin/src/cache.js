@@ -74,7 +74,7 @@ export const writeJsonAtomic = (file, value, opts) => writeAtomic(file, JSON.str
 // including dangling symlinks whose target does not exist yet.
 export const writeJsonThroughLink = (file, value, opts) => writeJsonAtomic(resolveThroughLink(file), value, opts);
 
-const CONFIG_TMP = /^(?:settings\.json|juice\.json|juice-statusline\.mjs|juice-backup\.json)\..*\.(?:tmp|steal)$/;
+const CONFIG_TMP = /^(?:settings\.json|juice\.json|juice-statusline\.mjs|juice\.mjs|juice-backup\.json)\..*\.(?:tmp|steal)$/;
 // Temp and lock-steal files a killed write left. An hour old at least: another window may be writing one right now.
 export function sweepTemp(p) {
   removeOld(p.cacheDir, (f) => f.endsWith('.tmp') || f.endsWith('.steal'), 3600000);
@@ -83,7 +83,7 @@ export function sweepTemp(p) {
 
 // Written to a temp copy, then renamed into place, so a reader (another window's refresh) never sees half a file.
 // modeFrom: for a new file, the file whose permissions it should take (the old file's win when there is one).
-export function writeAtomic(file, text, { maxWaitMs = 2500, modeFrom } = {}) {
+export function writeAtomic(file, text, { maxWaitMs = 2500, modeFrom, mode } = {}) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   // Born private and created exclusively (wx), so not even the temp copy of a settings.json holding API keys is
   // readable by others or follows a pre-existing symlink; then it takes the old file's permissions (or modeFrom's).
@@ -97,7 +97,8 @@ export function writeAtomic(file, text, { maxWaitMs = 2500, modeFrom } = {}) {
     }
   }
   if (process.platform !== 'win32') {
-    for (const from of [file, modeFrom].filter(Boolean)) { try { chmodSync(tmp, statSync(from).mode & 0o777); break; } catch {} }
+    if (mode !== undefined) { try { chmodSync(tmp, mode); } catch {} }
+    else for (const from of [file, modeFrom].filter(Boolean)) { try { chmodSync(tmp, statSync(from).mode & 0o777); break; } catch {} }
   }
   const start = Date.now();
   for (;;) {

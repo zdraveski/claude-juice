@@ -4,6 +4,18 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code (or Antigravity CLI).
 
+## 2.0.2 (2026-12-26)
+
+[Changes since 2.0.1](https://github.com/zdraveski/claude-juice/compare/v2.0.1...v2.0.2)
+
+### Added
+
+- **Update-proof standalone CLI launcher (`juice.mjs`)**: `/juice setup` now writes a stable CLI launcher at `~/.claude/juice.mjs` (Claude Code) or `~/.gemini/antigravity-cli/juice.mjs` (Antigravity CLI) that follows plugin updates automatically, so `tmux` status bars, Starship prompts, and shell aliases never break when `/plugin` replaces a version folder. Existing installs automatically receive `juice.mjs` on their next refresh, and `/juice restore` cleans it up alongside `juice-statusline.mjs`.
+
+### Changed
+
+- **Install & CLI docs**: Documented `~/.claude/juice.mjs` / `~/.gemini/antigravity-cli/juice.mjs` (with one-time alias, symlink, and `tmux` snippets) and one-command Antigravity plugin import via `agy plugin import claude` for Claude Code users.
+
 ## 2.0.1 (2026-12-25)
 
 [Changes since 2.0.0](https://github.com/zdraveski/claude-juice/compare/v2.0.0...v2.0.1)

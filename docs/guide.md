@@ -126,7 +126,7 @@ Set with `marks=classic` (`!` / `!!`), `marks=faces` (`(^_^)` / `(-_-;)` / `(@_@
 
 ## Standalone terminal forms
 
-Use juice anywhere outside the chat prompt using your local cached readings (zero network calls, zero LLM tokens). Plugin installs do not add `juice` to `PATH` automatically—run `node <plugin>/bin/juice.js ...`, or link `juice` once with `npm link` / a shell alias (see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal)):
+Use juice anywhere outside the chat prompt using your local cached readings (zero network calls, zero LLM tokens). After `/juice setup`, run the update-proof launcher (`node ~/.claude/juice.mjs ...` or `node ~/.gemini/antigravity-cli/juice.mjs ...`), or alias it to `juice` (see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal)):
 
 ```bash
 juice status                       # rich dashboard (Claude Code)
@@ -142,9 +142,9 @@ In `~/.tmux.conf`:
 
 ```tmux
 set -g status-right-length 80
-set -g status-right '#(juice status --tmux --width 60)'
-# If `juice` is not on tmux's PATH, call Node with the full plugin path:
-# set -g status-right '#(node /path/to/plugin/bin/juice.js status --tmux --width 60)'
+set -g status-right '#(node ~/.claude/juice.mjs status --tmux --width 60)'
+# For Antigravity CLI:
+# set -g status-right '#(node ~/.gemini/antigravity-cli/juice.mjs status --tmux --width 60)'
 ```
 
 ## How the numbers and colours are worked out

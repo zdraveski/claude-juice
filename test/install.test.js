@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { paths, detectHost, isAgyPluginRoot, isClaudePluginRoot } from '../plugin/src/paths.js';
 import { install, restore, overrides } from '../plugin/src/setup.js';
 import { inspectInstall, isJuice, juiceCommand } from '../plugin/src/install.js';
-import { launcherFor, constant, fwd, agyPluginOf, upgradeLauncher } from '../plugin/src/launcher-file.js';
+import { launcherFor, cliLauncherFor, constant, fwd, agyPluginOf, upgradeLauncher } from '../plugin/src/launcher-file.js';
 import { resolveTarget, turnedOff } from '../plugin/bin/launcher.js';
 
 const ROOT = fileURLToPath(new URL('../plugin', import.meta.url)).replace(/[\\/]$/, '');
@@ -359,6 +359,7 @@ test('setup rolls back backup creation and aside rename if saving settings.json 
   assert.throws(() => install(blocked1, { pluginRoot: ROOT.replaceAll('\\', '/') }));
   assert.equal(existsSync(p1.backupFile), false, 'newly created backup rolled back');
   assert.equal(existsSync(p1.launcherFile), false, 'newly created launcher rolled back');
+  assert.equal(existsSync(p1.cliLauncherFile), false, 'newly created CLI launcher rolled back');
 
   // Stale backup with --yes: old backup was renamed aside, new backup written, then writeSettings fails -> old backup restored.
   const d2 = tmp(), p2 = paths({ CLAUDE_CONFIG_DIR: d2 });
@@ -380,6 +381,7 @@ test('setup rolls back backup creation and aside rename if saving settings.json 
   assert.equal(readFileSync(p2.backupFile, 'utf8'), origBackup, 'aside backup restored to juice-backup.json');
   assert.equal(readdirSync(d2).some((f) => /^juice-backup-\d+\.json$/.test(f)), false, 'no leftover aside backup file');
   assert.equal(existsSync(p2.launcherFile), false, 'newly created launcher rolled back');
+  assert.equal(existsSync(p2.cliLauncherFile), false, 'newly created CLI launcher rolled back');
 });
 
 // L22: upgradeLauncher compares launcherTarget case-insensitively on Windows.
@@ -412,4 +414,86 @@ test('isJuice accepts real quoted Windows and POSIX paths with apostrophes, ampe
   assert.equal(isJuice({ command: 'PATH="/tmp/Zoë O\'Brien & Co (1)/old-node/bin:$PATH" node "/tmp/Zoë O\'Brien & Co (1)/.claude/juice-statusline.mjs"' }), true);
   assert.equal(isJuice({ command: 'PATH="$(echo side_effect):$PATH" node "/home/u/.claude/juice-statusline.mjs"' }), false);
   assert.equal(isJuice({ command: 'x;echo;/node "/home/u/.claude/juice-statusline.mjs"' }), false);
+});
+
+test('setup writes standalone CLI launcher juice.mjs that runs commands, survives plugin updates, and is removed by restore', () => {
+  const d = tmp();
+  const v1 = join(d, 'plugins', 'cache', 'mkt', 'juice', '1.0.0');
+  const v2 = join(d, 'plugins', 'cache', 'mkt', 'juice', '2.0.0');
+  for (const f of ['bin', 'src', 'package.json']) cpSync(join(ROOT, f), join(v1, f), { recursive: true });
+  const p = paths({ CLAUDE_CONFIG_DIR: d });
+  install(p, { pluginRoot: v1.replaceAll('\\', '/') });
+
+  assert.match(p.cliLauncherFile, /juice\.mjs$/);
+  const src = readFileSync(p.cliLauncherFile, 'utf8');
+  assert.ok(src.startsWith('#!/usr/bin/env node\n'), 'has node shebang');
+  assert.equal(constant(src, 'MARKET'), 'mkt');
+
+  // Runs CLI commands end-to-end.
+  const r1 = node([p.cliLauncherFile, 'status', '--json'], d);
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.equal(JSON.parse(r1.stdout).host, 'claude');
+
+  // Follows a plugin update when 1.0.0 is orphaned and 2.0.0 is installed.
+  for (const f of ['bin', 'src', 'package.json']) cpSync(join(ROOT, f), join(v2, f), { recursive: true });
+  writeFileSync(join(v1, '.orphaned_at'), '2026-12-26T00:00:00Z');
+  const r2 = node([p.cliLauncherFile, 'get'], d);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(JSON.parse(r2.stdout).layout, 'bar');
+
+  // Turned off in /plugin: exits non-zero on stderr rather than printing status-line text to stdout.
+  const s = JSON.parse(readFileSync(join(d, 'settings.json'), 'utf8'));
+  writeFileSync(join(d, 'settings.json'), JSON.stringify({ ...s, enabledPlugins: { 'juice@mkt': false } }));
+  const off = node([p.cliLauncherFile, 'status'], d);
+  assert.equal(off.status, 1);
+  assert.equal(off.stdout, '');
+  assert.match(off.stderr, /turned off/);
+
+  // Re-enable, then restore removes both launchers.
+  writeFileSync(join(d, 'settings.json'), JSON.stringify(s));
+  restore(p);
+  assert.equal(existsSync(p.launcherFile), false);
+  assert.equal(existsSync(p.cliLauncherFile), false);
+});
+
+test('standalone CLI launcher reports missing plugin on stderr with exit code 1', () => {
+  const d = tmp();
+  const shim = join(d, 'juice.mjs');
+  writeFileSync(shim, cliLauncherFor(join(d, 'plugins', 'cache', 'mkt', 'juice', '2.0.0').replaceAll('\\', '/')));
+  const r = node([shim, 'status'], d);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /not installed/);
+});
+
+test('Antigravity CLI launcher defaults to antigravity host and honours explicit --host claude override', () => {
+  const dAgy = tmp(), dClaude = tmp();
+  const pAgy = paths({ AGY_CONFIG_DIR: dAgy, AGY_GLOBAL_CONFIG_DIR: dAgy }, { host: 'antigravity' });
+  install(pAgy, { pluginRoot: ROOT.replaceAll('\\', '/') });
+  const env = { ...cleanEnv(dClaude), AGY_CONFIG_DIR: dAgy, AGY_GLOBAL_CONFIG_DIR: dAgy };
+
+  const rAgy = spawnSync(process.execPath, [pAgy.cliLauncherFile, 'status', '--json'], { encoding: 'utf8', env });
+  assert.equal(rAgy.status, 0, rAgy.stderr);
+  assert.equal(JSON.parse(rAgy.stdout).host, 'antigravity');
+
+  const rClaude = spawnSync(process.execPath, [pAgy.cliLauncherFile, '--host', 'claude', 'status', '--json'], { encoding: 'utf8', env });
+  assert.equal(rClaude.status, 0, rClaude.stderr);
+  assert.equal(JSON.parse(rClaude.stdout).host, 'claude');
+});
+
+test('upgradeLauncher backfills missing juice.mjs for matching installs and leaves other installs untouched', () => {
+  const d1 = tmp(), p1 = paths({ CLAUDE_CONFIG_DIR: d1 });
+  writeFileSync(p1.launcherFile, `const PINNED = ${JSON.stringify(fwd(ROOT))};\n// old\n`);
+  utimesSync(p1.launcherFile, new Date(0), new Date(0));
+  assert.equal(existsSync(p1.cliLauncherFile), false);
+  assert.equal(upgradeLauncher(p1, ROOT), true);
+  assert.equal(existsSync(p1.cliLauncherFile), true);
+  assert.match(readFileSync(p1.cliLauncherFile, 'utf8'), /juice\.js/);
+
+  // Status line launcher points to another copy of juice: do not overwrite cliLauncherFile.
+  const d2 = tmp(), p2 = paths({ CLAUDE_CONFIG_DIR: d2 });
+  writeFileSync(p2.launcherFile, 'const PINNED = "/somewhere/else/juice";\n// old\n');
+  utimesSync(p2.launcherFile, new Date(0), new Date(0));
+  assert.equal(upgradeLauncher(p2, ROOT), true);
+  assert.equal(existsSync(p2.cliLauncherFile), false);
 });
