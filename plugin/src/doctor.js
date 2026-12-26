@@ -11,6 +11,7 @@ import { strip } from './render/ansi.js';
 import { LABELS } from './render/words.js';
 import { SAMPLES } from './samples.js';
 import { badgeList } from './badges.js';
+import { inspectProfiles } from './profiles.js';
 import { readFetched } from './fetched.js';
 import { recall } from './lastseen.js';
 import { overrides, refreshes, refreshFor, refreshWords } from './setup.js';
@@ -160,7 +161,15 @@ function inspectDoctor(p, { env, platform, now, cwd, version, node = process.ver
     }
   }
 
-  // 4. Alerts & badges (counted, never shown).
+  // 4. Profiles, alerts & badges (counted, never shown).
+  const profiles = inspectProfiles(p);
+  if (profiles.state === 'locked') {
+    out.push(bad(`juice profiles: juice can't read your profiles file (juice-profiles.json in your ${h.folder}). Make sure it and your ${h.folder} are yours and you can read them (${h.agent} can help).`));
+  } else if (profiles.state === 'broken') {
+    out.push(bad(`juice profiles: juice-profiles.json in your ${h.folder} can't be read. Fix or delete it (${h.agent} can do it for you).`));
+  } else if (profiles.count > 0) {
+    out.push(info(`${profiles.count} saved profile${profiles.count === 1 ? '' : 's'}`));
+  }
   if (mine.notify && mine.notify !== 'off') {
     out.push(info(`Proactive alerts: ${mine.notify === 'os' ? 'desktop notifications' : 'terminal bell'} (fires once per threshold escalation)`));
   }
@@ -170,7 +179,7 @@ function inspectDoctor(p, { env, platform, now, cwd, version, node = process.ver
 
   out.push(out.some((l) => l.startsWith('!')) ? 'Lines starting with ! need attention; each says what to do.' : 'Everything looks fine.');
   const lines = out.map((l) => hideHome(l, env, platform));
-  return { lines, settings: mine, warnings, install: s, term, list };
+  return { lines, settings: mine, warnings, install: s, term, list, profiles };
 }
 
 export function doctor(p, opts) {
@@ -179,7 +188,7 @@ export function doctor(p, opts) {
 
 export function doctorJson(p, opts) {
   const { env, platform, version, node = process.versions.node } = opts;
-  const { lines, settings, warnings, install, term, list } = inspectDoctor(p, opts);
+  const { lines, settings, warnings, install, term, list, profiles } = inspectDoctor(p, opts);
   const issues = lines.filter((l) => l.startsWith('! ')).map((l) => l.slice(2));
   return {
     ok: issues.length === 0,
@@ -211,6 +220,7 @@ export function doctorJson(p, opts) {
       motion: settings.motion,
       fable: settings.fable,
     },
+    profiles: { count: profiles.count, error: profiles.state === 'locked' || profiles.state === 'broken' ? profiles.state : null },
     badges: { total: list.length, unapproved: list.filter((b) => !b.approved).length },
     warnings: warnings.map((w) => hideHome(w, env, platform)),
     issues,

@@ -11,6 +11,27 @@ import { FABLE_REFRESH, KEYCHAIN_TIMEOUT_MS, FETCH_TIMEOUT_MS, WAIT_MS, MAX_RETR
 
 const MAX_BODY_BYTES = 256 * 1024;
 const TOO_LARGE = Symbol('too-large');
+const MAX_HISTORY = 12;
+const FABLE_HISTORY_SPAN = 24 * 3600e3;
+const HISTORY_TOLERANCE = 60000;
+const roundPct = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v >= 100 ? 100 : Math.min(99, Math.round(Math.max(0, v)))) : null);
+const cleanHistory = (list) => (Array.isArray(list)
+  ? list.filter((e) => Array.isArray(e) && e.length >= 3 && Number.isFinite(e[0]) && Number.isFinite(e[1]) && Number.isFinite(e[2])).slice(-MAX_HISTORY)
+  : []);
+function pushFableHistory(prevList, usedVal, resetsAtIso, nowMs) {
+  const prev = cleanHistory(prevList);
+  const used = roundPct(usedVal);
+  const resetsAtMs = typeof resetsAtIso === 'string' ? Date.parse(resetsAtIso) : NaN;
+  if (used === null || !Number.isFinite(resetsAtMs) || resetsAtMs <= nowMs) {
+    return prev.filter(([t, , r]) => t <= nowMs && nowMs - t <= FABLE_HISTORY_SPAN && r > nowMs);
+  }
+  const kept = prev.filter(([t, , r]) => t <= nowMs && nowMs - t <= FABLE_HISTORY_SPAN && Math.abs(r - resetsAtMs) <= HISTORY_TOLERANCE);
+  const last = kept.at(-1);
+  if (!last || (nowMs - last[0] >= 60_000 && last[1] !== used)) {
+    kept.push([nowMs, used, resetsAtMs]);
+  }
+  return kept.slice(-MAX_HISTORY);
+}
 
 // Claude Code's own name for the Keychain entry: with CLAUDE_CONFIG_DIR (or its storage override) set, each
 // config folder has its own login, named after a hash of the folder. The plain name would be another account's.
@@ -273,15 +294,19 @@ export async function refreshFable({ p, platform, env, fetchImpl = globalThis.fe
       ? await fetchFable(token, fetchImpl, version, FETCH_TIMEOUT_MS, { env: env ?? process.env, now: t, onRetryAfter: (ms) => { retryAfterMs = ms; } })
       : 'login';
     if (typeof fresh === 'object') {
-      writeJsonAtomic(file, { ...fresh, fetchedAt: t });
+      const prev = readJson(file);
+      const history = pushFableHistory(prev?.history, fresh.used, fresh.resetsAt, t);
+      writeJsonAtomic(file, { ...fresh, ...(history.length ? { history } : {}), fetchedAt: t });
       return true;
     }
-    const { used, resetsAt, scopeName, extraUsage, session, week, fetchedAt } = readJson(file) ?? {};
+    const { used, resetsAt, scopeName, extraUsage, session, week, history, fetchedAt } = readJson(file) ?? {};
     const keep = fetchedAt === undefined ? {} : {
       used, resetsAt,
       ...(scopeName ? { scopeName } : {}),
       ...(extraUsage ? { extraUsage } : {}),
-      session, week, fetchedAt,
+      session, week,
+      ...(Array.isArray(history) && history.length ? { history: cleanHistory(history) } : {}),
+      fetchedAt,
     };
     wait = fresh === 'busy' && retryAfterMs !== null ? retryAfterMs : waitAfter(fresh);
     writeJsonAtomic(file, { ...keep, backoffUntil: t + wait, why: fresh, ...(fresh === 'busy' && wait > WAIT_MS.busy && { retryAfterMs: wait }) });

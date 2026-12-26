@@ -62,10 +62,6 @@ export function evaluateAlerts(p, buckets, now = new Date()) {
         changed = true;
       } else if (curRank === 0) {
         if (prev) { delete nextMap[b.key]; changed = true; }
-      } else if (!sameWindow) {
-        // New window already at warn/crit without previously being recorded.
-        nextMap[b.key] = { level, resetsAtMs, at: nowMs };
-        changed = true;
       } else if (curRank < prevRank) {
         // De-escalated (e.g. alerts changed to relaxed or plan upgrade): track lower floor.
         nextMap[b.key] = { level, resetsAtMs, at: nowMs };
@@ -99,6 +95,9 @@ export function formatAlertPayload(transitions) {
   };
 }
 
+// Built-in registered Windows PowerShell AppUserModelID: Windows 10/11 silently drops toasts with unregistered AUMIDs.
+export const WIN_TOAST_AUMID = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';
+
 // Windows WinRT toast script reading title/body strictly from env vars and XML-escaping them (zero injection).
 const WIN_TOAST_PS = [
   "$ErrorActionPreference='SilentlyContinue'",
@@ -109,7 +108,8 @@ const WIN_TOAST_PS = [
   '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
   '$xml.LoadXml("<toast><visual><binding template=`"ToastText02`"><text id=`"1`">$t</text><text id=`"2`">$b</text></binding></visual></toast>")',
   '$n = New-Object Windows.UI.Notifications.ToastNotification $xml',
-  '[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("juice").Show($n)',
+  `$aumid = '${WIN_TOAST_AUMID}'`,
+  '[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show($n)',
 ].join('; ');
 
 export function sendNotifications(transitions, {
@@ -153,4 +153,11 @@ export function sendNotifications(transitions, {
   } catch {
     return false;
   }
+}
+
+export function sendTestNotification(opts = {}) {
+  return sendNotifications(
+    [{ key: 'test', label: 'Test alert', from: 'ok', to: 'warn', used: 80, note: 'alerts working' }],
+    opts,
+  );
 }

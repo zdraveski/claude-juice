@@ -159,7 +159,9 @@ export function normalize(stdin, extras, now) {
     if (session) limits.session = isAgy ? { ...session, pool: agy.group } : session;
     if (week) limits.week = isAgy ? { ...week, pool: agy.group } : week;
     const scopeName = typeof f.scopeName === 'string' ? strip(f.scopeName).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) : '';
-    const fableLimit = live ? limit(obj(f.fable).used, obj(f.fable).resetsAt, WEEK_SEC, scopeName ? { scopeName } : undefined) : undefined;
+    const fableHistory = Array.isArray(f.fable?.history) && f.fable.history.length ? f.fable.history : null;
+    const fableExtra = { ...(scopeName ? { scopeName } : {}), ...(fableHistory ? { history: fableHistory } : {}) };
+    const fableLimit = live ? limit(obj(f.fable).used, obj(f.fable).resetsAt, WEEK_SEC, Object.keys(fableExtra).length ? fableExtra : undefined) : undefined;
     if (fableLimit) limits.fable = fableLimit;
   }
   if (budget) limits.budget = budget;

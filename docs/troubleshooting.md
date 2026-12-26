@@ -71,5 +71,5 @@ Switch to the Two-row layout designed for 80–110 col panes: `/juice set look=s
 - **Update (Antigravity CLI)**: re-run `agy plugin import claude` (after updating juice in Claude Code), re-run `agy plugin install ./plugin` from a clone, or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/` (not the repo root), then restart `agy`.
 - **Reset visual settings**: `/juice reset` (preserves Fable and badges).
 - **Undo**: `/juice restore` puts your old status line back and deletes `juice-statusline.mjs` and `juice.mjs`.
-- **Full uninstall (Claude Code)**: run `/juice restore`, uninstall juice in `/plugin`, and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.claude`.
-- **Full uninstall (Antigravity CLI)**: run `/juice restore`, remove the plugin (`agy plugin uninstall juice` or delete `~/.gemini/config/plugins/juice` / `~/.agents/plugins/juice`), and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.gemini/antigravity-cli`.
+- **Full uninstall (Claude Code)**: run `/juice restore`, uninstall juice in `/plugin`, and optionally delete `juice.json`, `juice-profiles.json`, `juice-backup*.json`, and `juice-cache` inside `~/.claude`.
+- **Full uninstall (Antigravity CLI)**: run `/juice restore`, remove the plugin (`agy plugin uninstall juice` or delete `~/.gemini/config/plugins/juice` / `~/.agents/plugins/juice`), and optionally delete `juice.json`, `juice-profiles.json`, `juice-backup*.json`, and `juice-cache` inside `~/.gemini/antigravity-cli`.

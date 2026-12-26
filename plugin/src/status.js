@@ -12,7 +12,7 @@ import { battery } from './render/pieces.js';
 import { form, isForm } from './render/forms.js';
 import { toTmux, to16, to256, strip, fg, bold } from './render/ansi.js';
 import { palette } from './render/palette.js';
-import { limitNote } from './render/words.js';
+import { limitNote, clock } from './render/words.js';
 import { paths, hostInfo } from './paths.js';
 import { buildHostHistory, formatHistorySection } from './history.js';
 import { evaluateAlerts, sendNotifications, LEVEL_RANK } from './notify.js';
@@ -31,6 +31,11 @@ const isoOf = (ms) => {
   if (!Number.isFinite(ms)) return null;
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const formatStamp = (iso, now, clockMode) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : clock(d, now, clockMode);
 };
 
 const worstOf = (levels) => {
@@ -112,7 +117,8 @@ function buildSnapshot(p, { settings, platform, now }) {
     const s = resolveSide(seen?.session, f.session, SESSION_SEC);
     const w = resolveSide(seen?.week, f.week, WEEK_SEC);
     const rawFab = toLimit(f.fable, WEEK_SEC);
-    const fab = rawFab && (!rawFab.resetsAt || rawFab.resetsAt.getTime() > now.getTime()) ? rawFab : undefined;
+    const fabBase = rawFab && (!rawFab.resetsAt || rawFab.resetsAt.getTime() > now.getTime()) ? rawFab : undefined;
+    const fab = fabBase && Array.isArray(f.fable?.history) && f.fable.history.length ? { ...fabBase, history: f.fable.history } : fabBase;
     const scopeName = typeof f.scopeName === 'string' ? strip(f.scopeName).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) : '';
     if (s) { rows.push(assessRow(s, 'Session', 'claude:session')); limits.session = s; }
     if (w) { rows.push(assessRow(w, 'Weekly', 'claude:week')); limits.week = w; }
@@ -249,15 +255,18 @@ function renderOneHost(p, { env, platform, now, oneline, tmux, width, color, his
   }
   if (history) {
     const ascii = settings.battery === 'ascii' || !useColor;
-    const hist = buildHostHistory(p, { now, settings, ascii });
+    const hist = buildHostHistory(p, { now, settings, ascii, platform });
     if (hist.buckets.length) {
       lines.push(paint(P.mute, '  Burn timeline:'));
       lines.push(...formatHistorySection(hist, { useColor, P, now, settings, heading: false }));
     }
   }
+  const clockMode = settings.clock ?? 'auto';
   const meta = [];
-  if (snap.updatedAt) meta.push(`last seen ${snap.updatedAt.replace('T', ' ').slice(0, 16)}Z`);
-  if (snap.fetchedAt) meta.push(`fetched ${snap.fetchedAt.replace('T', ' ').slice(0, 16)}Z`);
+  const seenStamp = formatStamp(snap.updatedAt, now, clockMode);
+  const fetchedStamp = formatStamp(snap.fetchedAt, now, clockMode);
+  if (seenStamp) meta.push(`last seen ${seenStamp}`);
+  if (fetchedStamp) meta.push(`fetched ${fetchedStamp}`);
   if (meta.length) lines.push(paint(P.mute, `  ${meta.join(' · ')}`));
   return { lines: lines.map(finishLine), snap, jsonBody, transitions, hasData: true };
 }

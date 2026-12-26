@@ -1,14 +1,15 @@
-// Local burn timeline & usage analytics from cached rolling history in lastseen.json.
+// Local burn timeline & usage analytics from cached rolling history in lastseen.json and fable.json.
 // Zero network calls, zero background daemons, zero secrets.
 import { recall } from './lastseen.js';
+import { readFetched } from './fetched.js';
 import { loadSettings } from './settings.js';
 import { paths, hostInfo } from './paths.js';
 import { toMs } from './readings.js';
 import { assess } from './render/limits.js';
-import { limitNote, formatDuration } from './render/words.js';
+import { limitNote, formatDuration, clock } from './render/words.js';
 import { detectTerminal, readClaudeTheme } from './terminal.js';
 import { palette } from './render/palette.js';
-import { fg, bold, to16, to256 } from './render/ansi.js';
+import { fg, bold, strip, to16, to256 } from './render/ansi.js';
 
 const SESSION_SEC = 18000, WEEK_SEC = 604800, TOLERANCE = 60000;
 const SPARK_UNI = '\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588';
@@ -18,6 +19,11 @@ const isoOf = (ms) => {
   if (!Number.isFinite(ms)) return null;
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const formatStamp = (iso, now, clockMode) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : clock(d, now, clockMode);
 };
 
 export function renderCurve(values, { ascii = false, maxWidth = 12 } = {}) {
@@ -52,7 +58,7 @@ function toLimit(r, sec) {
   return { used, resetsAt: Number.isNaN(d.getTime()) ? null : d, windowSec: sec };
 }
 
-export function analyzeBucket({ label, pool, side, windowSec, now, alerts = 'default', ascii = false }) {
+export function analyzeBucket({ label, pool, side, windowSec, now, alerts = 'default', ascii = false, isFable = false }) {
   const nowMs = now.getTime();
   const saved = toLimit(side?.saved, windowSec);
   const resetsMs = saved?.resetsAt?.getTime() ?? null;
@@ -113,14 +119,16 @@ export function analyzeBucket({ label, pool, side, windowSec, now, alerts = 'def
     outAt: assessed.outAt ? assessed.outAt.toISOString() : null,
     curve: renderCurve(curveVals, { ascii }),
     assessed,
+    ...(isFable ? { isFable: true } : {}),
   };
 }
 
-export function buildHostHistory(p, { now, settings, ascii = false }) {
+export function buildHostHistory(p, { now, settings, ascii = false, platform = process.platform }) {
   const seen = recall(p);
   const h = hostInfo(p);
   const alerts = settings?.alerts ?? 'default';
   const buckets = [];
+  let fetchedAt = null;
   if (p.host === 'antigravity') {
     const groups = seen?.groups ?? {};
     for (const [g, name] of [['gemini', 'Gemini'], ['3p', '3P']]) {
@@ -136,11 +144,25 @@ export function buildHostHistory(p, { now, settings, ascii = false }) {
     const w = analyzeBucket({ label: 'Weekly', side: seen?.week, windowSec: WEEK_SEC, now, alerts, ascii });
     if (s) buckets.push(s);
     if (w) buckets.push(w);
+    const fetched = readFetched(p, settings?.fable ?? 'auto', platform, now);
+    if (fetched.checkedAt) fetchedAt = fetched.checkedAt.toISOString();
+    const fab = fetched.reading?.fable;
+    if (fab) {
+      const scopeName = typeof fetched.reading.scopeName === 'string'
+        ? strip(fetched.reading.scopeName).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) : '';
+      const fBucket = analyzeBucket({
+        label: scopeName ? `${scopeName} weekly` : 'Fable weekly',
+        side: { saved: fab, history: Array.isArray(fab.history) ? fab.history : [] },
+        windowSec: WEEK_SEC, now, alerts, ascii, isFable: true,
+      });
+      if (fBucket) buckets.push(fBucket);
+    }
   }
   return {
     host: p.host,
     hostName: h.name,
     updatedAt: isoOf(seen?.subscriberSeenAt),
+    fetchedAt,
     buckets,
   };
 }
@@ -158,7 +180,7 @@ export function formatHistorySection(data, { useColor = false, P, now, settings,
   }
   const pad = Math.max(...data.buckets.map((b) => b.label.length), 10) + 2;
   for (const b of data.buckets) {
-    const col = b.level === 'crit' ? P?.bad : b.level === 'warn' ? P?.watch : P?.good;
+    const col = b.level === 'crit' ? P?.bad : b.level === 'warn' ? P?.watch : b.isFable ? P?.fable : P?.good;
     const curve = paint(col, b.curve.padEnd(12));
     const stats = [];
     if (b.points >= 2) {
@@ -173,13 +195,19 @@ export function formatHistorySection(data, { useColor = false, P, now, settings,
     if (note) stats.push(note);
     lines.push(`  ${b.label.padEnd(pad)}${curve}  ${String(b.used).padStart(3)}%  ${stats.join(' · ')}`);
   }
-  if (heading && data.updatedAt) {
-    lines.push(paint(P?.mute, `  last seen ${data.updatedAt.replace('T', ' ').slice(0, 16)}Z`));
+  if (heading) {
+    const clockMode = settings?.clock ?? 'auto';
+    const meta = [];
+    const seenStamp = formatStamp(data.updatedAt, now, clockMode);
+    const fetchedStamp = formatStamp(data.fetchedAt, now, clockMode);
+    if (seenStamp) meta.push(`last seen ${seenStamp}`);
+    if (fetchedStamp) meta.push(`fetched ${fetchedStamp}`);
+    if (meta.length) lines.push(paint(P?.mute, `  ${meta.join(' · ')}`));
   }
   return lines;
 }
 
-export function historyReport(p, { env, now, all = false, json = false, color = false }) {
+export function historyReport(p, { env, platform = process.platform, now, all = false, json = false, color = false }) {
   const targets = all
     ? [paths(env, { host: 'claude' }), paths(env, { host: 'antigravity' })]
     : [p];
@@ -188,7 +216,7 @@ export function historyReport(p, { env, now, all = false, json = false, color = 
     const baseTerm = detectTerminal({ env, settings, claudeTheme: () => readClaudeTheme(tp.claudeSettings) });
     const useColor = color && baseTerm.colorDepth !== 'none';
     const ascii = settings.battery === 'ascii' || baseTerm.colorDepth === 'none';
-    const data = buildHostHistory(tp, { now, settings, ascii });
+    const data = buildHostHistory(tp, { now, settings, ascii, platform });
     return { tp, settings, baseTerm, useColor, data };
   });
 
@@ -196,7 +224,8 @@ export function historyReport(p, { env, now, all = false, json = false, color = 
     const clean = (d) => ({
       host: d.host,
       updatedAt: d.updatedAt,
-      buckets: d.buckets.map(({ assessed: _a, ...rest }) => rest),
+      ...(d.fetchedAt ? { fetchedAt: d.fetchedAt } : {}),
+      buckets: d.buckets.map(({ assessed: _a, isFable: _f, ...rest }) => rest),
     });
     const body = all ? { host: 'all', hosts: entries.map((e) => clean(e.data)) } : clean(entries[0].data);
     return [JSON.stringify(body, null, 2)];

@@ -29,6 +29,10 @@ const OFF = Object.freeze({ on: false, reading: null, checkedAt: null, due: fals
 // without asking, and taking the battery away on update would look broken. Everyone else is asked first by /juice setup.
 const enabled = (setting, platform, hasReading) => setting === 'on' || (setting === 'auto' && platform !== 'darwin' && hasReading);
 
+const cleanHistory = (list) => (Array.isArray(list)
+  ? list.filter((e) => Array.isArray(e) && e.length >= 3 && Number.isFinite(e[0]) && Number.isFinite(e[1]) && Number.isFinite(e[2])).slice(-12)
+  : []);
+
 // setting is juice.json's fable value; now is a Date.
 // reading: { fable, session, week } as fetched, only while it counts (an hour, never stamped in the future).
 // due: time to ask again (over 5 minutes old, and no wait after a failure is running).
@@ -46,10 +50,11 @@ export function readFetched(p, setting, platform, now) {
     ? c.retryAfterMs : waitAfter(c?.why);
   const backedOff = Number.isFinite(c?.backoffUntil) && c.backoffUntil > t && c.backoffUntil - t <= maxWait;
   const checkedAt = fetchedAt !== null && fetchedAt > 0 ? new Date(fetchedAt) : null;
+  const history = age <= COUNTS_MS ? cleanHistory(c?.history) : [];
   return {
     on: true,
     reading: age <= COUNTS_MS ? {
-      fable: { used: c.used, resetsAt: c.resetsAt },
+      fable: { used: c.used, resetsAt: c.resetsAt, ...(history.length ? { history } : {}) },
       ...(typeof c.scopeName === 'string' && c.scopeName ? { scopeName: c.scopeName } : {}),
       ...(c.extraUsage && typeof c.extraUsage === 'object' && Number.isFinite(c.extraUsage.used) ? { extraUsage: c.extraUsage } : {}),
       session: c.session,

@@ -14,10 +14,11 @@ All files live inside your Claude folder (`~/.claude` / `CLAUDE_CONFIG_DIR`) or 
 | File | What is in it |
 |---|---|
 | `juice.json` | Your settings and approved badge entries |
+| `juice-profiles.json` | Named visual profiles (visual settings only; never Fable, alerts, or badges) |
 | `juice-backup.json` | Copy of your previous `statusLine` |
 | `juice-statusline.mjs` | Standalone status-line launcher copied by `/juice setup` |
 | `juice.mjs` | Standalone CLI launcher copied by `/juice setup` (survives plugin updates) |
-| `juice-cache/` | Cached usage readings, rolling 12-point history (`lastseen.json`), badge outputs, local HMAC `badge-secret`, and redacted `last-error.json` |
+| `juice-cache/` | Cached usage readings, rolling 12-point history (`lastseen.json`, `fable.json`), edge-alert state (`alerts.json`), badge outputs, local HMAC `badge-secret`, and redacted `last-error.json` |
 
 ## Badges & Imports
 

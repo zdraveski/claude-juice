@@ -31,12 +31,12 @@ function hidden(c) {
   const escaped = showCommand(c);
   return escaped.length > 40 ? `${escaped.slice(0, 40)}...` : escaped;
 }
-const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] [--state quiet|busy|trouble] [--plan pro|max|payg|gateway] [--look <id>] [--plain|--color] [--details] | status [--all] [--oneline|--tmux|--json] [--history] [--check] [--notify[=bell|os]] [--watch [N]] [--width N] [--color] | history [--all] [--json] [--color] | profile save <name> | use <name> | list [--json] | delete <name> [--yes] | reset [--yes] | export [--json] | import [<link|json|->] [--yes] | setup [--yes] | restore | customize | doctor [--json] | badges add <cmd> [--env V,...] [--interval N] [--position left|right] [--label S] [--shell auto|cmd|pwsh|bash] [--yes] | list [--show] | remove <N> [--yes] | refresh-fable | refresh-badges <key>';
+const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] [--state quiet|busy|trouble] [--plan pro|max|payg|gateway] [--look <id>] [--plain|--color] [--details] | status [--all] [--oneline|--tmux|--json] [--history] [--check] [--notify[=bell|os]] [--watch [N]] [--width N] [--color] | history [--all] [--json] [--color] | profile save <name> | use <name> | list [--json] | delete <name> [--yes] | notify test [bell|os] | reset [--yes] | export [--json] | import [<link|json|->] [--yes] | setup [--yes] | restore | customize | doctor [--json] | badges add <cmd> [--env V,...] [--interval N] [--position left|right] [--label S] [--shell auto|cmd|pwsh|bash] [--yes] | list [--show] | remove <N> [--yes] | refresh-fable | refresh-badges <key>';
 const version = () => JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')).version;
 // Claude Code shows command output as plain text, so the previews drop colour and the rounded-end glyphs.
 const PREVIEW = { columns: 160, theme: 'dark', ends: 'plain', colorDepth: 'none' };
 
-const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'preview', 'status', 'history', 'profile', 'reset', 'export', 'import', 'customize', 'set', 'refresh-fable', 'refresh-badges', 'help', '--help', '-h']);
+const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'preview', 'status', 'history', 'profile', 'notify', 'reset', 'export', 'import', 'customize', 'set', 'refresh-fable', 'refresh-badges', 'help', '--help', '-h']);
 function parseHostArgv(argv) {
   let host;
   const isHostVal = (v) => v === 'claude' || v === 'antigravity';
@@ -345,7 +345,7 @@ export async function main(argv, io) {
         }
         const canColor = !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
         const lines = historyReport(p, {
-          env: io.env, now: io.now, all, json,
+          env: io.env, platform: io.platform, now: io.now, all, json,
           color: canColor && (colorFlag || Boolean(process.stdout?.isTTY)),
         });
         lines.forEach(io.out);
@@ -355,8 +355,14 @@ export async function main(argv, io) {
         const { listProfiles, saveProfile, useProfile, deleteProfile } = await import('./profiles.js');
         const [sub, ...rest] = args;
         if (sub === 'list') {
+          let jsonFlag = false;
+          for (const a of rest) {
+            if (a === '--json') { jsonFlag = true; continue; }
+            io.err(`Unknown profile list option: ${showCommand(a)}`);
+            return 1;
+          }
           const items = listProfiles(p);
-          if (rest.includes('--json')) {
+          if (jsonFlag) {
             io.out(JSON.stringify({ host: p.host, profiles: items }, null, 2));
             return 0;
           }
@@ -368,22 +374,33 @@ export async function main(argv, io) {
           return 0;
         }
         if (sub === 'save') {
-          const name = rest.find((a) => !a.startsWith('-'));
-          const saved = saveProfile(p, name, io.now);
+          const badFlag = rest.find((a) => a.startsWith('--'));
+          if (badFlag) { io.err(`Unknown profile save option: ${showCommand(badFlag)}`); return 1; }
+          if (rest.length > 1) { io.err('Give one profile name, for example: juice profile save desk'); return 1; }
+          const saved = saveProfile(p, rest[0], io.now);
           io.out(`${saved.updated ? 'Updated' : 'Saved'} profile '${saved.name}' (${saved.summary}).`);
           return 0;
         }
         if (sub === 'use') {
-          const name = rest.find((a) => !a.startsWith('-'));
-          const applied = useProfile(p, name, { platform: io.platform });
+          const badFlag = rest.find((a) => a.startsWith('--'));
+          if (badFlag) { io.err(`Unknown profile use option: ${showCommand(badFlag)}`); return 1; }
+          if (rest.length > 1) { io.err('Give one profile name, for example: juice profile use desk'); return 1; }
+          const applied = useProfile(p, rest[0], { platform: io.platform });
           io.out(applied.changed.length
             ? `Switched to profile '${applied.name}' (${applied.summary}). Fable, alerts and badges were kept.`
             : `Already using profile '${applied.name}' (${applied.summary}).`);
           return 0;
         }
         if (sub === 'delete' || sub === 'remove') {
-          const yes = rest.includes('--yes');
-          const name = rest.find((a) => a !== '--yes' && !a.startsWith('-'));
+          let yes = false;
+          const names = [];
+          for (const a of rest) {
+            if (a === '--yes') { yes = true; continue; }
+            if (a.startsWith('--')) { io.err(`Unknown profile delete option: ${showCommand(a)}`); return 1; }
+            names.push(a);
+          }
+          if (names.length > 1) { io.err('Give one profile name to delete, for example: juice profile delete laptop --yes'); return 1; }
+          const name = names[0];
           const items = listProfiles(p);
           const norm = typeof name === 'string' ? name.trim().toLowerCase() : '';
           if (!norm || !items.some((it) => it.name === norm)) {
@@ -402,6 +419,46 @@ export async function main(argv, io) {
         }
         io.err('Usage: juice profile save <name> | use <name> | list [--json] | delete <name> [--yes]');
         return 1;
+      }
+      case 'notify': {
+        const [sub, ...rest] = args;
+        if (sub !== 'test') {
+          io.err('Usage: juice notify test [bell|os]');
+          return 1;
+        }
+        let mode = null;
+        for (let idx = 0; idx < rest.length; idx++) {
+          const a = rest[idx];
+          if (a === '--mode' || a.startsWith('--mode=')) {
+            const v = (a === '--mode' ? rest[++idx] : a.slice(7))?.toLowerCase();
+            if (v !== 'bell' && v !== 'os') { io.err('Use bell or os, for example: juice notify test os'); return 1; }
+            mode = v; continue;
+          }
+          if (a.startsWith('-')) { io.err(`Unknown notify option: ${showCommand(a)}`); return 1; }
+          const v = a.toLowerCase();
+          if (v !== 'bell' && v !== 'os') { io.err('Use bell or os, for example: juice notify test os'); return 1; }
+          if (mode !== null) { io.err('Give at most one mode (bell or os), for example: juice notify test os'); return 1; }
+          mode = v;
+        }
+        if (!mode) {
+          const cur = loadSettings(p).settings.notify;
+          if (cur === 'bell' || cur === 'os') mode = cur;
+          else {
+            io.err('Proactive alerts are off (notify=off). Pass bell or os (for example: juice notify test os), or enable with: juice set notify=os');
+            return 1;
+          }
+        }
+        const { sendTestNotification } = await import('./notify.js');
+        const sent = sendTestNotification({
+          mode,
+          platform: io.platform,
+          env: io.env,
+          ...(io.spawnImpl ? { spawnImpl: io.spawnImpl } : {}),
+          ...(io.writeBell ? { writeBell: io.writeBell } : {}),
+        });
+        if (!sent) { io.err('Could not send the test notification.'); return 1; }
+        io.out(`Sent test ${mode === 'os' ? 'desktop notification' : 'terminal bell'}.`);
+        return 0;
       }
       case 'reset': {
         if (!args.includes('--yes')) {

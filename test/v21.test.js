@@ -9,7 +9,11 @@ import { DEFAULTS, VISUAL_KEYS, encodeLink, parseLink, applySet, sanitize } from
 import { remember } from '../plugin/src/lastseen.js';
 import { listProfiles, saveProfile, useProfile, deleteProfile, MAX_PROFILES } from '../plugin/src/profiles.js';
 import { renderCurve, analyzeBucket, historyReport } from '../plugin/src/history.js';
-import { evaluateAlerts, sanitizeAlertText, formatAlertPayload, sendNotifications } from '../plugin/src/notify.js';
+import { evaluateAlerts, sanitizeAlertText, formatAlertPayload, sendNotifications, WIN_TOAST_AUMID } from '../plugin/src/notify.js';
+import { refreshFable } from '../plugin/src/fable.js';
+import { readFetched } from '../plugin/src/fetched.js';
+import { normalize } from '../plugin/src/data.js';
+import { clock } from '../plugin/src/render/words.js';
 import { statusCommand } from '../plugin/src/status.js';
 import { runStatusLine } from '../plugin/src/statusline.js';
 import { install } from '../plugin/src/setup.js';
@@ -362,4 +366,168 @@ test('web state/view: Quota & Pace Simulator overrides sample, triggers burst/al
   assert.equal(impMixed.ok, true);
   assert.equal(impMixed.st.s.notify, 'off');
   assert.match(impMixed.warnings[0], /Skipped fable\/badges\/notify/);
+});
+
+// ---------- 7. 2.1.1 Hardening & Polish ----------
+test('2.1.1: Windows toast uses registered AUMID and juice notify test verifies alerts cleanly', async () => {
+  const calls = [];
+  const fakeSpawn = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { on() {}, unref() {} }; };
+  const transitions = [{ key: 'claude:session', label: 'Session', from: 'ok', to: 'warn', used: 80, note: 'resets in 1h' }];
+  sendNotifications(transitions, { mode: 'os', platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, spawnImpl: fakeSpawn });
+  const psCmd = calls.at(-1).args[calls.at(-1).args.indexOf('-Command') + 1];
+  assert.ok(psCmd.includes(WIN_TOAST_AUMID), 'Windows toast uses registered PowerShell AUMID');
+  assert.doesNotMatch(psCmd, /CreateToastNotifier\("juice"\)/);
+
+  const dir = tmpDir('juice-notify-test-');
+  const env = { CLAUDE_CONFIG_DIR: dir };
+  try {
+    // When notify=off and no mode is passed, refuses cleanly with guidance.
+    const offRes = await runCli(['notify', 'test'], env);
+    assert.equal(offRes.code, 1);
+    assert.match(offRes.err, /Proactive alerts are off/);
+
+    // Explicit bell & os modes work without enabling notify in juice.json.
+    const bells = [];
+    const bellRes = await runCli(['notify', 'test', 'bell'], env, { writeBell: (s) => bells.push(s) });
+    assert.equal(bellRes.code, 0, bellRes.err);
+    assert.deepEqual(bells, ['\x07']);
+    assert.match(bellRes.out, /Sent test terminal bell/);
+
+    const osCalls = [];
+    const osRes = await runCli(['notify', 'test', '--mode=os'], env, {
+      platform: 'linux',
+      spawnImpl: (cmd, args, opts) => { osCalls.push({ cmd, args, opts }); return { on() {}, unref() {} }; },
+    });
+    assert.equal(osRes.code, 0, osRes.err);
+    assert.equal(osCalls.length, 1);
+    assert.equal(osCalls[0].cmd, 'notify-send');
+
+    // Uses saved notify setting when no mode arg is passed.
+    await runCli(['set', 'notify=bell'], env);
+    const bells2 = [];
+    const savedRes = await runCli(['notify', 'test'], env, { writeBell: (s) => bells2.push(s) });
+    assert.equal(savedRes.code, 0, savedRes.err);
+    assert.deepEqual(bells2, ['\x07']);
+
+    // Rejects unknown subcommands and invalid flags.
+    assert.equal((await runCli(['notify', 'bogus'], env)).code, 1);
+    assert.equal((await runCli(['notify', 'test', '--bogus'], env)).code, 1);
+    assert.equal((await runCli(['notify', 'test', 'sms'], env)).code, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('2.1.1: profile CLI rejects unknown flags and doctor checks juice-profiles.json health', async () => {
+  const dir = tmpDir('juice-prof-211-');
+  const env = { CLAUDE_CONFIG_DIR: dir };
+  const p = paths(env);
+  try {
+    assert.equal((await runCli(['profile', 'list', '--bogus'], env)).code, 1);
+    assert.equal((await runCli(['profile', 'save', 'desk', '--bogus'], env)).code, 1);
+    assert.equal((await runCli(['profile', 'save', 'desk', 'extra'], env)).code, 1);
+    assert.equal((await runCli(['profile', 'use', 'desk', '--bogus'], env)).code, 1);
+    assert.equal((await runCli(['profile', 'delete', 'desk', '--bogus'], env)).code, 1);
+
+    await runCli(['profile', 'save', 'desk'], env);
+    install(p, { pluginRoot: '/home/u/code/juice', platform: 'linux', env, cwd: dir });
+    const okDoc = doctor(p, { env, platform: 'linux', now: NOW, cwd: dir, version: '2.1.1' }).join('\n');
+    assert.match(okDoc, /^· 1 saved profile$/m);
+    const okJson = doctorJson(p, { env, platform: 'linux', now: NOW, cwd: dir, version: '2.1.1' });
+    assert.deepEqual(okJson.profiles, { count: 1, error: null });
+
+    // Corrupted juice-profiles.json is surfaced by doctor and doctor --json.
+    writeFileSync(p.profilesFile, '{broken-json');
+    const badDoc = doctor(p, { env, platform: 'linux', now: NOW, cwd: dir, version: '2.1.1' }).join('\n');
+    assert.match(badDoc, /^! juice profiles: juice-profiles\.json in your Claude folder can't be read/m);
+    const badJson = doctorJson(p, { env, platform: 'linux', now: NOW, cwd: dir, version: '2.1.1' });
+    assert.equal(badJson.ok, false);
+    assert.deepEqual(badJson.profiles, { count: 0, error: 'broken' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('2.1.1: Fable tracks rolling history across refreshFable, readFetched, normalize, status, and history', async () => {
+  const dir = tmpDir('juice-fable-hist-');
+  const env = { CLAUDE_CONFIG_DIR: dir };
+  const p = paths(env);
+  try {
+    writeFileSync(join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'tok-fable' } }));
+    await runCli(['set', 'fable=on'], env);
+    const resetsIso = at(5 * 86400).toISOString();
+    const mkFetch = (percent) => async () => ({
+      ok: true,
+      json: async () => ({
+        limits: [{ kind: 'weekly_scoped', scope: { model: { display_name: 'Fable' } }, percent, resets_at: resetsIso }],
+      }),
+    });
+
+    await refreshFable({ p, platform: 'linux', env, fetchImpl: mkFetch(20), now: at(-1800), version: '2.1.1' });
+    // Unchanged reading within next refresh does not duplicate history point.
+    await refreshFable({ p, platform: 'linux', env, fetchImpl: mkFetch(20), now: at(-1200), version: '2.1.1' });
+    await refreshFable({ p, platform: 'linux', env, fetchImpl: mkFetch(32), now: NOW, version: '2.1.1' });
+    // Subsequent failure preserves history.
+    await refreshFable({ p, platform: 'linux', env, fetchImpl: async () => ({ ok: false, status: 503 }), now: at(300), version: '2.1.1' });
+
+    const fetched = readFetched(p, 'on', 'linux', at(300));
+    assert.equal(fetched.reading.fable.history.length, 2);
+    assert.equal(fetched.reading.fable.history[0][1], 20);
+    assert.equal(fetched.reading.fable.history[1][1], 32);
+
+    // normalize forwards Fable history to limits.fable.
+    const norm = normalize({ model: { display_name: 'Opus 5.5' }, rate_limits: { five_hour: { used_percentage: 10, resets_at: Math.floor(at(7200).getTime() / 1000) } } }, { fetched: fetched.reading }, at(300));
+    assert.equal(norm.limits.fable.history.length, 2);
+
+    // historyReport includes Fable weekly bucket with delta and rate.
+    const histOut = historyReport(p, { env, platform: 'linux', now: at(300), all: false, json: false, color: false }).join('\n');
+    assert.match(histOut, /Fable weekly/);
+    assert.match(histOut, /\+12% in 30m/);
+    assert.match(histOut, /avg 24%\/hr/);
+
+    const histJson = JSON.parse(historyReport(p, { env, platform: 'linux', now: at(300), all: false, json: true, color: false }).join('\n'));
+    const fb = histJson.buckets.find((b) => b.label === 'Fable weekly');
+    assert.ok(fb, 'Fable weekly present in history --json');
+    assert.equal(fb.delta, 12);
+    assert.equal(fb.avgRatePerHr, 24);
+    assert.equal('isFable' in fb, false);
+    assert.equal(histJson.fetchedAt, NOW.toISOString());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('2.1.1: status and history format footer timestamps in local clock mode while keeping ISO in JSON', async () => {
+  const dir = tmpDir('juice-clock-211-');
+  const env = { CLAUDE_CONFIG_DIR: dir };
+  const p = paths(env);
+  try {
+    const rSec = Math.floor(at(10800).getTime() / 1000);
+    const seenAt = at(-600);
+    remember({ session_id: 'c1', rate_limits: { five_hour: { used_percentage: 25, resets_at: rSec } } }, p, seenAt);
+
+    // Default 12h clock.
+    const st12 = (await runCli(['status'], env)).out;
+    const h12 = (await runCli(['history'], env)).out;
+    const expected12 = clock(seenAt, NOW, 'auto');
+    assert.ok(st12.includes(`last seen ${expected12}`), `status 12h missing ${expected12}: ${st12}`);
+    assert.ok(h12.includes(`last seen ${expected12}`), `history 12h missing ${expected12}: ${h12}`);
+    assert.doesNotMatch(st12, /\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z/);
+
+    // 24h clock.
+    await runCli(['set', 'clock=24h'], env);
+    const st24 = (await runCli(['status'], env)).out;
+    const h24 = (await runCli(['history'], env)).out;
+    const expected24 = clock(seenAt, NOW, '24h');
+    assert.ok(st24.includes(`last seen ${expected24}`), `status 24h missing ${expected24}: ${st24}`);
+    assert.ok(h24.includes(`last seen ${expected24}`), `history 24h missing ${expected24}: ${h24}`);
+
+    // JSON keeps ISO-8601 UTC.
+    const stJson = JSON.parse((await runCli(['status', '--json'], env)).out);
+    assert.equal(stJson.updatedAt, seenAt.toISOString());
+    const hJson = JSON.parse((await runCli(['history', '--json'], env)).out);
+    assert.equal(hJson.updatedAt, seenAt.toISOString());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
