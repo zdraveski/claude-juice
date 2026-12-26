@@ -4,6 +4,23 @@ This page lists what changed in each version of juice, newest first.
 
 To update, type `/plugin`, update juice, then restart Claude Code (or Antigravity CLI).
 
+## 2.1.1 (2026-12-26)
+
+[Changes since 2.1.0](https://github.com/zdraveski/claude-juice/compare/v2.1.0...v2.1.1)
+
+### Added
+
+- **Test alerts (`juice notify test [bell|os]`)**: Send a single sample terminal bell or desktop notification using your configured `notify` mode (or an explicit `bell`/`os` override) without touching alert state.
+- **Fable rolling burn history**: `refreshFable` now tracks up to 12 rolling Fable usage samples in `fable.json`, feeding `juice history`, `juice status --history`, `battery=spark`, and burst detection for Fable on Claude Code.
+- **Profiles health check in `/juice doctor`**: `/juice doctor` and `doctor --json` now report saved profile counts and flag unreadable or damaged `juice-profiles.json` files.
+
+### Fixed
+
+- **Windows desktop toasts (`notify=os`)**: Used Windows PowerShell's registered AppUserModelID (`{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`) instead of an unregistered `"juice"` ID that Windows 10/11 silently drops, and removed dead edge-state code in `notify.js`.
+- **Local timestamps in `juice status` & `juice history`**: Formatted `last seen` and `fetched` footer timestamps in your local timezone respecting `clock=12h|24h` (while keeping ISO-8601 UTC timestamps in `--json`).
+- **Strict flag validation on `juice profile`**: Rejected unknown `--*` flags and stray arguments across `profile list`, `save`, `use`, and `delete`.
+- **2.1 documentation sync**: Documented `juice-profiles.json` and `juice-cache/alerts.json` in `docs/privacy.md` and `docs/troubleshooting.md`, and listed `profile delete` and `notify test` in `docs/commands.md` and `SKILL.md`.
+
 ## 2.1.0 (2026-12-26)
 
 [Changes since 2.0.2](https://github.com/zdraveski/claude-juice/compare/v2.0.2...v2.1.0)

@@ -156,7 +156,12 @@ test('refreshFable success writes cache without the token', async () => {
   const p = setup();
   assert.equal(await refreshFable({ p, platform: 'win32', fetchImpl: okFetch(), execFileSync: noExec, now: NOW, version: '0.1.0' }), true);
   const raw = readFileSync(cacheFile(p), 'utf8');
-  assert.deepEqual(JSON.parse(raw), { used: 41, resetsAt: '2026-11-01T00:00:00.000Z', fetchedAt: NOW });
+  assert.deepEqual(JSON.parse(raw), {
+    used: 41,
+    resetsAt: '2026-11-01T00:00:00.000Z',
+    history: [[NOW, 41, Date.parse('2026-11-01T00:00:00.000Z')]],
+    fetchedAt: NOW,
+  });
   assert.ok(!raw.includes(TOKEN));
 });
 

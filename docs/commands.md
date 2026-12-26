@@ -30,6 +30,7 @@ Before running `/juice setup`, you can still call the plugin directly with `node
 | `/juice status` | Local usage & pace dashboard with visual batteries (`--all`, `--watch [N]`, `--check`, `--history`, `--notify[=bell\|os]`, `--oneline`, `--tmux`, `--json`, `--width N`, `--color`). | `juice status --all --history` |
 | `/juice history` | Burn timeline & usage analytics from local rolling history (`--all`, `--json`, `--color`, zero network calls). | `juice history --all` |
 | `/juice profile` | Save, list, switch, or delete named visual setups (`save <name>`, `use <name>`, `list [--json]`, `delete <name> [--yes]`). Keeps Fable, alerts, and badges. | `juice profile save laptop` |
+| `/juice notify test` | Sends one sample terminal bell or desktop toast (`bell` or `os`, or your current `notify` setting) to verify alerts work. | `juice notify test os` |
 | `/juice set key=value` | Changes one or more settings (see the table below). | `/juice set layout=stack clock=24h` |
 | `/juice customize` | Opens the live customizer with your current settings (and host). | `/juice customize` |
 | `/juice reset` | Resets visual settings to defaults (keeps Fable and badges; asks first; pass `--yes` in a standalone terminal). | `juice reset --yes` |
@@ -42,7 +43,7 @@ Before running `/juice setup`, you can still call the plugin directly with `node
 | `/juice badges add` | Adds or updates a badge. Supports `--env`, `--interval`, `--position`, `--label`, `--shell` (asks first; pass `--yes` at the end in a standalone terminal). | `juice badges add 'git status -s' --interval 15 --position right --yes` |
 | `/juice badges remove <number>` | Removes a badge (asks first; pass `--yes` in a standalone terminal). | `juice badges remove 1 --yes` |
 
-In plain words, the same things work in chat: `/juice use the split pane look`, `/juice use 24-hour time`, `/juice warn me earlier`, `/juice my terminal is light`. In a standalone terminal, mutating commands (`reset`, `import`, `badges add`, `badges remove`) preview the change and exit with code `2` unless you pass `--yes`. Badges are covered in [Badges](badges.md).
+In plain words, the same things work in chat: `/juice use the split pane look`, `/juice use 24-hour time`, `/juice warn me earlier`, `/juice my terminal is light`. In a standalone terminal, mutating commands (`profile delete`, `reset`, `import`, `badges add`, `badges remove`) preview the change and exit with code `2` unless you pass `--yes`. Badges are covered in [Badges](badges.md).
 
 ## Settings
 

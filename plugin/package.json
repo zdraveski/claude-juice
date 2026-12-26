@@ -1,7 +1,7 @@
 {
   "name": "juice",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "type": "module",
   "bin": { "juice": "./bin/juice.js" },
   "engines": { "node": ">=24" },

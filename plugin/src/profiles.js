@@ -39,6 +39,21 @@ export function profileSummary(s) {
   return `${layout}, ${colors} colours, ${battery}`;
 }
 
+export function inspectProfiles(p) {
+  const read = readOwnJson(p.profilesFile);
+  if (read.state === 'missing') return { state: 'missing', count: 0, names: [] };
+  if (read.state === 'locked' || read.state === 'broken') return { state: read.state, count: 0, names: [] };
+  const raw = isObj(read.value?.profiles) ? read.value.profiles : {};
+  const names = [];
+  for (const [k, entry] of Object.entries(raw)) {
+    const norm = k.trim().toLowerCase();
+    if (!PROFILE_NAME.test(norm) || FORBIDDEN.has(norm) || !isObj(entry)) continue;
+    if (!names.includes(norm)) names.push(norm);
+  }
+  names.sort();
+  return { state: 'ok', count: names.length, names };
+}
+
 function readProfilesFile(p) {
   const read = readOwnJson(p.profilesFile);
   const h = hostInfo(p);
