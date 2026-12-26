@@ -15,12 +15,12 @@ When juice itself hits a problem, the status line prints `juice: /juice doctor` 
 
 ### `juice: command not found` in a terminal
 
-Plugin installs do not add a `juice` binary to your `PATH` automatically. Either call Node directly on the installed plugin:
+Plugin installs do not add `juice` to `PATH` automatically. After `/juice setup`, use the stable, update-proof CLI launcher:
 
-- Claude Code: `node ~/.claude/plugins/cache/juice/juice/<version>/bin/juice.js status`
-- Antigravity CLI: `node ~/.gemini/config/plugins/juice/bin/juice.js status`
+- Claude Code: `node ~/.claude/juice.mjs status`
+- Antigravity CLI: `node ~/.gemini/antigravity-cli/juice.mjs status`
 
-Or run `npm link` once inside that plugin folder (or add a shell alias)—see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal).
+You can alias or symlink that file once—see [Running `juice` from a terminal](commands.md#running-juice-from-a-terminal).
 
 ### The status line is empty
 
@@ -70,6 +70,6 @@ Switch to the Two-row layout designed for 80–110 col panes: `/juice set look=s
 - **Update (Claude Code)**: update juice in `/plugin`, then restart Claude Code.
 - **Update (Antigravity CLI)**: re-run `agy plugin install ./plugin` from a clone (or replace `~/.gemini/config/plugins/juice` with the updated contents of `plugin/`, not the repo root), then restart `agy`.
 - **Reset visual settings**: `/juice reset` (preserves Fable and badges).
-- **Undo**: `/juice restore` puts your old status line back and deletes `juice-statusline.mjs`.
+- **Undo**: `/juice restore` puts your old status line back and deletes `juice-statusline.mjs` and `juice.mjs`.
 - **Full uninstall (Claude Code)**: run `/juice restore`, uninstall juice in `/plugin`, and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.claude`.
 - **Full uninstall (Antigravity CLI)**: run `/juice restore`, remove the plugin (`agy plugin uninstall juice` or delete `~/.gemini/config/plugins/juice` / `~/.agents/plugins/juice`), and optionally delete `juice.json`, `juice-backup*.json`, and `juice-cache` inside `~/.gemini/antigravity-cli`.

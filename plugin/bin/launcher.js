@@ -60,6 +60,7 @@ export function turnedOff(configDir, market = MARKET, agyPlugin = AGY_PLUGIN, gl
 const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
 if (isMain) {
   const isAgy = HOST === 'antigravity';
+  const isCli = TARGET[1] === 'juice.js';
   process.env.JUICE_HOST = isAgy ? 'antigravity' : 'claude';
   const config = isAgy
     ? (process.env.AGY_CONFIG_DIR || join(homedir(), '.gemini', 'antigravity-cli'))
@@ -71,8 +72,18 @@ if (isMain) {
   const target = off ? null : resolveTarget(config, PINNED, MARKET, AGY_PLUGIN, globalConfig, AGY_PLUGIN_DIR);
   if (target) {
     // A broken version folder must not blank the line; the same hint the status line itself gives.
-    try { await import(pathToFileURL(target).href); } catch { console.log(process.env.NO_COLOR ? 'juice: /juice doctor' : '\x1b[2mjuice: /juice doctor\x1b[22m'); }
+    try { await import(pathToFileURL(target).href); } catch (e) {
+      if (isCli) { console.error(e?.message ?? String(e)); process.exitCode = 1; }
+      else console.log(process.env.NO_COLOR ? 'juice: /juice doctor' : '\x1b[2mjuice: /juice doctor\x1b[22m');
+    }
   // Each fits in 100 characters: a status line is cut at the window edge.
-  } else if (off) console.log('juice is turned off. Turn it on in /plugin. Then /juice restore can bring back your old line.');
-  else console.log('juice is not installed. Reinstall it and type /juice restore, or delete statusLine in settings.json.');
+  } else if (off) {
+    if (isCli) {
+      console.error(isAgy ? 'juice is turned off. Turn it on with: agy plugin enable juice' : 'juice is turned off. Turn it on in /plugin.');
+      process.exitCode = 1;
+    } else console.log('juice is turned off. Turn it on in /plugin. Then /juice restore can bring back your old line.');
+  } else if (isCli) {
+    console.error('juice is not installed. Reinstall the plugin and run /juice setup.');
+    process.exitCode = 1;
+  } else console.log('juice is not installed. Reinstall it and type /juice restore, or delete statusLine in settings.json.');
 }

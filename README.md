@@ -63,7 +63,13 @@ Type these into Claude Code, one at a time:
 
 ### Antigravity CLI (`agy`)
 
-Install the contents of the `plugin/` folder (not the repo root) into `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`, or `AGY_GLOBAL_CONFIG_DIR/plugins/juice`)—for example, from a clone of this repo run:
+If you already installed juice in Claude Code, import it in one command (no git clone needed):
+
+```bash
+agy plugin import claude
+```
+
+Otherwise, install the contents of the `plugin/` folder (not the repo root) into `~/.gemini/config/plugins/juice` (or `~/.agents/plugins/juice`, or `AGY_GLOBAL_CONFIG_DIR/plugins/juice`)—for example, from a clone of this repo run:
 
 ```bash
 agy plugin install ./plugin
@@ -116,7 +122,7 @@ Type `/juice` in chat (or run `juice` directly in your terminal with zero LLM to
 /juice my terminal is light        # if the text is hard to read
 ```
 
-**Running `juice` from a terminal**: plugin installs do not add `juice` to `PATH` automatically. Either run `node <plugin-folder>/bin/juice.js ...` directly, or run `npm link` once inside the plugin folder (or add a shell alias) so bare `juice` works everywhere—see [Running `juice` from a terminal](docs/commands.md#running-juice-from-a-terminal) for the exact plugin paths.
+**Running `juice` from a terminal**: `/juice setup` writes an update-proof CLI launcher to `~/.claude/juice.mjs` (Claude Code) or `~/.gemini/antigravity-cli/juice.mjs` (Antigravity CLI), so tmux, Starship and shell aliases keep working across plugin updates—see [Running `juice` from a terminal](docs/commands.md#running-juice-from-a-terminal).
 
 Use juice outside chat too:
 

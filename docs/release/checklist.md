@@ -47,7 +47,7 @@ Use a normal session, not auto mode: auto mode approves on its own, so permissio
    and the fix, in plain words, and nothing in the report shows your user name (your home folder reads `~`).
 6. **Reset wording.** Look at the status line. Pass: Session says how long ("resets in 2h 10m"); Weekly says the day and
    time ("resets Sat 7:20 PM", or "resets next Wed 2:19 PM" right after a reset) in your time zone, matching Anthropic's usage page. In a narrow window Weekly may say "resets 3d 5h".
-7. **Restore.** `/juice restore`. Pass: your old status line is back, and `juice-statusline.mjs` and `juice-backup.json` are gone.
+7. **Restore.** `/juice restore`. Pass: your old status line is back, and `juice-statusline.mjs`, `juice.mjs`, and `juice-backup.json` are gone.
 8. **Update.** After publishing a version bump, `/plugin update`. Pass: the old version's folder gets `.orphaned_at`, and the
    line keeps drawing with the new version (`/juice doctor` names it). From 1.3.x: the `refreshInterval` of 1 that juice
    wrote in `settings.json` is 60 after the first refresh. A 30 becomes 60 too; any other number you typed there yourself is left alone.

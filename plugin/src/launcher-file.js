@@ -87,6 +87,15 @@ export function launcherFor(pluginRoot, platform = process.platform, host = 'cla
     : template.replace(pin, () => `const PINNED = ${JSON.stringify(root)};`);
 }
 
+// Standalone CLI launcher (<config>/juice.mjs): follows plugin updates just like juice-statusline.mjs,
+// so tmux, Starship, and shell aliases never break when a plugin version folder is replaced.
+export function cliLauncherFor(pluginRoot, platform = process.platform, host = 'claude', globalConfig = null) {
+  const base = launcherFor(pluginRoot, platform, host, globalConfig);
+  const targetLine = "const TARGET = ['bin', 'juice-statusline.js'];";
+  if (!base.includes(targetLine)) throw new Error("juice's launcher template is damaged. Reinstall the plugin.");
+  return `#!/usr/bin/env node\n${base.replace(targetLine, "const TARGET = ['bin', 'juice.js'];")}`;
+}
+
 // The launcher stays as setup wrote it until setup runs again, so a fix to it (or the pre-0.2.1 kind, which ran any
 // plugin named juice) would never reach people. Once after each install or update of juice (the launcher is older
 // than the running juice's template), a refresh compares it with what this juice would write and replaces it if
@@ -109,6 +118,15 @@ export function upgradeLauncher(p, pluginRoot, platform = process.platform) {
     const sameTarget = target === wantTarget || (platform === 'win32' && !!target && !!wantTarget && target.toLowerCase() === wantTarget.toLowerCase());
     const text = target && !sameTarget ? have : want;
     if (have !== text) writeAtomic(p.launcherFile, text, HOT_WRITE);
+    // Keep the standalone CLI launcher (<config>/juice.mjs) in sync when the status line belongs to this juice.
+    if (p.cliLauncherFile && (!target || sameTarget)) {
+      try {
+        const wantCli = cliLauncherFor(pluginRoot, platform, p.host, p.globalConfig);
+        let haveCli = null;
+        try { haveCli = readFileSync(p.cliLauncherFile, 'utf8'); } catch {}
+        if (haveCli !== wantCli) writeAtomic(p.cliLauncherFile, wantCli, { ...HOT_WRITE, mode: 0o700 });
+      } catch {}
+    }
     // Marked after a rewrite too, whose date is the clock's. Only a file's owner may set its times: a launcher another
     // user owns (setup run with sudo) is replaced by one of ours first. Only then: one /juice restore just deleted
     // must stay deleted.
