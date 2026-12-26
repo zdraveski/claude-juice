@@ -2,9 +2,9 @@
 import { render } from '../plugin/src/render/index.js';
 import { NEUTRAL, PRESETS } from '../plugin/src/render/palette.js';
 import { ansiToHtml } from '../plugin/src/render/html.js';
-import { LABELS } from '../plugin/src/render/words.js';
+import { LABELS, limitNote } from '../plugin/src/render/words.js';
 import { LOOKS, STYLE_LAYOUTS, FORM_IDS, NAMES, CHOICES, DEFAULTS, hidesStyle, readability } from '../plugin/src/schema.js';
-import { previewOf, termOf, terminalOf, sampleOf, rowOf, differs, offered, CHIPS, FONTS } from './state.js';
+import { previewOf, termOf, terminalOf, sampleOf, simTelemetry, rowOf, differs, offered, CHIPS, FONTS } from './state.js';
 
 // The status line as a screen reader should hear it.
 // The glyph bars (and ASCII-art battery shapes like tiers/forecast/redline/ascii/fuse/spark/vu) read as noise, so only the words stay.
@@ -27,6 +27,25 @@ export function spokenText(text, model) {
     .join('. ');
 }
 export const spoken = (s, view) => spokenText(previewOf(s, view).text, view.model);
+
+// Live pace & threshold readout inside the hero Quota & Pace Simulator.
+export function simReadoutHtml(s, view) {
+  const t = simTelemetry(s, view), data = sampleOf(view);
+  const lvlWord = (lv) => (lv === 'crit' ? 'Critical (!!)' : lv === 'warn' ? 'Warning (!)' : 'On pace');
+  const pill = (name, lv, detail) => `<span class="sim-pill ${lv}"><b>${esc(name)}</b> ${esc(lvlWord(lv))}${detail ? ` · ${esc(detail)}` : ''}</span>`;
+  const parts = [pill('Memory', t.memory.level, `${t.memory.used}%`)];
+  const noteOpts = { clockMode: s.clock ?? 'auto', resetsMode: s.resets ?? 'auto' };
+  for (const [name, a] of [['Session', t.session], ['Weekly', t.week]]) {
+    if (!a) continue;
+    const bits = [];
+    if (Number.isFinite(a.paceMultiplier)) bits.push(`${a.paceMultiplier.toFixed(1)}x pace`);
+    if (a.burst && Number.isFinite(a.burstRatePerHr)) bits.push(`burst +${Math.round(a.burstRatePerHr)}%/hr`);
+    const note = limitNote(a, data.now, noteOpts).text;
+    if (note) bits.push(note);
+    parts.push(pill(name, a.level, bits.join(' · ')));
+  }
+  return parts.join('');
+}
 
 // The line drawn in HTML, at cols columns, in the terminal colours the settings and the view choose.
 export const htmlOf = (text, term) => ansiToHtml(text, NEUTRAL[term].fg);

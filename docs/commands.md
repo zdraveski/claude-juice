@@ -27,7 +27,9 @@ Before running `/juice setup`, you can still call the plugin directly with `node
 | `/juice looks` | Lists all 18 looks, numbered, with a preview of each. Add `--color` in a terminal for truecolor output. | `/juice looks` |
 | `/juice look <number>` | Switches to that look. *(chat only; in a terminal use `juice set look=<id>`, e.g. `juice set look=split`)* | `/juice look 16` |
 | `/juice preview` | Renders your current settings (`--width N`, `--state quiet\|busy\|trouble`, `--plan pro\|max\|gateway\|payg`, `--look <id>`, `--color`, `--plain`, `--details`). | `juice preview --width 80 --color --details` |
-| `/juice status` | Local usage & pace dashboard from cached readings (`--oneline`, `--tmux`, `--json`, `--width N`, `--color`). | `juice status --tmux` |
+| `/juice status` | Local usage & pace dashboard with visual batteries (`--all`, `--watch [N]`, `--check`, `--history`, `--notify[=bell\|os]`, `--oneline`, `--tmux`, `--json`, `--width N`, `--color`). | `juice status --all --history` |
+| `/juice history` | Burn timeline & usage analytics from local rolling history (`--all`, `--json`, `--color`, zero network calls). | `juice history --all` |
+| `/juice profile` | Save, list, switch, or delete named visual setups (`save <name>`, `use <name>`, `list [--json]`, `delete <name> [--yes]`). Keeps Fable, alerts, and badges. | `juice profile save laptop` |
 | `/juice set key=value` | Changes one or more settings (see the table below). | `/juice set layout=stack clock=24h` |
 | `/juice customize` | Opens the live customizer with your current settings (and host). | `/juice customize` |
 | `/juice reset` | Resets visual settings to defaults (keeps Fable and badges; asks first; pass `--yes` in a standalone terminal). | `juice reset --yes` |
@@ -63,6 +65,7 @@ Each row is one `key=value` for `/juice set`. The default is first.
 | `clock` | `auto` (default, 12-hour), `12h`, `24h` | `/juice set clock=24h` |
 | `resets` | `auto` (default, smart), `countdown`, `clock` | `/juice set resets=countdown` |
 | `alerts` | `default` (default, balanced), `early`, `late` | `/juice set alerts=early` |
+| `notify` | `off` (default), `bell` (terminal bell), `os` (desktop toast, fires once per escalation) | `/juice set notify=os` |
 | `motion` | `off` (default), `on` (Claude Code only; stays still on Antigravity) | `/juice set motion=on` |
 | `fable` | `auto` (default), `on`, `off` (Claude Code only) | `/juice set fable=on` |
 
@@ -72,7 +75,7 @@ Notes:
 - `layout` names: `stack` is Two-row, `pills` is Capsules, `tank` is Fuel tank, `focus` is Tightest first, `segments` is Classic segments.
 - Battery skins and shapes draw in `bar`, `focus` and `stack`.
 - `folder`, `branch`, `tokens` and `duration` are opt-in (not in the default `juice` look) and spawn zero subprocesses.
-- `fable=on` reads your Claude login (Claude Code only). See [Privacy](privacy.md). Only you can turn it on with `/juice set`; share links and `/juice import` never do.
+- `fable=on` reads your Claude login (Claude Code only) and `notify=os` triggers local OS notifications. See [Privacy](privacy.md). Only you can turn either on with `/juice set`; share links, profiles, and `/juice import` never do.
 - **Shell quoting (especially on Windows)**:
   - **PowerShell & Bash (`#` trap)**: always wrap values containing `#`—such as custom colours (`'colors=dark:#...'`) and `#c=...` import URLs—in single quotes so the shell does not treat `#` as a comment.
   - **Windows `cmd.exe`**: wrap arguments in double quotes (`"..."`) because `cmd.exe` does not strip single quotes.

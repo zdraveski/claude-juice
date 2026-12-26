@@ -90,6 +90,12 @@ function inspectDoctor(p, { env, platform, now, cwd, version, node = process.ver
       else out.push(ok(`The status line runs juice${runs ? ` ${runs}` : ''}${pinned ? ' from a folder on this computer' : ''}`));
       if (runs && runs !== version) out.push(bad(`These /juice commands are juice ${version} but the status line runs ${runs}. Restarting ${h.name} usually lines them up.`));
     }
+    if (s.cliLauncher) {
+      if (!s.cliLauncher.exists) out.push(bad('Standalone CLI launcher (juice.mjs) is missing. Run /juice setup to restore it.'));
+      else if (s.cliLauncher.wrongHost) out.push(bad(`Standalone CLI launcher (juice.mjs) is set up for the wrong app (not ${h.name}). Run /juice setup.`));
+      else if (!s.cliLauncher.ok) out.push(bad('Standalone CLI launcher (juice.mjs) is outdated or damaged. Run /juice setup.'));
+      else out.push(ok(`Standalone CLI launcher ready (${p.cliLauncherFile})`));
+    }
   }
   if (settings) out.push(...overrides(p, settings, cwd, platform).map((o) => bad(/in that project\.$/.test(o) ? `${o} To use juice there, take that setting out of that file (${h.agent} can do it for you).` : o)));
 
@@ -154,7 +160,10 @@ function inspectDoctor(p, { env, platform, now, cwd, version, node = process.ver
     }
   }
 
-  // 4. Badges, counted, never shown.
+  // 4. Alerts & badges (counted, never shown).
+  if (mine.notify && mine.notify !== 'off') {
+    out.push(info(`Proactive alerts: ${mine.notify === 'os' ? 'desktop notifications' : 'terminal bell'} (fires once per threshold escalation)`));
+  }
   const list = badgeList(p, mine), badges = list.length, off = list.filter((b) => !b.approved).length;
   if (badges) out.push(info(`${badges} badge${badges === 1 ? '' : 's'}`));
   if (off) out.push(bad(`${off} badge${off === 1 ? " isn't" : "s aren't"} approved on this computer, so ${off === 1 ? 'it never runs' : 'they never run'}. See /juice badges list.`));
@@ -186,6 +195,7 @@ export function doctorJson(p, opts) {
       off: install.launcher.off,
       wrongHost: install.launcher.wrongHost,
       found: install.launcher.found,
+      cliLauncher: install.cliLauncher ? { exists: install.cliLauncher.exists, ok: install.cliLauncher.ok, wrongHost: install.cliLauncher.wrongHost } : null,
     },
     terminal: term,
     settings: {
@@ -197,6 +207,7 @@ export function doctorJson(p, opts) {
       clock: settings.clock,
       resets: settings.resets,
       alerts: settings.alerts,
+      notify: settings.notify,
       motion: settings.motion,
       fable: settings.fable,
     },

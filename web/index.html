@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Juice 2.0 status line customizer</title>
+<title>Juice status line customizer</title>
 <meta name="description" content="Try every look, layout, shape and colour of juice for Claude Code and Antigravity CLI, scrub terminal widths live, then copy one command.">
 <link rel="canonical" href="https://zdraveski.github.io/claude-juice/web/">
 <meta property="og:type" content="website">
@@ -132,21 +132,48 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.08;max-wid
 @media (max-width:1200px){.term{font-size:13px}}
 .ln{white-space:pre;height:1.32em;line-height:1.32}
 .cell{display:inline-block;width:1ch;height:1.32em;vertical-align:top}
-.scrub{display:flex;align-items:center;gap:10px;padding:7px 16px 9px;border-top:1px solid rgba(255,255,255,.07);font-size:12.5px;color:var(--hint);border-radius:0 0 13px 13px}
+.scrub{display:flex;align-items:center;gap:10px;padding:7px 16px 9px;border-top:1px solid rgba(255,255,255,.07);font-size:12.5px;color:var(--hint)}
 .hero.light .scrub{border-top-color:#e6e6ee}
 .scrub label{white-space:nowrap}
-.scrub output{min-width:5.5ch;text-align:right;font:600 12.5px var(--mono);color:var(--ink);font-variant-numeric:tabular-nums}
-.scrub input[type=range]{--slider-track-size:6px;--slider-thumb-size:16px;--slider-track-color:#5a5a72;--slider-fill-color:var(--hero-em);--attr-min:50;--attr-max:180;--control-value:180;--slider-progress:calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);appearance:none;flex:1;min-width:80px;height:28px;margin:0;padding:0;border:0;background:transparent;cursor:pointer}
-@supports (opacity:progress(1,0,100)){.scrub input[type=range]{--slider-progress:calc(progress(var(--control-value),var(--attr-min),var(--attr-max)) * 100%)}}
-.hero.light .scrub input[type=range]{--slider-track-color:#8a8aa0}
-.scrub input[type=range]::-webkit-slider-runnable-track{height:var(--slider-track-size);border:0;border-radius:999px;background:linear-gradient(to right,var(--slider-fill-color) var(--slider-progress),var(--slider-track-color) var(--slider-progress))}
-.scrub input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:var(--slider-thumb-size);height:var(--slider-thumb-size);margin-block-start:calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);border:0;border-radius:50%;background:var(--slider-fill-color);transition:transform .12s ease}
-.scrub input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.12)}
-.scrub input[type=range]::-moz-range-track{height:var(--slider-track-size);border:0;border-radius:999px;background:var(--slider-track-color)}
-.scrub input[type=range]::-moz-range-progress{height:var(--slider-track-size);border-radius:999px;background:var(--slider-fill-color)}
-.scrub input[type=range]::-moz-range-thumb{width:var(--slider-thumb-size);height:var(--slider-thumb-size);border:0;border-radius:50%;background:var(--slider-fill-color);transition:transform .12s ease}
-.scrub input[type=range]:hover::-moz-range-thumb{transform:scale(1.12)}
-.scrub input[type=range]:focus-visible{outline:2px solid var(--slider-fill-color);outline-offset:4px}
+.scrub output,.sim-row output{min-width:5.5ch;text-align:right;font:600 12.5px var(--mono);color:var(--ink);font-variant-numeric:tabular-nums}
+.scrub input[type=range],.sim-row input[type=range]{--slider-track-size:6px;--slider-thumb-size:16px;--slider-track-color:#5a5a72;--slider-fill-color:var(--hero-em);--attr-min:50;--attr-max:180;--control-value:180;--slider-progress:calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);appearance:none;flex:1;min-width:80px;height:28px;margin:0;padding:0;border:0;background:transparent;cursor:pointer}
+@supports (opacity:progress(1,0,100)){.scrub input[type=range],.sim-row input[type=range]{--slider-progress:calc(progress(var(--control-value),var(--attr-min),var(--attr-max)) * 100%)}}
+.hero.light .scrub input[type=range],.hero.light .sim-row input[type=range]{--slider-track-color:#8a8aa0}
+.scrub input[type=range]::-webkit-slider-runnable-track,.sim-row input[type=range]::-webkit-slider-runnable-track{height:var(--slider-track-size);border:0;border-radius:999px;background:linear-gradient(to right,var(--slider-fill-color) var(--slider-progress),var(--slider-track-color) var(--slider-progress))}
+.scrub input[type=range]::-webkit-slider-thumb,.sim-row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:var(--slider-thumb-size);height:var(--slider-thumb-size);margin-block-start:calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);border:0;border-radius:50%;background:var(--slider-fill-color);transition:transform .12s ease}
+.scrub input[type=range]:hover::-webkit-slider-thumb,.sim-row input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.12)}
+.scrub input[type=range]::-moz-range-track,.sim-row input[type=range]::-moz-range-track{height:var(--slider-track-size);border:0;border-radius:999px;background:var(--slider-track-color)}
+.scrub input[type=range]::-moz-range-progress,.sim-row input[type=range]::-moz-range-progress{height:var(--slider-track-size);border-radius:999px;background:var(--slider-fill-color)}
+.scrub input[type=range]::-moz-range-thumb,.sim-row input[type=range]::-moz-range-thumb{width:var(--slider-thumb-size);height:var(--slider-thumb-size);border:0;border-radius:50%;background:var(--slider-fill-color);transition:transform .12s ease}
+.scrub input[type=range]:hover::-moz-range-thumb,.sim-row input[type=range]:hover::-moz-range-thumb{transform:scale(1.12)}
+.scrub input[type=range]:focus-visible,.sim-row input[type=range]:focus-visible{outline:2px solid var(--slider-fill-color);outline-offset:4px}
+.sim{border-top:1px solid rgba(255,255,255,.07);border-radius:0 0 13px 13px;font-size:12.5px;color:var(--sub)}
+.hero.light .sim{border-top-color:#e6e6ee}
+.sim summary{display:flex;align-items:center;gap:8px;padding:7px 16px 8px;cursor:pointer;color:var(--sub);user-select:none}
+.sim summary:hover{color:var(--ink)}
+.sim summary::before{content:"\25b8";content:"\25b8" / "";display:inline-block;font-size:.85em;color:var(--hint);transition:transform .18s ease}
+.sim[open]>summary::before{transform:rotate(90deg);color:var(--hero-em)}
+.sim-badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;background:rgba(255,138,76,.16);border:1px solid var(--hero-em);color:var(--ink)}
+.sim-badge[hidden]{display:none}
+.sim-sub{margin-left:auto;color:var(--hint);font-size:12px}
+.sim::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout}
+.sim:not([open])::details-content{block-size:0}
+@media (prefers-reduced-motion:no-preference){.sim::details-content{transition:block-size .24s ease,content-visibility .24s ease allow-discrete}}
+.sim-body{padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px}
+.sim-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.sim-top .slbl{color:var(--hint);font-size:12px}
+.sim-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}
+@media (max-width:720px){.sim-grid{grid-template-columns:1fr}.sim-sub{display:none}}
+.sim-row{display:flex;align-items:center;gap:8px}
+.sim-row label{min-width:11ch;color:var(--sub);white-space:nowrap}
+.sim-readout{display:flex;flex-wrap:wrap;gap:6px}
+.sim-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:7px;font-size:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);color:var(--sub)}
+.sim-pill b{color:var(--ink)}
+.sim-pill.warn{border-color:#f3c467;background:rgba(243,196,103,.12);color:var(--ink)}
+.sim-pill.crit{border-color:#ff6b72;background:rgba(255,107,114,.15);color:var(--ink)}
+.hero.light .sim-pill{border-color:#d8d8e4;background:#f4f4f8;color:#444}
+.hero.light .sim-pill.warn{border-color:#c98a00;background:#fff6dc;color:#111}
+.hero.light .sim-pill.crit{border-color:#c92a2a;background:#ffe5e7;color:#111}
 .wbtns{display:inline-flex;gap:2px;padding:2px;border:1px solid rgba(255,255,255,.14);border-radius:7px;background:rgba(255,255,255,.03)}
 .wbtns button,.stress{background:transparent;border:1px solid transparent;border-radius:5px;padding:2px 7px;font-size:12px;line-height:1.4;white-space:nowrap;color:var(--sub);transition:color .15s,border-color .15s,background-color .15s}
 .wbtns button:hover,.stress:hover{color:var(--ink)}
@@ -390,9 +417,9 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
  .side.open .sterm.light{background:#fff;color:#3b3b3b}
  body.sheet{overflow:hidden}
  body.sheet .scrim{display:block;position:fixed;inset:0;z-index:7;background:rgba(5,5,10,.6)}
- .chip,.seg button,.pill,.tnav button,.small,.from button,.first,.cmd button,.mv,.warn button,.chosen .h button,.own,.tile,select,.more summary,.all summary,.showcmd summary,.impbox summary,dialog .x,.wbtns button,.stress,.cp .fixc{min-height:44px}
+ .chip,.seg button,.pill,.tnav button,.small,.from button,.first,.cmd button,.mv,.warn button,.chosen .h button,.own,.tile,select,.more summary,.all summary,.showcmd summary,.impbox summary,.sim summary,dialog .x,.wbtns button,.stress,.cp .fixc{min-height:44px}
  .scrub{flex-wrap:wrap;row-gap:6px}
- .scrub input[type=range]{height:44px;--slider-thumb-size:22px}
+ .scrub input[type=range],.sim-row input[type=range]{height:44px;--slider-thumb-size:22px}
  .improw input{min-height:44px;font-size:16px}
  .seg button,.mv,.pill,.small,.tnav button,.chip,.wbtns button,.stress,.cp .fixc{min-width:44px}
  .mv{width:44px;height:44px;font-size:14px}
@@ -453,6 +480,25 @@ dialog code.inline{font:13px var(--mono);color:var(--ink)}
    <div class="hh"><span class="live" aria-hidden="true"></span><span>Your status line</span><b id="hname"></b><em id="hchg"></em><span class="hint" id="hhint">What Claude Code will show</span></div>
    <div class="termwrap" id="htermwrap"><div class="term" id="hterm" tabindex="0" role="group"></div></div>
    <div class="scrub"><label for="wscrub">Width</label><input type="range" id="wscrub" min="50" max="180" step="2" value="180"><output for="wscrub" id="wval">Full</output><span class="wbtns" role="group" aria-label="Width presets"><button type="button" data-wsnap="80" aria-pressed="false">80</button><button type="button" data-wsnap="110" aria-pressed="false">110</button><button type="button" data-wsnap="180" aria-pressed="true">Full</button></span><button type="button" class="stress" id="stress" data-stress aria-pressed="false" title="Preview critical red warnings and run-out forecast">Stress test</button></div>
+   <details class="sim" id="sim-box">
+    <summary id="sim-toggle">Simulate quota &amp; pace <span class="sim-badge" id="sim-badge" hidden>Live</span><span class="sim-sub">Test green → amber → red &amp; burst alerts</span></summary>
+    <div class="sim-body">
+     <div class="sim-top">
+      <span class="slbl">Alert timing</span>
+      <div class="wbtns" role="group" aria-label="Simulator alert sensitivity"><button type="button" data-k="alerts" data-v="default" aria-pressed="true">Balanced</button><button type="button" data-k="alerts" data-v="early" aria-pressed="false">Early</button><button type="button" data-k="alerts" data-v="late" aria-pressed="false">Relaxed</button></div>
+      <button type="button" class="stress" id="sim-burst" data-sim-burst aria-pressed="false" title="Simulate a +18% spike over 15 minutes">Burst spike</button>
+      <button type="button" class="stress" id="sim-reset" data-sim-reset>Reset</button>
+     </div>
+     <div class="sim-grid">
+      <div class="sim-row"><label for="sim-mem">Memory</label><input type="range" id="sim-mem" data-sim="memory" min="0" max="100" step="1" value="64"><output for="sim-mem" id="sim-mem-v">64%</output></div>
+      <div class="sim-row"><label for="sim-sess">Session</label><input type="range" id="sim-sess" data-sim="session" min="0" max="100" step="1" value="47"><output for="sim-sess" id="sim-sess-v">47%</output></div>
+      <div class="sim-row"><label for="sim-sleft">Session left</label><input type="range" id="sim-sleft" data-sim="sessionLeftMin" min="10" max="290" step="5" value="130"><output for="sim-sleft" id="sim-sleft-v">2h 10m</output></div>
+      <div class="sim-row"><label for="sim-week">Weekly</label><input type="range" id="sim-week" data-sim="week" min="0" max="100" step="1" value="52"><output for="sim-week" id="sim-week-v">52%</output></div>
+      <div class="sim-row"><label for="sim-wleft">Weekly left</label><input type="range" id="sim-wleft" data-sim="weekLeftHr" min="2" max="160" step="2" value="74"><output for="sim-wleft" id="sim-wleft-v">3d 2h</output></div>
+     </div>
+     <div class="sim-readout" id="sim-readout" aria-live="polite"></div>
+    </div>
+   </details>
   </section>
   <p class="fitnote" id="fitnote" role="status" aria-live="polite"></p>
   <div class="bar" id="bar">

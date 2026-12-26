@@ -1,8 +1,8 @@
 // The customizer page: the shell, the Install dialog, the Workbench hero, the look list, Fine-tune and the phone sheet.
 // All drawing of the status line is done by ../plugin/src/render (through view.js); this file only fills the page and handles its events.
 import { encodeLink, toCommand } from '../plugin/src/schema.js';
-import { arrive, tabRecord, reset, baseFor, previewOf, sampleOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, fixContrastHex, importCommand, FONTS } from './state.js';
-import { spokenText, htmlOf, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName } from './view.js';
+import { arrive, tabRecord, reset, baseFor, previewOf, sampleOf, pickRow, termOf, choose, toggleBattery, moveBattery, dropBattery, choosePreset, setCustom, fixContrastHex, importCommand, FONTS, SIM_DEFAULTS } from './state.js';
+import { spokenText, htmlOf, chipBar, previewToggles, lookRows, lookRow, pickStrip, nameOf, changedOf, tuneHead, tuneMenu, showSection, colourSection, styleSection, layoutSection, moreSection, ratioMark, ownSwatch, showName, simReadoutHtml } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,6 +30,7 @@ const view = {
   badge: false,
   font: 'jetbrains',
   copyMode: 'skill',
+  sim: null,
 };
 
 // Under reduced motion the Orbits and live motion preview stand still (the CSS stops the stars and the nebula).
@@ -101,8 +102,40 @@ function syncSlider() {
     const active = snap >= 180 ? (!view.cols && view.width === 'wide') : (view.cols === snap || (!view.cols && snap === 80 && view.width === 'small'));
     b.setAttribute('aria-pressed', String(active));
   });
-  $('stress')?.setAttribute('aria-pressed', String(view.state === 'trouble'));
+  $('stress')?.setAttribute('aria-pressed', String(!view.sim && view.state === 'trouble'));
   document.querySelectorAll('[data-pwidth]').forEach((b) => b.setAttribute('aria-pressed', String(!view.cols && b.dataset.pwidth === view.width)));
+  syncSimUi();
+}
+
+const fmtSimMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? `${m % 60}m` : ''}`.trim() : `${m}m`);
+const fmtSimHr = (h) => (h >= 24 ? `${Math.floor(h / 24)}d ${h % 24 ? `${h % 24}h` : ''}`.trim() : `${h}h`);
+function syncSimUi() {
+  const box = $('sim-box');
+  if (!box) return;
+  const active = !!view.sim;
+  const sim = view.sim ?? SIM_DEFAULTS;
+  const badge = $('sim-badge');
+  if (badge) badge.hidden = !active;
+  const setRange = (id, outId, val, text) => {
+    const el = $(id);
+    if (!el) return;
+    el.value = String(val);
+    el.style.setProperty('--attr-min', el.min || '0');
+    el.style.setProperty('--attr-max', el.max || '100');
+    el.style.setProperty('--control-value', String(val));
+    el.setAttribute('aria-valuetext', text);
+    const out = $(outId);
+    if (out) out.textContent = text;
+  };
+  setRange('sim-mem', 'sim-mem-v', sim.memory, `${sim.memory}%`);
+  setRange('sim-sess', 'sim-sess-v', sim.session, `${sim.session}%`);
+  setRange('sim-sleft', 'sim-sleft-v', sim.sessionLeftMin, fmtSimMin(sim.sessionLeftMin));
+  setRange('sim-week', 'sim-week-v', sim.week, `${sim.week}%`);
+  setRange('sim-wleft', 'sim-wleft-v', sim.weekLeftHr, fmtSimHr(sim.weekLeftHr));
+  $('sim-burst')?.setAttribute('aria-pressed', String(Boolean(sim.burst)));
+  box.querySelectorAll('[data-k="alerts"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.s.alerts)));
+  const ro = $('sim-readout');
+  if (ro) ro.innerHTML = simReadoutHtml(st.s, view);
 }
 
 function syncHeroOverflow() {
@@ -234,13 +267,13 @@ document.addEventListener('click', (e) => {
 document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); $('side').focus(); });
 
 // ---------- focus, kept ----------
-const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'undo', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'fixc', 'wsnap', 'stress', 'phost', 'pstate', 'pplan', 'pwidth', 'pmodel', 'pfont', 'pbadge', 'host', 'cmode'];
+const KEYS = ['look', 'chip', 'term', 'state', 'sec', 'back', 'undo', 'reset', 'copy', 'show', 'move', 'preset', 'k', 'custom', 'hex', 'fixc', 'wsnap', 'stress', 'sim', 'simBurst', 'simReset', 'phost', 'pstate', 'pplan', 'pwidth', 'pmodel', 'pfont', 'pbadge', 'host', 'cmode'];
 const PAIR = { k: 'v', move: 'dir' };
 function focusKey() {
   const el = document.activeElement, k = el?.dataset && KEYS.find((x) => x in el.dataset);
   if (!k) return null;
   const at = (n) => `[data-${n}="${CSS.escape(el.dataset[n])}"]`;
-  const scope = el.closest('dialog[open]') ? '#install ' : el.closest('#pv') ? '#pv ' : el.closest('.custom') ? '.custom ' : '';
+  const scope = el.closest('dialog[open]') ? '#install ' : el.closest('#sim-box') ? '#sim-box ' : el.closest('#pv') ? '#pv ' : el.closest('.custom') ? '.custom ' : '';
   return scope + at(k) + (PAIR[k] ? at(PAIR[k]) : '');
 }
 function restoreFocus(key) { if (key) (document.querySelector(key) || $('copy')).focus({ preventScroll: true }); }
@@ -383,10 +416,23 @@ document.addEventListener('click', (e) => {
     return;
   }
   if ('stress' in d) {
+    view.sim = null;
     if (view.state === 'trouble') view.state = preStressState;
     else { preStressState = view.state; view.state = 'trouble'; }
     viewChanged();
     say(view.state === 'trouble' ? 'Previewing almost out warnings' : 'Previewing normal limits');
+    return;
+  }
+  if ('simBurst' in d) {
+    view.sim = { ...(view.sim ?? SIM_DEFAULTS), burst: !(view.sim?.burst) };
+    draw();
+    say(view.sim.burst ? 'Burst spike enabled in simulator' : 'Burst spike disabled in simulator');
+    return;
+  }
+  if ('simReset' in d) {
+    view.sim = null;
+    draw();
+    say('Simulator reset');
     return;
   }
   if (d.fixc !== undefined) {
@@ -403,8 +449,8 @@ document.addEventListener('click', (e) => {
   if (!(d.chip || d.term || d.state || d.pstate || d.pplan || d.pwidth)) return;
   if (d.chip) filter = d.chip;
   else if (d.term) view.term = d.term;
-  else if (d.state) view.state = d.state;
-  else if (d.pstate) view.state = d.pstate;
+  else if (d.state) { view.sim = null; view.state = d.state; }
+  else if (d.pstate) { view.sim = null; view.state = d.pstate; }
   else if (d.pplan) view.plan = d.pplan;
   else if (d.pwidth) { view.width = d.pwidth; view.cols = null; }
   viewChanged();
@@ -420,6 +466,14 @@ $('wscrub').addEventListener('input', (e) => {
   const v = Number(e.target.value);
   if (v >= 180) { view.cols = null; view.width = 'wide'; }
   else { view.cols = v; view.width = v <= 90 ? 'small' : 'medium'; }
+  draw();
+});
+
+// Live Quota & Pace Simulator sliders.
+$('sim-box')?.addEventListener('input', (e) => {
+  const key = e.target.dataset?.sim;
+  if (!key) return;
+  view.sim = { ...(view.sim ?? SIM_DEFAULTS), [key]: Number(e.target.value) };
   draw();
 });
 

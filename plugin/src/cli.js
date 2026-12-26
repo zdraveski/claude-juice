@@ -31,12 +31,12 @@ function hidden(c) {
   const escaped = showCommand(c);
   return escaped.length > 40 ? `${escaped.slice(0, 40)}...` : escaped;
 }
-const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] [--state quiet|busy|trouble] [--plan pro|max|payg|gateway] [--look <id>] [--plain|--color] [--details] | status [--oneline|--tmux|--json] [--width N] [--color] | reset [--yes] | export [--json] | import [<link|json|->] [--yes] | setup [--yes] | restore | customize | doctor [--json] | badges add <cmd> [--env V,...] [--interval N] [--position left|right] [--label S] [--shell auto|cmd|pwsh|bash] [--yes] | list [--show] | remove <N> [--yes] | refresh-fable | refresh-badges <key>';
+const USAGE = 'Usage: juice [--host claude|antigravity] set <key=value>... | get | looks [--color] | preview [--width N] [--state quiet|busy|trouble] [--plan pro|max|payg|gateway] [--look <id>] [--plain|--color] [--details] | status [--all] [--oneline|--tmux|--json] [--history] [--check] [--notify[=bell|os]] [--watch [N]] [--width N] [--color] | history [--all] [--json] [--color] | profile save <name> | use <name> | list [--json] | delete <name> [--yes] | reset [--yes] | export [--json] | import [<link|json|->] [--yes] | setup [--yes] | restore | customize | doctor [--json] | badges add <cmd> [--env V,...] [--interval N] [--position left|right] [--label S] [--shell auto|cmd|pwsh|bash] [--yes] | list [--show] | remove <N> [--yes] | refresh-fable | refresh-badges <key>';
 const version = () => JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')).version;
 // Claude Code shows command output as plain text, so the previews drop colour and the rounded-end glyphs.
 const PREVIEW = { columns: 160, theme: 'dark', ends: 'plain', colorDepth: 'none' };
 
-const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'preview', 'status', 'reset', 'export', 'import', 'customize', 'set', 'refresh-fable', 'refresh-badges', 'help', '--help', '-h']);
+const HOST_SUBS = new Set(['get', 'setup', 'restore', 'doctor', 'looks', 'preview', 'status', 'history', 'profile', 'reset', 'export', 'import', 'customize', 'set', 'refresh-fable', 'refresh-badges', 'help', '--help', '-h']);
 function parseHostArgv(argv) {
   let host;
   const isHostVal = (v) => v === 'claude' || v === 'antigravity';
@@ -227,32 +227,189 @@ export async function main(argv, io) {
         return 0;
       }
       case 'status': {
-        const { statusReport } = await import('./status.js');
-        const wFlag = flagVal(args, '--width');
-        const width = wFlag.present ? Number(wFlag.value) : null;
-        if (wFlag.present && (!wFlag.value || !Number.isInteger(width) || width < 20 || width > 400)) {
-          io.err('Give a whole number of columns from 20 to 400, for example: status --oneline --width 60');
+        const { statusCommand } = await import('./status.js');
+        let width = null, watchSec = null, notify = false;
+        let oneline = false, tmux = false, json = false, colorFlag = false, all = false, check = false, history = false;
+        for (let idx = 0; idx < args.length; idx++) {
+          const a = args[idx];
+          if (a === '--oneline') { oneline = true; continue; }
+          if (a === '--tmux') { tmux = true; continue; }
+          if (a === '--json') { json = true; continue; }
+          if (a === '--color') { colorFlag = true; continue; }
+          if (a === '--all') { all = true; continue; }
+          if (a === '--check') { check = true; continue; }
+          if (a === '--history') { history = true; continue; }
+          if (a === '--notify') { notify = true; continue; }
+          if (a.startsWith('--notify=')) {
+            const v = a.slice(9).toLowerCase();
+            if (v !== 'bell' && v !== 'os') { io.err('Use --notify, --notify=bell, or --notify=os.'); return 1; }
+            notify = v; continue;
+          }
+          if (a === '--width' || a.startsWith('--width=')) {
+            const val = a === '--width' ? args[++idx] : a.slice(8);
+            const n = Number(val);
+            if (!val || !Number.isInteger(n) || n < 20 || n > 400) {
+              io.err('Give a whole number of columns from 20 to 400, for example: status --oneline --width 60');
+              return 1;
+            }
+            width = n; continue;
+          }
+          if (a === '--watch' || a.startsWith('--watch=')) {
+            let val = null;
+            if (a.startsWith('--watch=')) val = a.slice(8);
+            else if (args[idx + 1] && !args[idx + 1].startsWith('-')) val = args[++idx];
+            if (val !== null) {
+              const n = Number(val);
+              if (!val || !Number.isInteger(n) || n < 1 || n > 300) {
+                io.err('Give a whole number of seconds from 1 to 300, for example: status --watch 5');
+                return 1;
+              }
+              watchSec = n;
+            } else {
+              watchSec = 5;
+            }
+            continue;
+          }
+          if (a.startsWith('-')) { io.err(`Unknown status option: ${showCommand(a)}`); return 1; }
+        }
+        if (watchSec !== null && (check || json)) {
+          io.err('--watch cannot be combined with --check or --json.');
           return 1;
         }
         const canColor = !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
-        const lines = statusReport(p, {
-          env: io.env, platform: io.platform, now: io.now,
-          oneline: args.includes('--oneline'),
-          tmux: args.includes('--tmux'),
-          json: args.includes('--json'),
-          color: canColor && (args.includes('--color') || Boolean(process.stdout?.isTTY)),
-          width,
+        const makeOpts = (nowDate) => ({
+          env: io.env, platform: io.platform, now: nowDate,
+          oneline, tmux, json, width, all, history, notify,
+          color: canColor && (colorFlag || Boolean(process.stdout?.isTTY)),
+          ...(io.spawnImpl ? { spawnImpl: io.spawnImpl } : {}),
+          ...(io.writeBell ? { writeBell: io.writeBell } : {}),
+        });
+        if (watchSec !== null) {
+          const isTty = Boolean(process.stdout?.isTTY);
+          const renderFrame = (nowDate) => {
+            const res = statusCommand(p, makeOpts(nowDate));
+            const footer = `Refreshing every ${watchSec}s · press q or Ctrl+C to quit`;
+            return [...res.lines, '', footer];
+          };
+          if (typeof io.watch === 'function') {
+            await io.watch({ intervalSec: watchSec, renderFrame });
+            return 0;
+          }
+          await new Promise((resolveWatch) => {
+            const draw = () => {
+              if (isTty) process.stdout.write('\x1b[2J\x1b[H');
+              renderFrame(new Date()).forEach(io.out);
+            };
+            let done = false;
+            const cleanup = () => {
+              if (done) return;
+              done = true;
+              clearInterval(timer);
+              process.off('SIGINT', cleanup);
+              process.off('SIGTERM', cleanup);
+              if (process.stdin?.isTTY) {
+                process.stdin.off('data', onKey);
+                try { process.stdin.setRawMode?.(false); } catch {}
+                try { process.stdin.pause(); } catch {}
+              }
+              resolveWatch();
+            };
+            const onKey = (buf) => {
+              const s = String(buf);
+              if (s === 'q' || s === 'Q' || s === '\x03') cleanup();
+            };
+            draw();
+            const timer = setInterval(draw, watchSec * 1000);
+            process.on('SIGINT', cleanup);
+            process.on('SIGTERM', cleanup);
+            if (process.stdin?.isTTY) {
+              try { process.stdin.setRawMode?.(true); } catch {}
+              process.stdin.resume();
+              process.stdin.on('data', onKey);
+            }
+          });
+          return 0;
+        }
+        const res = statusCommand(p, makeOpts(io.now));
+        res.lines.forEach(io.out);
+        return check ? res.exitCode : 0;
+      }
+      case 'history': {
+        const { historyReport } = await import('./history.js');
+        let all = false, json = false, colorFlag = false;
+        for (const a of args) {
+          if (a === '--all') { all = true; continue; }
+          if (a === '--json') { json = true; continue; }
+          if (a === '--color') { colorFlag = true; continue; }
+          if (a.startsWith('-')) { io.err(`Unknown history option: ${showCommand(a)}`); return 1; }
+        }
+        const canColor = !io.env?.NO_COLOR && io.env?.TERM !== 'dumb';
+        const lines = historyReport(p, {
+          env: io.env, now: io.now, all, json,
+          color: canColor && (colorFlag || Boolean(process.stdout?.isTTY)),
         });
         lines.forEach(io.out);
         return 0;
       }
+      case 'profile': {
+        const { listProfiles, saveProfile, useProfile, deleteProfile } = await import('./profiles.js');
+        const [sub, ...rest] = args;
+        if (sub === 'list') {
+          const items = listProfiles(p);
+          if (rest.includes('--json')) {
+            io.out(JSON.stringify({ host: p.host, profiles: items }, null, 2));
+            return 0;
+          }
+          if (!items.length) {
+            io.out('No saved profiles yet. Save your current look with: juice profile save <name>');
+            return 0;
+          }
+          items.forEach((it) => io.out(`${it.name}${it.active ? ' (active)' : ''} - ${it.summary}`));
+          return 0;
+        }
+        if (sub === 'save') {
+          const name = rest.find((a) => !a.startsWith('-'));
+          const saved = saveProfile(p, name, io.now);
+          io.out(`${saved.updated ? 'Updated' : 'Saved'} profile '${saved.name}' (${saved.summary}).`);
+          return 0;
+        }
+        if (sub === 'use') {
+          const name = rest.find((a) => !a.startsWith('-'));
+          const applied = useProfile(p, name, { platform: io.platform });
+          io.out(applied.changed.length
+            ? `Switched to profile '${applied.name}' (${applied.summary}). Fable, alerts and badges were kept.`
+            : `Already using profile '${applied.name}' (${applied.summary}).`);
+          return 0;
+        }
+        if (sub === 'delete' || sub === 'remove') {
+          const yes = rest.includes('--yes');
+          const name = rest.find((a) => a !== '--yes' && !a.startsWith('-'));
+          const items = listProfiles(p);
+          const norm = typeof name === 'string' ? name.trim().toLowerCase() : '';
+          if (!norm || !items.some((it) => it.name === norm)) {
+            io.err(norm ? `No profile named '${showCommand(norm)}'. Run juice profile list to see saved profiles.`
+              : 'Give a profile name to delete, for example: juice profile delete laptop --yes');
+            return 1;
+          }
+          if (!yes) {
+            io.out(`This would delete saved profile '${norm}'.`);
+            io.out('Run again with --yes to delete it.');
+            return 2;
+          }
+          const del = deleteProfile(p, norm);
+          io.out(`Deleted profile '${del.name}'.`);
+          return 0;
+        }
+        io.err('Usage: juice profile save <name> | use <name> | list [--json] | delete <name> [--yes]');
+        return 1;
+      }
       case 'reset': {
         if (!args.includes('--yes')) {
-          io.out('This would reset your juice visual settings to defaults (keeping your Fable setting and badges).');
+          io.out('This would reset your juice visual settings to defaults (keeping your Fable setting, alerts and badges).');
           io.out('Run again with --yes to reset.');
           return 2;
         }
-        const { badges: _b, fable: _f, ...visualDefaults } = DEFAULTS;
+        const { badges: _b, fable: _f, notify: _n, ...visualDefaults } = DEFAULTS;
         updateSettings(p, () => {
           const changes = Object.fromEntries(Object.entries(visualDefaults).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v]));
           return { changes };
@@ -260,12 +417,12 @@ export async function main(argv, io) {
         if (!h.isAgy) {
           try { matchRefresh(p, { platform: io.platform }); } catch {}
         }
-        io.out('Reset juice visual settings to defaults. Your Fable setting and badges were kept.');
+        io.out('Reset juice visual settings to defaults. Your Fable setting, alerts and badges were kept.');
         return 0;
       }
       case 'export': {
         const { settings } = loadSettings(p);
-        const { badges: _b, fable: _f, ...portable } = settings;
+        const { badges: _b, fable: _f, notify: _n, ...portable } = settings;
         if (args.includes('--json')) {
           io.out(JSON.stringify(portable, null, 2));
         } else {
@@ -294,13 +451,13 @@ export async function main(argv, io) {
               io.err('No recognized juice visual settings found in that JSON.');
               return 1;
             }
-            const unknownKeys = keys.filter((k) => !VISUAL_KEYS.includes(k) && k !== 'fable' && k !== 'badges');
-            const hadRestricted = keys.includes('fable') || keys.includes('badges');
-            const { fable: _f, badges: _b, ...rest } = parsed;
+            const unknownKeys = keys.filter((k) => !VISUAL_KEYS.includes(k) && k !== 'fable' && k !== 'badges' && k !== 'notify');
+            const hadRestricted = keys.includes('fable') || keys.includes('badges') || keys.includes('notify');
+            const { fable: _f, badges: _b, notify: _n, ...rest } = parsed;
             const res = sanitize(rest, { allowBadges: false });
             imported = res.settings;
             importWarnings = [
-              ...(hadRestricted ? ['Skipped fable/badges (must be set locally for security).'] : []),
+              ...(hadRestricted ? ['Skipped fable/badges/notify (must be set locally for security).'] : []),
               ...unknownKeys.map((k) => `Ignored unknown setting '${showCommand(k).slice(0, 30)}'.`),
               ...res.warnings,
             ];
@@ -315,9 +472,9 @@ export async function main(argv, io) {
           io.err('That is not a valid juice customizer link or settings JSON.');
           return 1;
         }
-        const { badges: _b, fable: _f, ...visual } = imported;
+        const { badges: _b, fable: _f, notify: _n, ...visual } = imported;
         if (!yes) {
-          io.out(`This would apply imported settings (${visual.layout} layout, ${typeof visual.colors === 'string' ? visual.colors : 'custom'} colours, ${visual.battery} battery). Fable and badges stay as they are.`);
+          io.out(`This would apply imported settings (${visual.layout} layout, ${typeof visual.colors === 'string' ? visual.colors : 'custom'} colours, ${visual.battery} battery). Fable, alerts and badges stay as they are.`);
           importWarnings.forEach((w) => io.out(`Warning: ${w}`));
           if (!visual.show.length) io.out(`Warning: ${NOTHING_SHOWN}`);
           io.out('Run again with --yes to import.');
@@ -327,7 +484,7 @@ export async function main(argv, io) {
         if (!h.isAgy) {
           try { matchRefresh(p, { platform: io.platform }); } catch {}
         }
-        io.out('Imported settings. Your Fable setting and badges were kept.');
+        io.out('Imported settings. Your Fable setting, alerts and badges were kept.');
         importWarnings.forEach((w) => io.out(`Warning: ${w}`));
         if (!visual.show.length) io.out(`Warning: ${NOTHING_SHOWN}`);
         return 0;

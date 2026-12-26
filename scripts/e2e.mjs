@@ -116,8 +116,18 @@ if (process.platform !== 'win32') check('sh -c with a bare PATH', '/bin/sh', ['-
 const doctor = juice('doctor').stdout;
 assert.match(doctor, /^✓ juice is your status line, refreshing once a minute$/m, doctor);
 assert.match(doctor, new RegExp(`^✓ The status line runs juice ${V}$`, 'm'), doctor);
+assert.match(doctor, /^✓ Standalone CLI launcher ready \(/m, doctor);
 assert.match(doctor, /^✓ Drawing works/m, doctor);
 assert.match(doctor, process.platform === 'darwin' ? /^· Fable battery: off on a Mac until you type/m : /^· Fable battery: off until you turn it on with \/juice set fable=on/m, doctor);
+
+// Standalone CLI launcher (juice.mjs): exists after setup and runs status/doctor directly.
+const cliLauncher = join(config, 'juice.mjs');
+assert.ok(existsSync(cliLauncher), 'juice.mjs missing after setup');
+const viaCli = spawnSync(process.execPath, [cliLauncher, 'doctor', '--json'], { env, cwd: parse(home).root, encoding: 'utf8' });
+assert.equal(viaCli.status, 0, viaCli.stderr);
+const viaCliJson = JSON.parse(viaCli.stdout);
+assert.equal(viaCliJson.ok, true, JSON.stringify(viaCliJson.issues));
+assert.equal(viaCliJson.install.cliLauncher.ok, true);
 assert.match(doctor, /^Everything looks fine\.$/m, doctor);
 assert.doesNotMatch(doctor, /Zoë|O'Brien|echo old|juice-e2e-/, doctor);
 console.log('ok doctor');
@@ -383,7 +393,16 @@ const first = install('first');
   lineOk(x, 'the first refresh after an update');
   assert.equal(S(x).statusLine.refreshInterval, 60, 'the update left the refresh at every second');
   assert.match(juiceIn({ ...x, plugin: next }, ['doctor']).stdout, new RegExp(`^✓ The status line runs juice ${V}$`, 'm'));
-  console.log('ok an update from an older juice');
+  // Standalone CLI launcher (juice.mjs) automatically follows the plugin update too, and restore deletes it.
+  const updCli = join(x.config, 'juice.mjs');
+  assert.ok(existsSync(updCli), 'juice.mjs exists after update');
+  const updDoc = spawnSync(process.execPath, [updCli, 'doctor', '--json'], { env: x.env, cwd: parse(x.home).root, encoding: 'utf8' });
+  assert.equal(updDoc.status, 0, updDoc.stderr);
+  assert.equal(JSON.parse(updDoc.stdout).version, version);
+  const updRestore = spawnSync(process.execPath, [updCli, 'restore'], { env: x.env, cwd: parse(x.home).root, encoding: 'utf8' });
+  assert.equal(updRestore.status, 0, updRestore.stderr);
+  assert.ok(!existsSync(updCli), 'restore removes juice.mjs');
+  console.log('ok an update from an older juice (including juice.mjs auto-follow & restore)');
 }
 
 // 2.0 standalone CLI commands (preview, status, export/import, reset, doctor --json) and Antigravity CLI dual-host E2E.
@@ -426,11 +445,18 @@ const first = install('first');
   assert.ok(stJson.limits.some((l) => l.pool === 'gemini') && stJson.limits.some((l) => l.pool === '3p'));
   assert.match(runAgy(['status', '--tmux']).stdout, /#\[/);
 
-  // `export` produces ?host=antigravity, `doctor --json` reports ok, `restore` cleans up cleanly.
+  // `export` produces ?host=antigravity, `doctor --json` reports ok, `juice.mjs` works & `restore` cleans up cleanly.
   assert.match(runAgy(['export']).stdout, /\?host=antigravity#c=/);
+  const agyCli = join(agyConfig, 'juice.mjs');
+  assert.ok(existsSync(agyCli), 'Antigravity juice.mjs exists after setup');
+  const agyViaCli = spawnSync(process.execPath, [agyCli, 'status', '--json'], { env: agyEnv, cwd: parse(home2).root, encoding: 'utf8' });
+  assert.equal(agyViaCli.status, 0, agyViaCli.stderr);
+  assert.equal(JSON.parse(agyViaCli.stdout).host, 'antigravity');
   const docJson = JSON.parse(runAgy(['doctor', '--json']).stdout);
   assert.equal(docJson.host, 'antigravity');
   assert.equal(docJson.ok, true, JSON.stringify(docJson.issues));
+  assert.equal(docJson.install.cliLauncher.ok, true);
   assert.match(runAgy(['restore']).stdout, /Removed juice/);
-  console.log('ok Antigravity CLI 2.0 E2E (setup, draw, dual-pool status, export, doctor --json, restore)');
+  assert.ok(!existsSync(agyCli), 'Antigravity restore removes juice.mjs');
+  console.log('ok Antigravity CLI 2.0/2.1 E2E (setup, draw, dual-pool status, juice.mjs, export, doctor --json, restore)');
 }

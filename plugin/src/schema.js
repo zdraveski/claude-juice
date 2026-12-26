@@ -20,6 +20,7 @@ export const NAMES = {
   clock: { auto: '12-hour', '12h': '12-hour', '24h': '24-hour' },
   resets: { auto: 'Smart', countdown: 'Countdown', clock: 'Clock time' },
   alerts: { default: 'Balanced', early: 'Early', late: 'Relaxed' },
+  notify: { off: 'Off', bell: 'Terminal bell', os: 'Desktop alert' },
   motion: { off: 'Still', on: 'Animated' },
   terminal: { auto: 'Automatic', dark: 'Dark', light: 'Light' },
   truecolor: { auto: 'Automatic', on: 'Full colour', off: '256 colours' },
@@ -44,11 +45,11 @@ export const CUSTOMIZER_URL = 'https://zdraveski.github.io/claude-juice/web/';
 export const DEFAULTS = Object.freeze({
   layout: 'bar', show: DEFAULT_SHOW, order: 'yours', cost: 'auto', colors: 'claude',
   ends: 'auto', battery: 'glossy', marks: 'classic', terminal: 'auto', truecolor: 'auto', refills: 'always',
-  clock: 'auto', resets: 'auto', alerts: 'default', fable: 'auto', badges: [],
+  clock: 'auto', resets: 'auto', alerts: 'default', notify: 'off', fable: 'auto', badges: [],
   // Off: the line stands at its true fill and refreshes once a minute. On: it climbs, refreshing every second.
   motion: 'off',
 });
-export const VISUAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter((k) => k !== 'fable' && k !== 'badges'));
+export const VISUAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter((k) => k !== 'fable' && k !== 'badges' && k !== 'notify'));
 
 // A look sets these seven in one go; terminal, fable and badges stay the person's own, and so does battery, except that looks with a battery (Sand, Pulse) set it and any other look then puts it back to glossy (see applySet).
 const LOOK_BASE = { layout: 'bar', show: DEFAULT_SHOW, order: 'yours', colors: 'claude', cost: 'auto', refills: 'always', ends: 'auto' };
@@ -96,6 +97,7 @@ const CHECK = {
   clock: oneOf(['auto', '12h', '24h']),
   resets: oneOf(['auto', 'countdown', 'clock']),
   alerts: oneOf(['default', 'early', 'late']),
+  notify: oneOf(['off', 'bell', 'os']),
   fable: oneOf(['auto', 'on', 'off']),
   motion: oneOf(['off', 'on']),
   show(v) {
@@ -273,9 +275,9 @@ export function toCommand(s, { terminalChosen = false, motionChosen = false, tru
   return prefix + COMMAND_KEYS.filter((k) => s[k] !== UNLESS_CHOSEN[k] || chosen[k]).map((k) => toPair(k, s[k])).join(' ');
 }
 
-// Badges run shell commands and fable reads the login, so neither travels in a link.
+// Badges run shell commands, fable reads the login, and notify can trigger OS alerts, so none travel in a link.
 export function encodeLink(s) {
-  const { badges, fable, ...rest } = s;
+  const { badges, fable, notify, ...rest } = s;
   const bytes = new TextEncoder().encode(JSON.stringify(rest));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -288,7 +290,7 @@ export function parseLinkWithWarnings(hash) {
   const parsed = JSON.parse(json);
   // A link whose data is a number, text or list is broken, not "all defaults": throwing keeps the saved settings.
   if (!isObj(parsed)) throw new Error('not a settings link');
-  const { fable, badges, ...rest } = parsed;
+  const { fable, badges, notify, ...rest } = parsed;
   return sanitize(rest, { allowBadges: false });
 }
 

@@ -1336,3 +1336,34 @@ test('workbench width snaps, Stress test toggle, custom contrast Fix, Antigravit
   assert.equal(await clip(page), 'agy plugin import claude');
   assert.deepEqual(errors, []);
 });
+
+test('Quota & Pace Simulator: live sliders, burst spike, alert sensitivity, and reset update hero and readout', async () => {
+  const { page, errors } = await open(1440);
+  // Simulator starts collapsed so initial workbench stays compact.
+  assert.equal(await page.evaluate(() => document.getElementById('sim-box').open), false);
+  await page.click('#sim-toggle');
+  assert.equal(await page.evaluate(() => document.getElementById('sim-box').open), true);
+
+  // Drag Session slider to 95% -> Live badge shows, hero renders 95% critical red, readout says Critical (!!).
+  await page.locator('#sim-sess').fill('95');
+  assert.equal(await page.locator('#sim-badge').isVisible(), true);
+  assert.match(await page.textContent('#sim-sess-v'), /95%/);
+  assert.match(await page.textContent('#sim-readout'), /Critical \(!!\)/);
+  assert.ok((await page.innerHTML('#hterm')).includes(rgbOf(PRESETS.claude.dark[2])));
+
+  // Drop Session to 35%, enable Burst spike -> readout reports burst +%/hr.
+  await page.locator('#sim-sess').fill('35');
+  await page.locator('#sim-sleft').fill('240');
+  await page.click('#sim-burst');
+  assert.equal(await page.getAttribute('#sim-burst', 'aria-pressed'), 'true');
+  assert.match(await page.textContent('#sim-readout'), /burst \+/);
+
+  // Switching alert sensitivity inside simulator updates the copied command.
+  await page.click('#sim-box [data-k=alerts][data-v=early]');
+  assert.match(await cmd(page), /\balerts=early\b/);
+
+  // Reset clears simulated state and hides Live badge.
+  await page.click('#sim-reset');
+  assert.equal(await page.locator('#sim-badge').isVisible(), false);
+  assert.deepEqual(errors, []);
+});

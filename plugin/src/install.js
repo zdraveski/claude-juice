@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { readJson, readOwnJson } from './cache.js';
-import { fwd, constant, marketOf, agyPluginOf } from './launcher-file.js';
+import { fwd, constant, launcherTarget, marketOf, agyPluginOf } from './launcher-file.js';
 import { hostInfo } from './paths.js';
 import { resolveTarget, turnedOff } from '../bin/launcher.js';
 
@@ -88,6 +88,14 @@ export function inspectInstall(p, { platform = process.platform, env = process.e
   // Only the marketplace name differs: setup rewrites the launcher, so no reinstall is needed.
   const other = !target && market && resolveTarget(p.config, null, null);
 
+  const cliText = p.cliLauncherFile ? readText(p.cliLauncherFile) : null;
+  const cliHost = cliText ? (constant(cliText, 'HOST') ?? 'claude') : null;
+  const cliTarget = cliText ? launcherTarget(cliText) : null;
+  const mainTarget = text ? launcherTarget(text) : null;
+  const cliWrongHost = !!cliText && cliHost !== (p.host ?? 'claude');
+  const cliMatchesMain = !mainTarget || !cliTarget || (platform === 'win32' ? cliTarget.toLowerCase() === mainTarget.toLowerCase() : cliTarget === mainTarget);
+  const cliOk = !!cliText && cliText.includes("const TARGET = ['bin', 'juice.js'];") && !cliWrongHost && !!cliTarget && cliMatchesMain;
+
   const value = readJson(p.backupFile);
   return {
     settings, error, line, owner, command,
@@ -100,6 +108,7 @@ export function inspectInstall(p, { platform = process.platform, env = process.e
       movedTo: other ? marketOfTarget(other) : null,
       stuck: !!pinned && (!!marketOf(fwd(pinned, platform)) || !!agyPluginOf(fwd(pinned, platform), agyGlobal, platform)), // pinned to one plugin-store folder, so it won't follow updates
     },
+    cliLauncher: { exists: cliText !== null, ok: cliOk, wrongHost: cliWrongHost, matchesMain: cliMatchesMain },
     backup: { there: existsSync(p.backupFile), value, usable: usableBackup(value) },
   };
 }
